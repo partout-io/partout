@@ -26,6 +26,10 @@ set_target_properties(partout-cli PROPERTIES
 )
 
 target_link_libraries(partout-cli PRIVATE Partout::Runtime)
+if(MSVC)
+    target_link_options(partout-cli PRIVATE
+        "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
+endif()
 if(APPLE)
     set_target_properties(partout-cli PROPERTIES
         INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
