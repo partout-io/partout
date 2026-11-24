@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0
 
 cmake_minimum_required(VERSION 3.28)
-project(PartoutCLI LANGUAGES C)
+project(PartoutCLI LANGUAGES C CXX)
 include(GNUInstallDirs)
 
 set(PP_BUILD_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lib")
