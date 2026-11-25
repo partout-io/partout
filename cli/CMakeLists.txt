@@ -25,7 +25,7 @@ set_target_properties(partout-cli PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
 
-target_link_libraries(partout-cli PRIVATE Partout::Runtime)
+target_link_libraries(partout-cli PRIVATE Partout::Partout)
 if(MSVC)
     target_link_options(partout-cli PRIVATE
         "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
