@@ -102,7 +102,8 @@ int main(int argc, char **argv)
         .profile = profile,
         .options = {
             .starts_immediately = true,
-            .cancels_unrecoverable = true
+            .cancels_unrecoverable = true,
+            .crypto = PartoutCryptoOpenSSL
         },
         .bindings = &bindings
     };
