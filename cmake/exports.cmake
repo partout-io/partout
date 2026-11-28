@@ -72,12 +72,19 @@ if(APPLE)
         "LINKER:-dead_strip" "LINKER:-rpath,@loader_path"
     )
     target_link_libraries(partout PRIVATE "-framework CoreFoundation" "-framework Security")
-    target_link_options(partout PRIVATE
-        "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports"
-    )
-    set_property(TARGET partout APPEND PROPERTY LINK_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports"
-    )
+    set(partout_apple_exports ${partout_exports})
+    list(TRANSFORM partout_apple_exports PREPEND "_")
+    if(partout_export_cpp_abi)
+        # Allow ordinary and const Partout members, including nested namespaces.
+        # Hidden visibility still excludes unannotated runtime implementations.
+        list(APPEND partout_apple_exports "__ZN7Partout*" "__ZNK7Partout*")
+    endif()
+    foreach(symbol IN LISTS partout_apple_exports)
+        target_link_options(partout PRIVATE "LINKER:-exported_symbol,${symbol}")
+    endforeach()
+    if(NOT partout_apple_exports)
+        target_link_options(partout PRIVATE "LINKER:-no_exported_symbols")
+    endif()
 endif()
 
 if(WIN32)
