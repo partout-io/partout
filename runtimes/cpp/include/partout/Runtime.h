@@ -34,11 +34,14 @@ struct DaemonOptions final {
     CryptoBackend crypto = CryptoBackend::Default;
 };
 
-// Throws a sanitized runtime_error on import failure, without configuration data.
+// Throws PartoutError for ABI failures, preserving the structured payload.
+// Malformed responses throw PartoutError(decoding); what() never contains configuration data.
+// An optional passphrase decrypts an OpenVPN module before profile import.
 PARTOUT_RUNTIME_API Models::TaggedProfile ImportProfile(
     const std::string &text,
     const std::optional<std::string> &name = std::nullopt,
-    const std::optional<std::string> &profile_id = std::nullopt
+    const std::optional<std::string> &profile_id = std::nullopt,
+    const std::optional<std::string> &passphrase = std::nullopt
 );
 
 // Base64 input/output. Returns nullopt for invalid keys or unavailable WireGuard.

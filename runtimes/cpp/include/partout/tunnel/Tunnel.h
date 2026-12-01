@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
+#include <partout/PartoutError.h>
 #include "TunnelStrategy.h"
 #include <partout/Export.h>
 #include <atomic>
@@ -27,7 +28,7 @@ public:
     PARTOUT_RUNTIME_API ~Tunnel();
 
     PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch();
-    PARTOUT_RUNTIME_API std::map<std::string, std::string> ObservationErrors() const;
+    PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const;
 
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile);
     // Installs the supplied profile after any active connection has stopped.

@@ -74,6 +74,13 @@ std::string OpenVpnPullMask::ToString() const {
     }
 }
 
+OpenVpnPullMask OpenVpnPullMask::FromString(const std::string& token) {
+    if (token == "routes") return { OpenVpnPullMask::routes };
+    if (token == "dns") return { OpenVpnPullMask::dns };
+    if (token == "proxy") return { OpenVpnPullMask::proxy };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVpnPullMask& o)
 {
     j = nlohmann::json::object();

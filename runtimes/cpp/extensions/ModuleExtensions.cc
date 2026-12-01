@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/extensions/ModuleExtensions.h>
-#include <stdexcept>
+#include <partout/PartoutError.h>
 
 namespace {
 bool IsBlank(const std::string &value) {
@@ -14,7 +14,7 @@ using namespace Partout;
 
 Models::TaggedModule Partout::Module::PrepareInteractive(
     const Models::TaggedModule &tagged, const CredentialPrompt &prompt
-) {
+) try {
     using Method = Models::OpenVpnCredentialsOTPMethod;
     auto prepared = tagged;
     const auto openvpn = std::get_if<Models::TaggedModuleOpenVpn>(&prepared);
@@ -35,16 +35,18 @@ Models::TaggedModule Partout::Module::PrepareInteractive(
     entered.username = response.username;
     entered.password = response.password;
     if (IsBlank(entered.username) || (needs_otp && IsBlank(entered.password))) {
-        throw std::invalid_argument("Incomplete interactive credentials");
+        throw PartoutError({Models::PartoutErrorCode::invalidField});
     }
     entered.otpMethod.value = method;
     if (needs_otp) {
         if (method != Method::append && method != Method::encode)
-            throw std::invalid_argument("Unsupported OTP method");
+            throw PartoutError({Models::PartoutErrorCode::invalidValue});
         // The OpenVPN session applies append/SCRV1 encoding once, at authentication.
         entered.otp = std::move(entered.password);
         entered.password = saved->password;
     }
     module.credentials = std::move(entered);
     return prepared;
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }

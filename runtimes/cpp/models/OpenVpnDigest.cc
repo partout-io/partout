@@ -76,6 +76,15 @@ std::string OpenVpnDigest::ToString() const {
     }
 }
 
+OpenVpnDigest OpenVpnDigest::FromString(const std::string& token) {
+    if (token == "SHA1") return { OpenVpnDigest::sha1 };
+    if (token == "SHA224") return { OpenVpnDigest::sha224 };
+    if (token == "SHA256") return { OpenVpnDigest::sha256 };
+    if (token == "SHA384") return { OpenVpnDigest::sha384 };
+    if (token == "SHA512") return { OpenVpnDigest::sha512 };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVpnDigest& o)
 {
     j = nlohmann::json::object();

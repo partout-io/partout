@@ -42,6 +42,7 @@ struct  TunnelStatus
 
     // Canonical schema token, independent of the JSON representation.
     PARTOUT_API std::string ToString() const;
+    PARTOUT_API static TunnelStatus FromString(const std::string& token);
 
     PARTOUT_API bool operator==(const TunnelStatus& other) const;
     PARTOUT_API bool operator!=(const TunnelStatus& other) const;

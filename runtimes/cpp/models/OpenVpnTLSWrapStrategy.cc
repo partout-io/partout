@@ -74,6 +74,13 @@ std::string OpenVpnTLSWrapStrategy::ToString() const {
     }
 }
 
+OpenVpnTLSWrapStrategy OpenVpnTLSWrapStrategy::FromString(const std::string& token) {
+    if (token == "auth") return { OpenVpnTLSWrapStrategy::auth };
+    if (token == "crypt") return { OpenVpnTLSWrapStrategy::crypt };
+    if (token == "crypt-v2") return { OpenVpnTLSWrapStrategy::cryptV2 };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVpnTLSWrapStrategy& o)
 {
     j = nlohmann::json::object();
