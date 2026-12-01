@@ -70,22 +70,36 @@ auto Await(const Operation &operation,
 
 void Check(const char *operation, winrt::Windows::Networking::Vpn::VpnManagementErrorStatus status) {
     using Status = winrt::Windows::Networking::Vpn::VpnManagementErrorStatus;
-    if (status == Status::AccessDenied) throw std::system_error(std::make_error_code(std::errc::permission_denied));
-    if (status == Status::GeneralAuthenticationFailure || status == Status::UserNamePassword ||
-        status == Status::EapFailure || status == Status::SmartCardFailure || status == Status::CertificateFailure)
-        throw Partout::PartoutError({Partout::Models::PartoutErrorCode::authentication});
-    if (status == Status::DnsNotResolvable)
-        throw Partout::PartoutError({Partout::Models::PartoutErrorCode::dnsFailure});
-    if (status == Status::Ok) return;
-    auto code = Partout::Models::PartoutErrorCode::unhandled;
+    using Code = Partout::Models::PartoutErrorCode;
+    auto code = Code::unhandled;
     switch (status) {
-        case Status::InvalidXmlSyntax: code = Partout::Models::PartoutErrorCode::encoding; break;
+        case Status::Ok:
+            return;
+        case Status::AccessDenied:
+            throw std::system_error(std::make_error_code(std::errc::permission_denied));
+        case Status::GeneralAuthenticationFailure:
+        case Status::UserNamePassword:
+        case Status::EapFailure:
+        case Status::SmartCardFailure:
+        case Status::CertificateFailure:
+            throw Partout::PartoutError({Code::authentication});
+        case Status::DnsNotResolvable:
+            throw Partout::PartoutError({Code::dnsFailure});
+        case Status::InvalidXmlSyntax:
+            code = Code::encoding;
+            break;
         case Status::ProfileNameTooLong:
         case Status::ProfileInvalidAppId:
         case Status::CannotFindProfile:
-        case Status::InvalidIP: code = Partout::Models::PartoutErrorCode::invalidValue; break;
-        case Status::NoConnection: code = Partout::Models::PartoutErrorCode::linkNotActive; break;
-        case Status::ServerConnection: code = Partout::Models::PartoutErrorCode::ioFailure; break;
+        case Status::InvalidIP:
+            code = Code::invalidValue;
+            break;
+        case Status::NoConnection:
+            code = Code::linkNotActive;
+            break;
+        case Status::ServerConnection:
+            code = Code::ioFailure;
+            break;
         default: break;
     }
     const auto reason = std::make_exception_ptr(std::runtime_error(

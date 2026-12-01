@@ -16,23 +16,28 @@ PartoutError FromException(std::exception_ptr reason) {
         return error;
     } catch (const winrt::hresult_error &error) {
         using Code = Models::PartoutErrorCode;
-        const auto code = error.code();
-        if (code == E_ACCESSDENIED) {
-            // Keep a portable permission condition and the original HRESULT cause.
-            try {
-                std::throw_with_nested(std::system_error(std::make_error_code(std::errc::permission_denied)));
-            } catch (...) {
-                return PartoutError::FromCurrentException();
-            }
+        switch (error.code().value) {
+            case E_ACCESSDENIED:
+                // Keep a portable permission condition and the original HRESULT cause.
+                try {
+                    std::throw_with_nested(std::system_error(std::make_error_code(std::errc::permission_denied)));
+                } catch (...) {
+                    return PartoutError::FromCurrentException();
+                }
+            case E_ABORT:
+            case HRESULT_FROM_WIN32(ERROR_CANCELLED):
+                return PartoutError({Code::operationCancelled}, {}, reason);
+            case HRESULT_FROM_WIN32(ERROR_TIMEOUT):
+                return PartoutError({Code::timeout}, {}, reason);
+            case E_INVALIDARG:
+                return PartoutError({Code::invalidValue}, {}, reason);
+            case E_OUTOFMEMORY:
+                return PartoutError({Code::outOfMemory}, {}, reason);
+            case E_NOTIMPL:
+                return PartoutError({Code::requiredImplementation}, {}, reason);
+            default:
+                return PartoutError({Code::ioFailure}, {}, reason);
         }
-        if (code == E_ABORT || code == HRESULT_FROM_WIN32(ERROR_CANCELLED))
-            return PartoutError({Code::operationCancelled}, {}, reason);
-        if (code == HRESULT_FROM_WIN32(ERROR_TIMEOUT))
-            return PartoutError({Code::timeout}, {}, reason);
-        if (code == E_INVALIDARG) return PartoutError({Code::invalidValue}, {}, reason);
-        if (code == E_OUTOFMEMORY) return PartoutError({Code::outOfMemory}, {}, reason);
-        if (code == E_NOTIMPL) return PartoutError({Code::requiredImplementation}, {}, reason);
-        return PartoutError({Code::ioFailure}, {}, reason);
     } catch (...) {}
     return PartoutError::FromException(reason);
 }
