@@ -31,7 +31,11 @@ public struct PartoutError: Error {
 
     public init?(rawValue: String) {
         guard let errorPair = PartoutErrorPair(rawValue: rawValue) else { return nil }
-        self.init(errorPair.code, payload: errorPair.subCode.map {
+        self.init(errorPair)
+    }
+
+    public init(_ pair: PartoutErrorPair) {
+        self.init(pair.code, payload: pair.subCode.map {
             [Self.subCodeKey: .string($0)]
         })
     }
@@ -47,11 +51,11 @@ public struct PartoutError: Error {
     public var rawValue: String { errorPair.rawValue }
 
     public init(codeForOpenVPN code: OpenVPNErrorCode) {
-        self.init(.openVPN, payload: [Self.subCodeKey: .string(code.rawValue)])
+        self.init(PartoutErrorPair(code: .openVPN, subCode: code.rawValue))
     }
 
     public init(codeForWireGuard code: WireGuardErrorCode) {
-        self.init(.wireGuard, payload: [Self.subCodeKey: .string(code.rawValue)])
+        self.init(PartoutErrorPair(code: .wireGuard, subCode: code.rawValue))
     }
 
     public init(_ code: Code, _ reason: Error) {

@@ -33,7 +33,11 @@ int main() {
     }
     assert(Error::FromException(std::make_exception_ptr(std::bad_alloc())).code.value == Code::outOfMemory);
     assert(Error::FromException(std::make_exception_ptr(std::invalid_argument("secret"))).code.value == Code::invalidValue);
-    Error original({Code::openVPN}, Partout::Json{{"subCode", "tlsFailure"}}, cause);
+    Partout::Models::PartoutErrorPair protocol_pair;
+    protocol_pair.code = {Code::openVPN};
+    protocol_pair.subCode = Partout::Models::OpenVPNErrorCode{Partout::Models::OpenVPNErrorCode::tlsFailure}.ToString();
+    auto original = Error::FromPair(protocol_pair);
+    original.reason = cause;
     const auto preserved = Error::FromException(std::make_exception_ptr(original));
     assert(preserved.OpenVPNCode() && preserved.reason == cause);
     const auto pair = Error::ParseCode("openVPN.tlsFailure");
@@ -60,7 +64,14 @@ int main() {
     }
     Error malformed({Code::parsing}, Partout::Json("PRIVATE_SECRET"));
     assert(!malformed.ParseInfo() && !malformed.RequiresPassphrase());
-    Error protocol({Code::openVPN}, Partout::Json{{"subCode", "tlsFailure"}});
+    const auto protocol = Error::FromPair(protocol_pair);
     assert(protocol.OpenVPNCode()->value == Partout::Models::OpenVPNErrorCode::tlsFailure);
+    assert(Error::FromPair(protocol.ErrorPair()).payload == protocol.payload);
+    const auto future = Error::FromPair(*Error::ParseCode("openVPN.futureSubcode"));
+    assert(future.ErrorPair().subCode == "futureSubcode" && !future.OpenVPNCode());
+    for (const auto *invalid : {R"({"subCode":42})", "[]", "null"}) {
+        const Error error({Code::openVPN}, Partout::Json::Parse(invalid));
+        assert(!error.ErrorPair().subCode && !error.OpenVPNCode());
+    }
 
 }

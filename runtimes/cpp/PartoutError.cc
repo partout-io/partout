@@ -33,6 +33,7 @@ PartoutError PartoutError::FromException(std::exception_ptr cause, Models::Parto
 }
 
 PartoutError PartoutError::FromPair(const Models::PartoutErrorPair &pair) {
+    // The ABI payload contains only the subcode; the envelope owns the code.
     return PartoutError(pair.code, pair.subCode ? std::optional<Json>(Json{{"subCode", *pair.subCode}}) : std::nullopt);
 }
 
@@ -92,7 +93,9 @@ std::optional<Models::WireGuardErrorCode> PartoutError::WireGuardCode() const {
 bool PartoutError::RequiresPassphrase() const {
     const auto info = ParseInfo();
     if (!info || !info->recognizedType || info->recognizedType->value != Models::ModuleType::OpenVPN) return false;
-    return info->subCode == "passphraseRequired" || info->subCode == "unableToDecrypt";
+    const auto subcode = OpenVPNCode();
+    return subcode && (subcode->value == Models::OpenVPNErrorCode::passphraseRequired ||
+                       subcode->value == Models::OpenVPNErrorCode::unableToDecrypt);
 }
 
 Json PartoutError::DecodeEnvelope(const std::string &text) {
