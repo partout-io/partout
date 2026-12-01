@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Davide De Rosa
+#
+# SPDX-License-Identifier: GPL-3.0
+
 cmake_minimum_required(VERSION 3.28)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(PartoutCppTests LANGUAGES CXX)
@@ -31,7 +35,12 @@ foreach(test IN ITEMS tunnel profile-extensions models runtime)
                 $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>
             COMMAND_EXPAND_LISTS)
     endif()
-    add_test(NAME partout-cpp-${test} COMMAND ${target})
+    if(test STREQUAL "runtime")
+        add_test(NAME partout-cpp-${test} COMMAND ${target}
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/openvpn/fixtures")
+    else()
+        add_test(NAME partout-cpp-${test} COMMAND ${target})
+    endif()
 endforeach()
 
 if(WIN32)

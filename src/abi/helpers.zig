@@ -84,6 +84,44 @@ pub const Importer = struct {
         return api.encodeProfileZ(allocator, &profile);
     }
 
+    /// Decodes a profile, applying protocol options only to raw module input.
+    pub fn decodeProfile(
+        self: *const Importer,
+        allocator: std.mem.Allocator,
+        text: []const u8,
+        name: ?[]const u8,
+        context: ?*const api.ModuleImportContext,
+        parse_error_info: ?*api.ParseErrorInfo,
+    ) core.ImportError!api.Profile {
+        if (context) |options| {
+            const module_type: api.ModuleType = switch (options.*) {
+                .OpenVPN => .OpenVPN,
+                .WireGuard => .WireGuard,
+            };
+            const implementation = self.registry.implementation(module_type) orelse return error.UnknownImportedModule;
+            var implementations = [_]core.ModuleImplementation{implementation};
+            const registry = core.Registry{ .all_implementations = &implementations };
+            return switch (options.*) {
+                .OpenVPN => |value| openvpn_profile: {
+                    var parser_context: openvpn.ImportContext = .{ .passphrase = value.passphrase };
+                    break :openvpn_profile registry.importProfile(
+                        allocator,
+                        text,
+                        name,
+                        core.ImportContext.init(parse_error_info, &parser_context),
+                    );
+                },
+                .WireGuard => registry.importProfile(
+                    allocator,
+                    text,
+                    name,
+                    core.ImportContext.init(parse_error_info, null),
+                ),
+            };
+        }
+        return self.registry.importProfile(allocator, text, name, core.ImportContext.init(parse_error_info, null));
+    }
+
     pub fn exportModule(
         self: *const Importer,
         allocator: std.mem.Allocator,

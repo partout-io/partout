@@ -77,14 +77,27 @@ Java_io_partout_PartoutWrapper_partoutImportProfile(
         JNIEnv *env,
         jobject thiz,
         jstring text,
-        jstring name
+        jstring name,
+        jstring context
 ) {
     (void)thiz;
     const char *jni_text = (*env)->GetStringUTFChars(env, text, NULL);
+    if (!jni_text) return NULL;
     const char *jni_name = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
-    char *json = partout_import_profile(jni_text, NULL, jni_name);
+    if (name && !jni_name) {
+        (*env)->ReleaseStringUTFChars(env, text, jni_text);
+        return NULL;
+    }
+    const char *jni_context = context ? (*env)->GetStringUTFChars(env, context, NULL) : NULL;
+    if (context && !jni_context) {
+        (*env)->ReleaseStringUTFChars(env, text, jni_text);
+        if (jni_name) (*env)->ReleaseStringUTFChars(env, name, jni_name);
+        return NULL;
+    }
+    char *json = partout_import_profile(jni_text, NULL, jni_name, jni_context);
     (*env)->ReleaseStringUTFChars(env, text, jni_text);
     if (jni_name) (*env)->ReleaseStringUTFChars(env, name, jni_name);
+    if (jni_context) (*env)->ReleaseStringUTFChars(env, context, jni_context);
 
     jstring j_json = json ? (*env)->NewStringUTF(env, json) : NULL;
     pp_free(json);

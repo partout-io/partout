@@ -82,14 +82,17 @@ pub export fn partout_import_profile(
     c_text: ?[*:0]const u8,
     c_profile_id: ?[*:0]const u8,
     c_name: ?[*:0]const u8,
+    c_module_import_context: ?[*:0]const u8,
 ) callconv(.c) ?[*:0]u8 {
     const text_ptr = c_text orelse return null;
 
     var parse_error_info: api.ParseErrorInfo = .{};
     defer parse_error_info.deinit(allocator);
     const import_context = core.ImportContext.init(&parse_error_info, null);
-    const profile_json = importProfile(text_ptr, c_profile_id, c_name, import_context) catch |err|
-        return abi.importErrorPayloadAllocZ(allocator, err, import_context);
+    const profile_json = importProfile(text_ptr, c_profile_id, c_name, c_module_import_context, &parse_error_info) catch |err| return switch (err) {
+        error.InvalidContext => abi.errorPayloadAllocZ(allocator, .{ .code = .decoding }, null),
+        else => |import_error| abi.importErrorPayloadAllocZ(allocator, import_error, import_context),
+    };
 
     return abi.successPayloadAllocZ(allocator, profile_json.ptr);
 }
@@ -98,10 +101,10 @@ pub export fn partout_import_profile_raw(
     c_text: ?[*:0]const u8,
     c_profile_id: ?[*:0]const u8,
     c_name: ?[*:0]const u8,
+    c_module_import_context: ?[*:0]const u8,
 ) callconv(.c) ?[*:0]u8 {
     const text_ptr = c_text orelse return null;
-    const import_context = core.ImportContext.init(null, null);
-    const profile_json = importProfile(text_ptr, c_profile_id, c_name, import_context) catch return null;
+    const profile_json = importProfile(text_ptr, c_profile_id, c_name, c_module_import_context, null) catch return null;
     return profile_json.ptr;
 }
 
@@ -109,19 +112,23 @@ fn importProfile(
     text_ptr: [*:0]const u8,
     c_profile_id: ?[*:0]const u8,
     c_name: ?[*:0]const u8,
-    import_context: core.ImportContext,
-) abi.ImportAndEncodeError![:0]u8 {
+    c_module_import_context: ?[*:0]const u8,
+    parse_error_info: ?*api.ParseErrorInfo,
+) (abi.ImportAndEncodeError || error{InvalidContext})![:0]u8 {
     const profile_id = if (c_profile_id) |id|
         core.parseId(util.borrowedCString(id)) orelse return error.InvalidProfile
     else
         null;
     var importer = try abi.Importer.init(allocator);
     defer importer.deinit(allocator);
-    var profile = try importer.registry.importProfile(
+    var module_context = try parseModuleImportContext(c_module_import_context);
+    defer if (module_context) |*context| context.deinit(allocator);
+    var profile = try importer.decodeProfile(
         allocator,
         util.borrowedCString(text_ptr),
         if (c_name) |name| util.borrowedCString(name) else null,
-        import_context,
+        if (module_context) |*context| context else null,
+        parse_error_info,
     );
     defer profile.deinit(allocator);
     if (profile_id) |id| profile.id = id;
@@ -159,22 +166,21 @@ fn importModule(
 ) (abi.ImportAndEncodeError || error{InvalidContext})![:0]u8 {
     var importer = try abi.Importer.init(allocator);
     defer importer.deinit(allocator);
-    var module_context: ?api.ModuleImportContext = null;
+    var module_context = try parseModuleImportContext(c_module_import_context);
     defer if (module_context) |*context| context.deinit(allocator);
-    if (c_module_import_context) |context_ptr| {
-        module_context = api.ModuleImportContext.parse(
-            allocator,
-            util.borrowedCString(context_ptr),
-        ) catch |err| return switch (err) {
-            error.OutOfMemory => error.OutOfMemory,
-            else => error.InvalidContext,
-        };
-    }
     if (module_context) |*context| {
         return importer.importModuleWithContext(allocator, util.borrowedCString(text_ptr), context, parse_error_info);
     }
     const import_context = core.ImportContext.init(parse_error_info, null);
     return importer.importModule(allocator, util.borrowedCString(text_ptr), import_context);
+}
+
+fn parseModuleImportContext(c_context: ?[*:0]const u8) (error{ OutOfMemory, InvalidContext })!?api.ModuleImportContext {
+    const context_ptr = c_context orelse return null;
+    return api.ModuleImportContext.parse(allocator, util.borrowedCString(context_ptr)) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.InvalidContext,
+    };
 }
 
 pub export fn partout_export_module(
