@@ -56,8 +56,7 @@ endif()
 
 set(partout_exports)
 if(partout_export_c_abi)
-    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports" partout_exports REGEX "^_")
-    list(TRANSFORM partout_exports REPLACE "^_" "")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports" partout_exports REGEX "^partout_")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/partout.exports)
 endif()
 

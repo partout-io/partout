@@ -2,38 +2,38 @@
 #
 # SPDX-License-Identifier: GPL-3.0
 
-# Public C ABI symbols exported by the core library (Mach-O spelling).
+# Public C ABI symbols exported by the core library.
 
 # Core intrinsic ABI
 
 # Initialization and logging
-_partout_version
-_partout_init
-_partout_log
+partout_version
+partout_init
+partout_log
 
 # Profile and module import/export
-_partout_import_profile
-_partout_import_profile_raw
-_partout_import_module
-_partout_import_module_raw
-_partout_export_module
+partout_import_profile
+partout_import_profile_raw
+partout_import_module
+partout_import_module_raw
+partout_export_module
 
 # WireGuard keys
-_partout_wireguard_genkey
-_partout_wireguard_pubkey
+partout_wireguard_genkey
+partout_wireguard_pubkey
 
 # Runtime-dependent ABI
 
 # TUN descriptors
-_partout_tun_wrap_fd
-_partout_tun_wrap_callbacks
+partout_tun_wrap_fd
+partout_tun_wrap_callbacks
 
 # Platform bindings
-_partout_platform_bindings_init
+partout_platform_bindings_init
 
 # Core daemon ABI
 
 # Daemon lifecycle
-_partout_daemon_start
-_partout_daemon_hold
-_partout_daemon_stop
+partout_daemon_start
+partout_daemon_hold
+partout_daemon_stop
