@@ -26,7 +26,7 @@ void TestReadConnectionStatus() {
         throw winrt::hresult_error(E_HANDLE);
     }, error
     );
-    assert(!status && error && error->code.value == Partout::Models::PartoutErrorCode::ioFailure && error->reason);
+    assert(!status && error && error->Code().value == Partout::Models::PartoutErrorCode::ioFailure && error->reason);
     status = Partout::WinRTTunnelStrategy::ReadConnectionStatus([] {
         return Status::Connected;
     }, error
@@ -36,7 +36,7 @@ void TestReadConnectionStatus() {
         throw winrt::hresult_error(E_ACCESSDENIED);
     }, error
     );
-    assert(!status && error && error->code.value == Partout::Models::PartoutErrorCode::ioFailure && error->reason);
+    assert(!status && error && error->Code().value == Partout::Models::PartoutErrorCode::ioFailure && error->reason);
     try {
         std::rethrow_exception(error->reason);
     } catch (const std::system_error &permission) {
@@ -55,7 +55,7 @@ void TestReadConnectionStatus() {
         assert(!status && error);
         const auto expected = code == HRESULT_FROM_WIN32(ERROR_TIMEOUT)
             ? Partout::Models::PartoutErrorCode::timeout : Partout::Models::PartoutErrorCode::operationCancelled;
-        assert(error->code.value == expected);
+        assert(error->Code().value == expected);
         assert(std::string(error->what()).find("PRIVATE_SECRET") == std::string::npos);
     }
 }

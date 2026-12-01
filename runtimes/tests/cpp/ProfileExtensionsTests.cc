@@ -106,7 +106,7 @@ int main() {
         }
         );
     } catch (const Partout::PartoutError &error) {
-        assert(error.code.value == Models::PartoutErrorCode::invalidField);
+        assert(error.Code().value == Models::PartoutErrorCode::invalidField);
         rejected = true;
     }
     assert(rejected && profile.ToJson() == before_cancellation);

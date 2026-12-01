@@ -3,14 +3,24 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/PartoutError.h>
+#include <partout/models/ABIEnvelope.h>
 #include <partout/models/OpenVPNErrorCode.h>
 #include <system_error>
 #include <new>
 
 namespace Partout {
 PartoutError::PartoutError(
-    Models::PartoutErrorCode value, std::optional<Json> context, std::exception_ptr cause
-) : std::runtime_error("Partout operation failed"), code(value), payload(std::move(context)), reason(cause) {}
+    Models::PartoutErrorCode value, std::optional<Models::ParseErrorInfo> info, std::exception_ptr cause
+) : std::runtime_error("Partout operation failed"), reason(cause), pair_{value, {}} {
+    if (value.value == Models::PartoutErrorCode::parsing && info) {
+        parse_info_ = std::move(info);
+        pair_.subCode = parse_info_->subCode;
+    }
+}
+
+Models::PartoutErrorCode PartoutError::Code() const {
+    return pair_.code;
+}
 
 PartoutError PartoutError::FromException(std::exception_ptr cause, Models::PartoutErrorCode fallback) {
     if (cause) {
@@ -33,58 +43,44 @@ PartoutError PartoutError::FromException(std::exception_ptr cause, Models::Parto
 }
 
 PartoutError PartoutError::FromPair(const Models::PartoutErrorPair &pair) {
-    // The ABI payload contains only the subcode; the envelope owns the code.
-    return PartoutError(pair.code, pair.subCode ? std::optional<Json>(Json{{"subCode", *pair.subCode}}) : std::nullopt);
+    PartoutError error(pair.code);
+    error.pair_ = pair;
+    return error;
 }
 
 std::optional<Models::ParseErrorInfo> PartoutError::ParseInfo() const {
-    if (code.value != Models::PartoutErrorCode::parsing || !payload) return {};
-    try {
-        return Models::ParseErrorInfo::FromJson(*payload);
-    } catch (...) {
-        return {};
-    }
+    return parse_info_;
 }
 
 Models::PartoutErrorPair PartoutError::ErrorPair() const {
-    Models::PartoutErrorPair result;
-    result.code = code;
-    try {
-        if (payload) {
-            const auto subcode = payload->Find("subCode");
-            if (subcode && subcode->IsString()) result.subCode = subcode->Get<std::string>();
-        }
-    } catch (...) {}
-    return result;
+    return pair_;
 }
-
 
 std::optional<Models::OpenVPNErrorCode> PartoutError::OpenVPNCode() const {
     const auto info = ParseInfo();
     std::optional<std::string> token;
     if (info && info->recognizedType && info->recognizedType->value == Models::ModuleType::OpenVPN)
         token = info->subCode;
-    else if (code.value == Models::PartoutErrorCode::openVPN)
+    else if (pair_.code.value == Models::PartoutErrorCode::openVPN)
         token = ErrorPair().subCode;
     if (!token) return {};
     try {
-        return Models::OpenVPNErrorCode::FromJson(Json(*token));
+        return Models::OpenVPNErrorCode::FromString(*token);
     } catch (...) {
         return {};
     }
 }
-
 
 std::optional<Models::WireGuardErrorCode> PartoutError::WireGuardCode() const {
     const auto info = ParseInfo();
     std::optional<std::string> token;
     if (info && info->recognizedType && info->recognizedType->value == Models::ModuleType::WireGuard)
         token = info->subCode;
-    else if (code.value == Models::PartoutErrorCode::wireGuard)
+    else if (pair_.code.value == Models::PartoutErrorCode::wireGuard)
         token = ErrorPair().subCode;
     if (!token) return {};
     try {
-        return Models::WireGuardErrorCode::FromJson(Json(*token));
+        return Models::WireGuardErrorCode::FromString(*token);
     } catch (...) {
         return {};
     }
@@ -101,7 +97,21 @@ bool PartoutError::RequiresPassphrase() const {
 Json PartoutError::DecodeEnvelope(const std::string &text) {
     try {
         const auto envelope = Models::ABIEnvelope::FromJson(Json::Parse(text));
-        if (envelope.code) throw PartoutError(*envelope.code, envelope.payload);
+        if (envelope.code) {
+            PartoutError error(*envelope.code);
+            // Convert wire details once. Invalid details must not erase the top-level code.
+            if (envelope.payload && envelope.payload->IsObject()) {
+                const auto subcode = envelope.payload->Find("subCode");
+                if (subcode && subcode->IsString()) error.pair_.subCode = subcode->Get<std::string>();
+                if (error.Code().value == Models::PartoutErrorCode::parsing) {
+                    try {
+                        error.parse_info_ = Models::ParseErrorInfo::FromJson(*envelope.payload);
+                    } catch (const std::invalid_argument &) {
+                    } catch (const Json::Error &) {}
+                }
+            }
+            throw error;
+        }
         if (!envelope.payload || envelope.payload->IsNull()) throw PartoutError({Models::PartoutErrorCode::decoding});
         return *envelope.payload;
     } catch (const PartoutError &) {
@@ -115,7 +125,7 @@ std::optional<Models::PartoutErrorPair> PartoutError::ParseCode(const std::strin
     const auto separator = text.find('.');
     try {
         Models::PartoutErrorPair result;
-        result.code = Models::PartoutErrorCode::FromJson(Json(text.substr(0, separator)));
+        result.code = Models::PartoutErrorCode::FromString(text.substr(0, separator));
         if (separator != std::string::npos) {
             if (separator + 1 == text.size()) return {};
             result.subCode = text.substr(separator + 1);

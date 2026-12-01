@@ -23,7 +23,7 @@ int main() {
         Partout::VpnChannelRuntime runtime(nullptr, std::string("{}"), initialization, options);
         return 2;
     } catch (const Partout::PartoutError &error) {
-        if (error.code.value != Partout::Models::PartoutErrorCode::invalidValue || !error.reason) return 3;
+        if (error.Code().value != Partout::Models::PartoutErrorCode::invalidValue || !error.reason) return 3;
         try {
             std::rethrow_exception(error.reason);
         } catch (const winrt::hresult_invalid_argument &) {

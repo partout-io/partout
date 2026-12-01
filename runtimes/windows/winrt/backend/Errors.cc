@@ -11,7 +11,7 @@ PartoutError FromException(std::exception_ptr reason) {
     try {
         if (reason) std::rethrow_exception(reason);
     } catch (const PartoutError &error) {
-        if (error.code.value == Models::PartoutErrorCode::unhandled && error.reason)
+        if (error.Code().value == Models::PartoutErrorCode::unhandled && error.reason)
             return FromException(error.reason);
         return error;
     } catch (const winrt::hresult_error &error) {

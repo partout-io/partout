@@ -142,7 +142,7 @@ int main() {
         tunnel.Fetch();
         assert(false);
     } catch (const PartoutError &error) {
-        assert(error.code.value == Models::PartoutErrorCode::unhandled);
+        assert(error.Code().value == Models::PartoutErrorCode::unhandled);
         assert(error.reason);
         try {
             std::rethrow_exception(error.reason);
@@ -173,7 +173,7 @@ int main() {
             action();
             assert(false);
         } catch (const PartoutError &error) {
-            assert(error.code.value == Models::PartoutErrorCode::timeout && error.reason == cause);
+            assert(error.Code().value == Models::PartoutErrorCode::timeout && error.reason == cause);
         }
     }
     native->errors.clear();

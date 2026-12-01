@@ -22,17 +22,17 @@ int main() {
     using Code = Partout::Models::PartoutErrorCode;
     const auto cause = std::make_exception_ptr(std::runtime_error("PRIVATE_SECRET"));
     const auto normalized = Error::FromException(cause);
-    assert(normalized.code.value == Code::unhandled && normalized.reason == cause);
+    assert(normalized.Code().value == Code::unhandled && normalized.reason == cause);
     assert(std::string(normalized.what()).find("PRIVATE_SECRET") == std::string::npos);
     for (const auto condition : {std::errc::timed_out, std::errc::operation_canceled, std::errc::permission_denied}) {
         const auto native = std::make_exception_ptr(std::system_error(std::make_error_code(condition)));
         const auto error = Error::FromException(native);
         const auto expected = condition == std::errc::timed_out ? Code::timeout :
             condition == std::errc::operation_canceled ? Code::operationCancelled : Code::ioFailure;
-        assert(error.code.value == expected && error.reason == native);
+        assert(error.Code().value == expected && error.reason == native);
     }
-    assert(Error::FromException(std::make_exception_ptr(std::bad_alloc())).code.value == Code::outOfMemory);
-    assert(Error::FromException(std::make_exception_ptr(std::invalid_argument("secret"))).code.value == Code::invalidValue);
+    assert(Error::FromException(std::make_exception_ptr(std::bad_alloc())).Code().value == Code::outOfMemory);
+    assert(Error::FromException(std::make_exception_ptr(std::invalid_argument("secret"))).Code().value == Code::invalidValue);
     Partout::Models::PartoutErrorPair protocol_pair;
     protocol_pair.code = {Code::openVPN};
     protocol_pair.subCode = Partout::Models::OpenVPNErrorCode{Partout::Models::OpenVPNErrorCode::tlsFailure}.ToString();
@@ -50,28 +50,52 @@ int main() {
             Error::DecodeEnvelope(invalid);
             assert(false);
         } catch (const Error &error) {
-            assert(error.code.value == Code::decoding);
+            assert(error.Code().value == Code::decoding);
         }
     }
     try {
         Error::DecodeEnvelope(R"({"code":"parsing","payload":{"recognizedType":"OpenVPN","subCode":"unableToDecrypt","line":"PRIVATE_SECRET","arguments":[]}})");
         assert(false);
     } catch (const Error &error) {
-        assert(error.code.value == Code::parsing);
+        assert(error.Code().value == Code::parsing);
         assert(error.RequiresPassphrase());
         assert(error.ParseInfo()->line == "PRIVATE_SECRET");
         assert(std::string(error.what()).find("PRIVATE_SECRET") == std::string::npos);
     }
-    Error malformed({Code::parsing}, Partout::Json("PRIVATE_SECRET"));
-    assert(!malformed.ParseInfo() && !malformed.RequiresPassphrase());
+    for (const auto *invalid : {R"("PRIVATE_SECRET")", R"({"subCode":42})", "[]", "null"}) {
+        try {
+            Error::DecodeEnvelope(std::string(R"({"code":"parsing","payload":)") + invalid + "}");
+            assert(false);
+        } catch (const Error &error) {
+            assert(error.Code().value == Code::parsing);
+            assert(!error.ParseInfo() && !error.RequiresPassphrase());
+        }
+    }
+    const auto code_only_pair = *Error::ParseCode("openVPN");
+    assert(Error::FromPair(code_only_pair).ErrorPair() == code_only_pair);
+    Partout::Models::ParseErrorInfo info;
+    info.recognizedType = {Partout::Models::ModuleType::OpenVPN};
+    info.subCode = "unableToDecrypt";
+    info.arguments = {"argument"};
+    info.line = "PRIVATE_SECRET";
+    const Error typed_parse({Code::parsing}, info, cause);
+    const auto copied_parse = Error::FromException(std::make_exception_ptr(typed_parse));
+    assert(copied_parse.ParseInfo() == info && copied_parse.reason == cause);
+    assert(copied_parse.RequiresPassphrase());
+    assert(copied_parse.ErrorPair().subCode == info.subCode);
     const auto protocol = Error::FromPair(protocol_pair);
     assert(protocol.OpenVPNCode()->value == Partout::Models::OpenVPNErrorCode::tlsFailure);
-    assert(Error::FromPair(protocol.ErrorPair()).payload == protocol.payload);
+    assert(Error::FromPair(protocol.ErrorPair()).ErrorPair() == protocol.ErrorPair());
     const auto future = Error::FromPair(*Error::ParseCode("openVPN.futureSubcode"));
     assert(future.ErrorPair().subCode == "futureSubcode" && !future.OpenVPNCode());
     for (const auto *invalid : {R"({"subCode":42})", "[]", "null"}) {
-        const Error error({Code::openVPN}, Partout::Json::Parse(invalid));
-        assert(!error.ErrorPair().subCode && !error.OpenVPNCode());
+        try {
+            Error::DecodeEnvelope(std::string(R"({"code":"openVPN","payload":)") + invalid + "}");
+            assert(false);
+        } catch (const Error &error) {
+            assert(error.Code().value == Code::openVPN);
+            assert(!error.ErrorPair().subCode && !error.OpenVPNCode());
+        }
     }
 
 }
