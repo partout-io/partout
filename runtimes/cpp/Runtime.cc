@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <partout/Runtime.h>
+#include <partout/PartoutError.h>
 #include <partout/models/ABIEnvelope.h>
+#include <partout/models/ModuleImportContextOpenVpn.h>
 #include <partout.h>
 #include <portable/common.h>
 #include <memory>
@@ -24,21 +26,31 @@ void Initialize(const InitializationOptions &options) {
 Models::TaggedProfile ImportProfile(
     const std::string &text,
     const std::optional<std::string> &name,
-    const std::optional<std::string> &profile_id
+    const std::optional<std::string> &profile_id,
+    const std::optional<std::string> &passphrase
 ) {
     try {
+        std::string input = text;
+        if (passphrase) {
+            Models::ModuleImportContextOpenVpn context;
+            context.passphrase = passphrase;
+            const auto context_json = context.ToJson().Encode();
+            std::unique_ptr<char, decltype(&pp_free)> module(
+                partout_import_module(text.c_str(), context_json.c_str()), &pp_free
+            );
+            if (!module) throw PartoutError({Models::PartoutErrorCode::unhandled});
+            input = PartoutError::DecodeEnvelope(module.get()).Encode();
+        }
         std::unique_ptr<char, decltype(&pp_free)> json(
-            partout_import_profile(text.c_str(), profile_id ? profile_id->c_str() : nullptr,
+            partout_import_profile(input.c_str(), profile_id ? profile_id->c_str() : nullptr,
                                    name ? name->c_str() : nullptr), &pp_free
         );
-        if (!json) throw std::runtime_error("Import failed");
-        const auto envelope = Models::ABIEnvelope::FromJson(Json::Parse(json.get()));
-        // FIXME: ### Interpret ABIEnvelope errors as fully as Swift/Kotlin and expose typed C++ errors.
-        if (envelope.code || !envelope.payload) throw std::runtime_error("Import failed");
-        return Models::TaggedProfile::FromJson(*envelope.payload);
+        if (!json) throw PartoutError({Models::PartoutErrorCode::unhandled});
+        return Models::TaggedProfile::FromJson(PartoutError::DecodeEnvelope(json.get()));
+    } catch (const PartoutError &) {
+        throw;
     } catch (...) {
-        // FIXME: ### Preserve structured ABI errors and distinguish decoding failures while keeping configuration data private.
-        throw std::runtime_error("Partout could not import this configuration.");
+        throw PartoutError({Models::PartoutErrorCode::decoding}, {}, std::current_exception());
     }
 }
 

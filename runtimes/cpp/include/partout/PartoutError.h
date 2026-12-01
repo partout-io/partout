@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: 2026 Davide De Rosa
+//
+// SPDX-License-Identifier: GPL-3.0
+
+#pragma once
+#include <partout/models/ABIEnvelope.h>
+#include <partout/models/PartoutErrorPair.h>
+#include <partout/models/ParseErrorInfo.h>
+#include <partout/models/OpenVPNErrorCode.h>
+#include <partout/models/WireGuardErrorCode.h>
+#include <exception>
+#include <stdexcept>
+
+namespace Partout {
+class PartoutError final : public std::runtime_error {
+public:
+    Models::PartoutErrorCode code;
+    std::optional<Json> payload;
+    std::exception_ptr reason;
+
+    PARTOUT_RUNTIME_API explicit PartoutError(
+        Models::PartoutErrorCode code, std::optional<Json> payload = {},
+        std::exception_ptr reason = {}
+    );
+    PARTOUT_RUNTIME_API static PartoutError FromPair(const Models::PartoutErrorPair &pair);
+    PARTOUT_RUNTIME_API std::optional<Models::ParseErrorInfo> ParseInfo() const;
+    PARTOUT_RUNTIME_API Models::PartoutErrorPair ErrorPair() const;
+    PARTOUT_RUNTIME_API bool RequiresPassphrase() const;
+    PARTOUT_RUNTIME_API std::optional<Models::OpenVPNErrorCode> OpenVPNCode() const;
+    PARTOUT_RUNTIME_API std::optional<Models::WireGuardErrorCode> WireGuardCode() const;
+    PARTOUT_RUNTIME_API static Json DecodeEnvelope(const std::string &text);
+    PARTOUT_RUNTIME_API static std::optional<Models::PartoutErrorPair> ParseCode(const std::string &text);
+};
+}

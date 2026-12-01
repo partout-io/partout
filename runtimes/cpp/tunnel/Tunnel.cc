@@ -5,6 +5,7 @@
 #include <partout/tunnel/Tunnel.h>
 #include <algorithm>
 #include <stdexcept>
+#include <partout/PartoutError.h>
 
 namespace Partout {
 Tunnel::Tunnel(
@@ -121,7 +122,7 @@ void Tunnel::Advance() {
             if (saw_connecting_ && (target == tunnels.end() || target->status.value == Models::TunnelStatus::inactive))
                 throw std::runtime_error("The VPN disconnected before activation completed.");
             if (std::chrono::steady_clock::now() - handover_started_ >= handover_timeout_)
-                throw std::runtime_error("Timed out waiting for the requested VPN to connect.");
+                throw PartoutError({Models::PartoutErrorCode::timeout});
             return;
         }
         const bool active = std::any_of(tunnels.begin(), tunnels.end(), [](const auto &tunnel) {
@@ -129,7 +130,7 @@ void Tunnel::Advance() {
         });
         if (active) {
             if (std::chrono::steady_clock::now() - handover_started_ >= handover_timeout_)
-                throw std::runtime_error("Timed out waiting for the active VPN to disconnect.");
+                throw PartoutError({Models::PartoutErrorCode::timeout});
             return;
         }
         // Wait for observed connections; unavailable registrations are neither
@@ -154,6 +155,6 @@ void Tunnel::Cancel() noexcept {
 }
 
 void Tunnel::RequireActive() const {
-    if (canceled_.load()) throw std::runtime_error("Tunnel management was canceled.");
+    if (canceled_.load()) throw PartoutError({Models::PartoutErrorCode::operationCancelled});
 }
 }

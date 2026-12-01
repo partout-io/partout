@@ -2,6 +2,9 @@
 
 ## General
 
+- Always define SPDX-FileCopyrightText and SPDX-License-Identifier on top.
+- Refer to [partout.h](src/partout.h) for their content.
+
 - Make success the main function path, with early exit/return on failures.
 
 ## Zig

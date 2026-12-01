@@ -19,6 +19,8 @@
 #include <winrt/Windows.Security.Credentials.h>
 #include <chrono>
 #include <stdexcept>
+#include <system_error>
+#include <partout/PartoutError.h>
 #include <sstream>
 #include <iomanip>
 #include <limits>
@@ -44,11 +46,16 @@ struct Apartment {
     }
 };
 
-std::runtime_error WindowsError(const char *operation, winrt::hresult code) {
+std::system_error WindowsError(const char *operation, winrt::hresult code) {
     std::ostringstream message;
     message << operation << " failed (HRESULT=0x" << std::hex << std::uppercase
             << std::setw(8) << std::setfill('0') << static_cast<unsigned>(code.value) << ").";
-    return std::runtime_error(message.str());
+    if (code == E_ACCESSDENIED) return std::system_error(std::make_error_code(std::errc::permission_denied));
+    if (code == E_ABORT || code == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return std::system_error(std::make_error_code(std::errc::operation_canceled));
+    if (code == HRESULT_FROM_WIN32(ERROR_TIMEOUT))
+        return std::system_error(std::make_error_code(std::errc::timed_out));
+    return std::system_error(code.value, std::system_category(), message.str());
 }
 
 template<typename Operation>
@@ -60,7 +67,9 @@ auto Await(const char *name, const Operation &operation,
         while (operation.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
             if ((cancellation && cancellation->load()) || std::chrono::steady_clock::now() >= deadline) {
                 operation.Cancel();
-                throw std::runtime_error(std::string(name) + " canceled or timed out.");
+                throw Partout::PartoutError({cancellation && cancellation->load()
+                    ? Partout::Models::PartoutErrorCode::operationCancelled
+                    : Partout::Models::PartoutErrorCode::timeout});
             }
             std::this_thread::sleep_for(Partout::WinRTTunnelStrategy::AsyncPollInterval);
         }
@@ -71,7 +80,13 @@ auto Await(const char *name, const Operation &operation,
 }
 
 void Check(const char *operation, winrt::Windows::Networking::Vpn::VpnManagementErrorStatus status) {
-    if (status != winrt::Windows::Networking::Vpn::VpnManagementErrorStatus::Ok)
+    using Status = winrt::Windows::Networking::Vpn::VpnManagementErrorStatus;
+    if (status == Status::AccessDenied) throw std::system_error(std::make_error_code(std::errc::permission_denied));
+    if (status == Status::GeneralAuthenticationFailure || status == Status::UserNamePassword)
+        throw Partout::PartoutError({Partout::Models::PartoutErrorCode::authentication});
+    if (status == Status::DnsNotResolvable)
+        throw Partout::PartoutError({Partout::Models::PartoutErrorCode::dnsFailure});
+    if (status != Status::Ok)
         throw std::runtime_error(std::string(operation) + " rejected (VpnManagementErrorStatus=" +
                                  std::to_string(static_cast<int>(status)) + ").");
 }
@@ -124,7 +139,7 @@ std::optional<Partout::Models::TunnelSnapshotEnvironment> Environment(const winr
 template<typename Action>
 auto WithAgent(const std::atomic_bool &canceled, const char *operation, Action action) {
     try {
-        if (canceled.load()) throw std::runtime_error("VPN management canceled.");
+        if (canceled.load()) throw Partout::PartoutError({Partout::Models::PartoutErrorCode::operationCancelled});
         Apartment apartment;
         struct CancellationScope {
             const std::atomic_bool *previous = cancellation;
