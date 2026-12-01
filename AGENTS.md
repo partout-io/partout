@@ -2,7 +2,7 @@
 
 ## General
 
-- Always define SPDX-FileCopyrightText and SPDX-License-Identifier on top.
+- Always define SPDX-FileCopyrightText and SPDX-License-Identifier on top, except in generated models.
 - Refer to [partout.h](src/partout.h) for their content.
 
 - Make success the main function path, with early exit/return on failures.
