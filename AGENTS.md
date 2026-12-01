@@ -24,6 +24,8 @@
 
 ## C++
 
+- Use `FromCurrentException()` in catch blocks and `FromException()` for stored exceptions.
+
 - Declare concrete classes `final` by default. Use inheritance only from
   pure-virtual interfaces, UI classes, or exception classes (such as
   `std::exception` and `std::runtime_error`). Pure-virtual interfaces expose
