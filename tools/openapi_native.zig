@@ -462,7 +462,7 @@ fn cppHeader(c: Context, s: api.Schema) ![]const u8 {
         try w.writeByte('\n');
     }
     if (is_enum and !eq(s.typ orelse "", "integer"))
-        try w.writeAll(try template(c, "    // Canonical schema token, independent of the JSON representation.\n    @EXPORT@std::string ToString() const;\n\n", n));
+        try w.writeAll(try template(c, "    // Canonical schema token, independent of the JSON representation.\n    @EXPORT@std::string ToString() const;\n    @EXPORT@static @NAME@ FromString(const std::string& token);\n\n", n));
     try w.writeAll(try template(c, @embedFile("openapi_templates/cpp-header-tail.txt"), n));
     return cppWhitespace(c, out.written());
 }
@@ -534,6 +534,11 @@ fn cppSource(c: Context, s: api.Schema) ![]const u8 {
         for (s.enum_values.items, 0..) |v, i|
             try w.print("        case {s}::{s}: return {s};\n", .{ n, s.enum_names.items[i], try literal(c, v, false) });
         try w.writeAll("        default: throw std::invalid_argument(\"Invalid string enum value\");\n    }\n}\n");
+        try w.print("\n{s} {s}::FromString(const std::string& token) {{\n", .{ n, n });
+        for (s.enum_values.items, 0..) |v, i|
+            try w.print("    if (token == {s}) return {{ {s}::{s} }};\n", .{ try literal(c, v, false), n, s.enum_names.items[i] });
+        try w.writeAll("    throw std::invalid_argument(\"Invalid string enum token\");\n}\n");
+
     }
 
     try w.print("\nvoid to_json(nlohmann::json& j, const {s}& o)\n{{\n", .{n});

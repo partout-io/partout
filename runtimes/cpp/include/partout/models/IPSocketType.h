@@ -44,6 +44,7 @@ struct  IPSocketType
 
     // Canonical schema token, independent of the JSON representation.
     PARTOUT_API std::string ToString() const;
+    PARTOUT_API static IPSocketType FromString(const std::string& token);
 
     PARTOUT_API bool operator==(const IPSocketType& other) const;
     PARTOUT_API bool operator!=(const IPSocketType& other) const;

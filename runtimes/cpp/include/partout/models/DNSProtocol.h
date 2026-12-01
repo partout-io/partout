@@ -41,6 +41,7 @@ struct  DNSProtocol
 
     // Canonical schema token, independent of the JSON representation.
     PARTOUT_API std::string ToString() const;
+    PARTOUT_API static DNSProtocol FromString(const std::string& token);
 
     PARTOUT_API bool operator==(const DNSProtocol& other) const;
     PARTOUT_API bool operator!=(const DNSProtocol& other) const;

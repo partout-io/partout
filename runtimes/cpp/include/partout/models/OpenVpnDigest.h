@@ -43,6 +43,7 @@ struct  OpenVpnDigest
 
     // Canonical schema token, independent of the JSON representation.
     PARTOUT_API std::string ToString() const;
+    PARTOUT_API static OpenVpnDigest FromString(const std::string& token);
 
     PARTOUT_API bool operator==(const OpenVpnDigest& other) const;
     PARTOUT_API bool operator!=(const OpenVpnDigest& other) const;

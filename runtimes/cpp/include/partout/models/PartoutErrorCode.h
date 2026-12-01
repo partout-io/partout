@@ -67,6 +67,7 @@ struct  PartoutErrorCode
 
     // Canonical schema token, independent of the JSON representation.
     PARTOUT_API std::string ToString() const;
+    PARTOUT_API static PartoutErrorCode FromString(const std::string& token);
 
     PARTOUT_API bool operator==(const PartoutErrorCode& other) const;
     PARTOUT_API bool operator!=(const PartoutErrorCode& other) const;

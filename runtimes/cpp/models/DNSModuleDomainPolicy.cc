@@ -73,6 +73,12 @@ std::string DNSModuleDomainPolicy::ToString() const {
     }
 }
 
+DNSModuleDomainPolicy DNSModuleDomainPolicy::FromString(const std::string& token) {
+    if (token == "match") return { DNSModuleDomainPolicy::match };
+    if (token == "matchAndSearch") return { DNSModuleDomainPolicy::matchAndSearch };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const DNSModuleDomainPolicy& o)
 {
     j = nlohmann::json::object();

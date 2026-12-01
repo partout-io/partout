@@ -74,6 +74,13 @@ std::string DNSProtocol::ToString() const {
     }
 }
 
+DNSProtocol DNSProtocol::FromString(const std::string& token) {
+    if (token == "cleartext") return { DNSProtocol::cleartext };
+    if (token == "https") return { DNSProtocol::https };
+    if (token == "tls") return { DNSProtocol::tls };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const DNSProtocol& o)
 {
     j = nlohmann::json::object();

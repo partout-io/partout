@@ -75,6 +75,14 @@ std::string ConnectionStatus::ToString() const {
     }
 }
 
+ConnectionStatus ConnectionStatus::FromString(const std::string& token) {
+    if (token == "disconnected") return { ConnectionStatus::disconnected };
+    if (token == "connecting") return { ConnectionStatus::connecting };
+    if (token == "connected") return { ConnectionStatus::connected };
+    if (token == "disconnecting") return { ConnectionStatus::disconnecting };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const ConnectionStatus& o)
 {
     j = nlohmann::json::object();

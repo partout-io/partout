@@ -74,6 +74,13 @@ std::string OnDemandModulePolicy::ToString() const {
     }
 }
 
+OnDemandModulePolicy OnDemandModulePolicy::FromString(const std::string& token) {
+    if (token == "any") return { OnDemandModulePolicy::any };
+    if (token == "including") return { OnDemandModulePolicy::including };
+    if (token == "excluding") return { OnDemandModulePolicy::excluding };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OnDemandModulePolicy& o)
 {
     j = nlohmann::json::object();
