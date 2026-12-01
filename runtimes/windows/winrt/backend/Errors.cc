@@ -22,7 +22,7 @@ PartoutError FromException(std::exception_ptr reason) {
             try {
                 std::throw_with_nested(std::system_error(std::make_error_code(std::errc::permission_denied)));
             } catch (...) {
-                return PartoutError::FromException(std::current_exception());
+                return PartoutError::FromCurrentException();
             }
         }
         if (code == E_ABORT || code == HRESULT_FROM_WIN32(ERROR_CANCELLED))

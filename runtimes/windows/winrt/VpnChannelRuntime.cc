@@ -76,7 +76,7 @@ VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
                                      Models::TunnelControllerOptions controller_options
 ) try
     : impl_(std::make_unique<Impl>(channel, profile, init_args, options, std::move(controller_options))) {} catch (...) {
-    throw WinRT::FromException(std::current_exception());
+    throw WinRT::FromCurrentException();
 }
 
 VpnChannelRuntime::~VpnChannelRuntime() = default;
@@ -85,7 +85,7 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     impl_->CheckChannel(channel);
     impl_->Start();
 } catch (...) {
-    throw WinRT::FromException(std::current_exception());
+    throw WinRT::FromCurrentException();
 }
 
 void VpnChannelRuntime::Disconnect(VpnChannel const &channel) try {
@@ -94,7 +94,7 @@ void VpnChannelRuntime::Disconnect(VpnChannel const &channel) try {
     impl_->Stop();
     impl_->Log(PartoutLogLevelInfo, L"Partout::VpnChannelRuntime: disconnected");
 } catch (...) {
-    throw WinRT::FromException(std::current_exception());
+    throw WinRT::FromCurrentException();
 }
 
 void VpnChannelRuntime::Encapsulate(VpnChannel const &channel, VpnPacketBufferList const &packets,
@@ -104,7 +104,7 @@ void VpnChannelRuntime::Encapsulate(VpnChannel const &channel, VpnPacketBufferLi
     std::lock_guard lock(impl_->controller_mutex);
     if (impl_->controller) impl_->controller->Encapsulate(packets);
 } catch (...) {
-    throw WinRT::FromException(std::current_exception());
+    throw WinRT::FromCurrentException();
 }
 
 void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer const &packet,
@@ -116,7 +116,7 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
     std::lock_guard lock(impl_->controller_mutex);
     if (impl_->controller) impl_->controller->Decapsulate(packet);
 } catch (...) {
-    throw WinRT::FromException(std::current_exception());
+    throw WinRT::FromCurrentException();
 }
 
 // FIXME: ###, Windows, Supply the protocol keepalive payload when required.
@@ -127,7 +127,7 @@ void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel,
     impl_->Log(PartoutLogLevelDebug,
                L"Partout::VpnChannelRuntime: keepalive requested: payload=none");
 } catch (...) {
-    throw WinRT::FromException(std::current_exception());
+    throw WinRT::FromCurrentException();
 }
 
 void VpnChannelRuntime::Cancel() noexcept {
@@ -188,7 +188,7 @@ void VpnChannelRuntime::Impl::Start() {
         try {
             decoded = Models::TaggedProfile::FromJson(Json::Parse(profile));
         } catch (...) {
-            throw PartoutError::FromException(std::current_exception(), {Models::PartoutErrorCode::decoding});
+            throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
         }
         const auto prepared = Profile::PrepareInteractive(
             decoded,
@@ -231,7 +231,7 @@ void VpnChannelRuntime::Impl::Start() {
         try {
             connection_profile = prepared.ToJson().Encode();
         } catch (...) {
-            throw PartoutError::FromException(std::current_exception(), {Models::PartoutErrorCode::encoding});
+            throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
         }
         loop = std::make_unique<RuntimeLoop>();
         partout_daemon_start_args args{};

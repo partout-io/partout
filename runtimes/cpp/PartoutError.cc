@@ -104,7 +104,7 @@ Json PartoutError::DecodeEnvelope(const std::string &text) {
     } catch (const PartoutError &) {
         throw;
     } catch (...) {
-        throw FromException(std::current_exception(), {Models::PartoutErrorCode::decoding});
+        throw FromCurrentException({Models::PartoutErrorCode::decoding});
     }
 }
 

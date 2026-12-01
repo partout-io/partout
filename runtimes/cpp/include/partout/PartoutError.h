@@ -25,6 +25,12 @@ public:
     PARTOUT_RUNTIME_API static PartoutError FromException(
         std::exception_ptr reason, Models::PartoutErrorCode fallback = {Models::PartoutErrorCode::unhandled}
     );
+    static PartoutError FromCurrentException(
+        Models::PartoutErrorCode fallback = {Models::PartoutErrorCode::unhandled}
+    ) {
+        return FromException(std::current_exception(), fallback);
+    }
+
     PARTOUT_RUNTIME_API static PartoutError FromPair(const Models::PartoutErrorPair &pair);
     PARTOUT_RUNTIME_API std::optional<Models::ParseErrorInfo> ParseInfo() const;
     PARTOUT_RUNTIME_API Models::PartoutErrorPair ErrorPair() const;

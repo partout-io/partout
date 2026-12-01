@@ -7,4 +7,8 @@
 
 namespace Partout::WinRT {
 PartoutError FromException(std::exception_ptr reason);
+
+inline PartoutError FromCurrentException() {
+    return FromException(std::current_exception());
+}
 }

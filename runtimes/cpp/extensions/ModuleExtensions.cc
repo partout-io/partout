@@ -48,5 +48,5 @@ Models::TaggedModule Partout::Module::PrepareInteractive(
     module.credentials = std::move(entered);
     return prepared;
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }

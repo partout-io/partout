@@ -50,7 +50,7 @@ Models::TaggedProfile ImportProfile(
     } catch (const PartoutError &) {
         throw;
     } catch (...) {
-        throw PartoutError::FromException(std::current_exception(), {Models::PartoutErrorCode::decoding});
+        throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
     }
 }
 

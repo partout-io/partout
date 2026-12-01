@@ -21,13 +21,13 @@ std::vector<Models::TunnelSnapshot> Tunnel::Fetch() try {
     RequireActive();
     return strategy_->Fetch();
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 std::map<std::string, PartoutError> Tunnel::ObservationErrors() const try {
     return strategy_->ObservationErrors();
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 void Tunnel::Save(const Models::TaggedProfile &profile) try {
@@ -42,7 +42,7 @@ void Tunnel::Save(const Models::TaggedProfile &profile) try {
     }
     strategy_->Save(profile);
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 void Tunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials) try {
@@ -66,7 +66,7 @@ void Tunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelC
     handover_started_ = std::chrono::steady_clock::now();
     Advance();
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 void Tunnel::Disconnect(const std::string &id) try {
@@ -75,7 +75,7 @@ void Tunnel::Disconnect(const std::string &id) try {
     RequireActive();
     strategy_->Disconnect(id);
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 void Tunnel::Remove(const std::string &id) try {
@@ -103,7 +103,7 @@ void Tunnel::Remove(const std::string &id) try {
     strategy_->Remove(id);
     pending_removals_.erase(id);
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 std::optional<std::string> Tunnel::PendingProfile() const {
@@ -160,7 +160,7 @@ void Tunnel::Advance() try {
         throw;
     }
 } catch (...) {
-    throw PartoutError::FromException(std::current_exception());
+    throw PartoutError::FromCurrentException();
 }
 
 void Tunnel::Cancel() noexcept {

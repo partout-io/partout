@@ -64,7 +64,7 @@ auto Await(const Operation &operation,
         }
         return operation.get();
     } catch (...) {
-        throw Partout::WinRT::FromException(std::current_exception());
+        throw Partout::WinRT::FromCurrentException();
     }
 }
 
@@ -154,7 +154,7 @@ auto WithAgent(const std::atomic_bool &canceled, Action action) {
         cancellation = &canceled;
         return action(winrt::Windows::Networking::Vpn::VpnManagementAgent{});
     } catch (...) {
-        throw Partout::WinRT::FromException(std::current_exception());
+        throw Partout::WinRT::FromCurrentException();
     }
 }
 } // namespace
@@ -221,7 +221,7 @@ std::optional<VpnManagementConnectionStatus> WinRTTunnelStrategy::ReadConnection
     try {
         return read();
     } catch (...) {
-        error = WinRT::FromException(std::current_exception());
+        error = WinRT::FromCurrentException();
         return std::nullopt;
     }
 }
