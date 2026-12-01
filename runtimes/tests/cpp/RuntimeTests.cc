@@ -5,6 +5,7 @@
 #include <cassert>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 int main() {
     Partout::Runtime::Initialize({});
@@ -19,6 +20,22 @@ int main() {
     assert(rejected);
     using Error = Partout::PartoutError;
     using Code = Partout::Models::PartoutErrorCode;
+    const auto cause = std::make_exception_ptr(std::runtime_error("PRIVATE_SECRET"));
+    const auto normalized = Error::FromException(cause);
+    assert(normalized.code.value == Code::unhandled && normalized.reason == cause);
+    assert(std::string(normalized.what()).find("PRIVATE_SECRET") == std::string::npos);
+    for (const auto condition : {std::errc::timed_out, std::errc::operation_canceled, std::errc::permission_denied}) {
+        const auto native = std::make_exception_ptr(std::system_error(std::make_error_code(condition)));
+        const auto error = Error::FromException(native);
+        const auto expected = condition == std::errc::timed_out ? Code::timeout :
+            condition == std::errc::operation_canceled ? Code::operationCancelled : Code::ioFailure;
+        assert(error.code.value == expected && error.reason == native);
+    }
+    assert(Error::FromException(std::make_exception_ptr(std::bad_alloc())).code.value == Code::outOfMemory);
+    assert(Error::FromException(std::make_exception_ptr(std::invalid_argument("secret"))).code.value == Code::invalidValue);
+    Error original({Code::openVPN}, Partout::Json{{"subCode", "tlsFailure"}}, cause);
+    const auto preserved = Error::FromException(std::make_exception_ptr(original));
+    assert(preserved.OpenVPNCode() && preserved.reason == cause);
     const auto pair = Error::ParseCode("openVPN.tlsFailure");
     assert(pair && pair->code.value == Code::openVPN && pair->subCode == "tlsFailure");
     assert(!Error::ParseCode("openVPN."));

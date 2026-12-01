@@ -22,6 +22,9 @@ public:
         Models::PartoutErrorCode code, std::optional<Json> payload = {},
         std::exception_ptr reason = {}
     );
+    PARTOUT_RUNTIME_API static PartoutError FromException(
+        std::exception_ptr reason, Models::PartoutErrorCode fallback = {Models::PartoutErrorCode::unhandled}
+    );
     PARTOUT_RUNTIME_API static PartoutError FromPair(const Models::PartoutErrorPair &pair);
     PARTOUT_RUNTIME_API std::optional<Models::ParseErrorInfo> ParseInfo() const;
     PARTOUT_RUNTIME_API Models::PartoutErrorPair ErrorPair() const;

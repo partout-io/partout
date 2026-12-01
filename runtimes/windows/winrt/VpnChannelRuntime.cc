@@ -17,6 +17,7 @@
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
 #include "backend/Log.h"
+#include "backend/Errors.h"
 #include "backend/ABI.h"
 #include "backend/Platform.h"
 #include "backend/TunnelController.h"
@@ -73,48 +74,60 @@ VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
                                      const Runtime::InitializationOptions &init_args,
                                      const Runtime::DaemonOptions &options,
                                      Models::TunnelControllerOptions controller_options
-)
-    : impl_(std::make_unique<Impl>(channel, profile, init_args, options, std::move(controller_options))) {}
+) try
+    : impl_(std::make_unique<Impl>(channel, profile, init_args, options, std::move(controller_options))) {} catch (...) {
+    throw WinRT::FromException(std::current_exception());
+}
 
 VpnChannelRuntime::~VpnChannelRuntime() = default;
 
-void VpnChannelRuntime::Connect(VpnChannel const &channel) {
+void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     impl_->CheckChannel(channel);
     impl_->Start();
+} catch (...) {
+    throw WinRT::FromException(std::current_exception());
 }
 
-void VpnChannelRuntime::Disconnect(VpnChannel const &channel) {
+void VpnChannelRuntime::Disconnect(VpnChannel const &channel) try {
     impl_->CheckChannel(channel);
     impl_->Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: disconnect requested");
     impl_->Stop();
     impl_->Log(PartoutLogLevelInfo, L"Partout::VpnChannelRuntime: disconnected");
+} catch (...) {
+    throw WinRT::FromException(std::current_exception());
 }
 
 void VpnChannelRuntime::Encapsulate(VpnChannel const &channel, VpnPacketBufferList const &packets,
-                                    VpnPacketBufferList const &encapsulated_packets) {
+                                    VpnPacketBufferList const &encapsulated_packets) try {
     impl_->CheckChannel(channel);
     (void)encapsulated_packets;
     std::lock_guard lock(impl_->controller_mutex);
     if (impl_->controller) impl_->controller->Encapsulate(packets);
+} catch (...) {
+    throw WinRT::FromException(std::current_exception());
 }
 
 void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer const &packet,
                                     VpnPacketBufferList const &decapsulated_packets,
-                                    VpnPacketBufferList const &control_packets) {
+                                    VpnPacketBufferList const &control_packets) try {
     impl_->CheckChannel(channel);
     (void)decapsulated_packets;
     (void)control_packets;
     std::lock_guard lock(impl_->controller_mutex);
     if (impl_->controller) impl_->controller->Decapsulate(packet);
+} catch (...) {
+    throw WinRT::FromException(std::current_exception());
 }
 
 // FIXME: ###, Windows, Supply the protocol keepalive payload when required.
 void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel,
-                                            VpnPacketBuffer &keep_alive_packet) {
+                                            VpnPacketBuffer &keep_alive_packet) try {
     impl_->CheckChannel(channel);
     keep_alive_packet = nullptr;
     impl_->Log(PartoutLogLevelDebug,
                L"Partout::VpnChannelRuntime: keepalive requested: payload=none");
+} catch (...) {
+    throw WinRT::FromException(std::current_exception());
 }
 
 void VpnChannelRuntime::Cancel() noexcept {
@@ -171,8 +184,14 @@ void VpnChannelRuntime::Impl::Start() {
     partout_init(&init_args);
     Log::SetLogger(&init_args);
     try {
+        Models::TaggedProfile decoded;
+        try {
+            decoded = Models::TaggedProfile::FromJson(Json::Parse(profile));
+        } catch (...) {
+            throw PartoutError::FromException(std::current_exception(), {Models::PartoutErrorCode::decoding});
+        }
         const auto prepared = Profile::PrepareInteractive(
-            Models::TaggedProfile::FromJson(Json::Parse(profile)),
+            decoded,
             [this](bool needs_otp) {
                 using winrt::Windows::Foundation::AsyncStatus;
                 if (canceled.load()) throw hresult_canceled();
@@ -182,11 +201,15 @@ void VpnChannelRuntime::Impl::Start() {
                 const auto deadline = std::chrono::steady_clock::now() + VpnChannelRuntime::CredentialPromptTimeout;
                 while (operation.Status() == AsyncStatus::Started) {
                     if (canceled.load()) {
-                        operation.Cancel();
+                        try {
+                            operation.Cancel();
+                        } catch (...) {}
                         throw hresult_canceled();
                     }
                     if (std::chrono::steady_clock::now() >= deadline) {
-                        operation.Cancel();
+                        try {
+                            operation.Cancel();
+                        } catch (...) {}
                         throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
                     }
                     std::this_thread::sleep_for(VpnChannelRuntime::AsyncPollInterval);
@@ -204,7 +227,12 @@ void VpnChannelRuntime::Impl::Start() {
         );
         if (canceled.load()) throw hresult_canceled();
         // Neither the registration nor the stored profile receives these credentials.
-        const auto connection_profile = prepared.ToJson().Encode();
+        std::string connection_profile;
+        try {
+            connection_profile = prepared.ToJson().Encode();
+        } catch (...) {
+            throw PartoutError::FromException(std::current_exception(), {Models::PartoutErrorCode::encoding});
+        }
         loop = std::make_unique<RuntimeLoop>();
         partout_daemon_start_args args{};
         args.profile = connection_profile.c_str();
@@ -296,11 +324,12 @@ void VpnChannelRuntime::Impl::WaitForConnection() {
     const bool completed = startup_changed.wait_for(lock, VpnChannelRuntime::StartupTimeout, [this] {
         return StartupCompleteLocked();
     });
+    if (canceled.load()) throw hresult_canceled();
     if (!completed) {
         throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"Partout connection timed out");
     }
     if (startup_status == StartupStatus::failed) {
-        throw hresult_error(E_FAIL, L"Partout disconnected during startup");
+        throw PartoutError({Models::PartoutErrorCode::linkNotActive});
     }
 }
 

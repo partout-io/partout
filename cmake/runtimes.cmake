@@ -45,6 +45,7 @@ if(PP_BUILD_WINRT)
         runtimes/platform_stub.c
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
+        runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/ABI.cc
         runtimes/windows/winrt/backend/Log.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc

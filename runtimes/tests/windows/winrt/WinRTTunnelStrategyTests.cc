@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <system_error>
 
 namespace {
 void TestNamesEqual() {
@@ -20,22 +21,43 @@ void TestNamesEqual() {
 
 void TestReadConnectionStatus() {
     using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
-    std::string error;
+    std::optional<Partout::PartoutError> error;
     auto status = Partout::WinRTTunnelStrategy::ReadConnectionStatus([]() -> Status {
         throw winrt::hresult_error(E_HANDLE);
     }, error
     );
-    assert(!status && error.find("80070006") != std::string::npos);
+    assert(!status && error && error->code.value == Partout::Models::PartoutErrorCode::ioFailure && error->reason);
     status = Partout::WinRTTunnelStrategy::ReadConnectionStatus([] {
         return Status::Connected;
     }, error
     );
-    assert(status == Status::Connected && error.empty());
+    assert(status == Status::Connected && !error);
     status = Partout::WinRTTunnelStrategy::ReadConnectionStatus([]() -> Status {
         throw winrt::hresult_error(E_ACCESSDENIED);
     }, error
     );
-    assert(!status && error.find("80070005") != std::string::npos);
+    assert(!status && error && error->code.value == Partout::Models::PartoutErrorCode::ioFailure && error->reason);
+    try {
+        std::rethrow_exception(error->reason);
+    } catch (const std::system_error &permission) {
+        assert(permission.code() == std::errc::permission_denied);
+        try {
+            std::rethrow_if_nested(permission);
+            assert(false);
+        } catch (const winrt::hresult_error &native) {
+            assert(native.code() == E_ACCESSDENIED);
+        }
+    }
+    for (const auto code : {E_ABORT, HRESULT_FROM_WIN32(ERROR_CANCELLED), HRESULT_FROM_WIN32(ERROR_TIMEOUT)}) {
+        status = Partout::WinRTTunnelStrategy::ReadConnectionStatus([&]() -> Status {
+            throw winrt::hresult_error(code, L"PRIVATE_SECRET");
+        }, error);
+        assert(!status && error);
+        const auto expected = code == HRESULT_FROM_WIN32(ERROR_TIMEOUT)
+            ? Partout::Models::PartoutErrorCode::timeout : Partout::Models::PartoutErrorCode::operationCancelled;
+        assert(error->code.value == expected);
+        assert(std::string(error->what()).find("PRIVATE_SECRET") == std::string::npos);
+    }
 }
 
 void TestInterfaceEnvironment() {

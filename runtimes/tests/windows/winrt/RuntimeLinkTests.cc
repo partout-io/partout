@@ -22,7 +22,13 @@ int main() {
         options.crypto = Partout::Runtime::CryptoBackend::MbedTLS;
         Partout::VpnChannelRuntime runtime(nullptr, std::string("{}"), initialization, options);
         return 2;
-    } catch (const winrt::hresult_invalid_argument &) {
-        return 0;
+    } catch (const Partout::PartoutError &error) {
+        if (error.code.value != Partout::Models::PartoutErrorCode::invalidValue || !error.reason) return 3;
+        try {
+            std::rethrow_exception(error.reason);
+        } catch (const winrt::hresult_invalid_argument &) {
+            return 0;
+        }
+        return 4;
     }
 }

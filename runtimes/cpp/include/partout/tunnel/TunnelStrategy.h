@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
+#include <partout/PartoutError.h>
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/TunnelSnapshot.h>
 #include "TunnelCredentials.h"
@@ -16,14 +17,14 @@ public:
     virtual ~TunnelStrategy() = default;
 
     virtual std::vector<Models::TunnelSnapshot> Fetch() = 0;
-    virtual std::map<std::string, std::string> ObservationErrors() const {
+    virtual std::map<std::string, PartoutError> ObservationErrors() const {
         return {};
     }
 
     virtual void Save(const Models::TaggedProfile &profile) = 0;
     virtual void Connect(const std::string &id) = 0;
     virtual void ConnectWithCredentials(const std::string &, const TunnelCredentials &) {
-        throw std::runtime_error("Interactive login is unavailable for this tunnel strategy.");
+        throw PartoutError({Models::PartoutErrorCode::requiredImplementation});
     }
     virtual void Disconnect(const std::string &id) = 0;
     virtual void Remove(const std::string &id) = 0;

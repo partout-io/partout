@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
+#include <partout/PartoutError.h>
 #include <chrono>
 #include <partout/Export.h>
 #include <winsock2.h>
@@ -29,7 +30,7 @@ public:
     PARTOUT_RUNTIME_API static bool NamesEqual(const winrt::hstring &left, const winrt::hstring &right);
     PARTOUT_RUNTIME_API static std::optional<winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus> ReadConnectionStatus(
         const std::function<winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus()> &read,
-        std::string &error
+        std::optional<PartoutError> &error
     );
     PARTOUT_RUNTIME_API static std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const MIB_IF_ROW2 &row);
 
@@ -38,7 +39,7 @@ public:
     PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;
 
     PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch() override;
-    PARTOUT_RUNTIME_API std::map<std::string, std::string> ObservationErrors() const override;
+    PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const override;
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile) override;
     PARTOUT_RUNTIME_API void Connect(const std::string &id) override;
     PARTOUT_RUNTIME_API void ConnectWithCredentials(const std::string &id, const TunnelCredentials &credentials) override;
@@ -48,6 +49,6 @@ public:
 private:
     std::string server_uri_;
     std::atomic_bool canceled_{false};
-    std::map<std::string, std::string> observation_errors_;
+    std::map<std::string, PartoutError> observation_errors_;
 };
 }

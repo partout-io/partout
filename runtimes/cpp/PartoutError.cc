@@ -4,11 +4,33 @@
 
 #include <partout/PartoutError.h>
 #include <partout/models/OpenVPNErrorCode.h>
+#include <system_error>
+#include <new>
 
 namespace Partout {
 PartoutError::PartoutError(
     Models::PartoutErrorCode value, std::optional<Json> context, std::exception_ptr cause
 ) : std::runtime_error("Partout operation failed"), code(value), payload(std::move(context)), reason(cause) {}
+
+PartoutError PartoutError::FromException(std::exception_ptr cause, Models::PartoutErrorCode fallback) {
+    if (cause) {
+        try {
+            std::rethrow_exception(cause);
+        } catch (const PartoutError &error) {
+            return error;
+        } catch (const std::bad_alloc &) {
+            fallback.value = Models::PartoutErrorCode::outOfMemory;
+        } catch (const std::system_error &error) {
+            if (error.code() == std::errc::operation_canceled) fallback.value = Models::PartoutErrorCode::operationCancelled;
+            else if (error.code() == std::errc::timed_out) fallback.value = Models::PartoutErrorCode::timeout;
+            else fallback.value = Models::PartoutErrorCode::ioFailure;
+        } catch (const std::invalid_argument &) {
+            if (fallback.value == Models::PartoutErrorCode::unhandled)
+                fallback.value = Models::PartoutErrorCode::invalidValue;
+        } catch (...) {}
+    }
+    return PartoutError(fallback, {}, cause);
+}
 
 PartoutError PartoutError::FromPair(const Models::PartoutErrorPair &pair) {
     return PartoutError(pair.code, pair.subCode ? std::optional<Json>(Json{{"subCode", *pair.subCode}}) : std::nullopt);
@@ -82,7 +104,7 @@ Json PartoutError::DecodeEnvelope(const std::string &text) {
     } catch (const PartoutError &) {
         throw;
     } catch (...) {
-        throw PartoutError({Models::PartoutErrorCode::decoding}, {}, std::current_exception());
+        throw FromException(std::current_exception(), {Models::PartoutErrorCode::decoding});
     }
 }
 
