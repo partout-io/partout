@@ -90,7 +90,10 @@ pub export fn partout_import_profile(
     defer parse_error_info.deinit(allocator);
     const import_context = core.ImportContext.init(&parse_error_info, null);
     const profile_json = importProfile(text_ptr, c_profile_id, c_name, c_module_import_context, &parse_error_info) catch |err| return switch (err) {
-        error.InvalidContext => abi.errorPayloadAllocZ(allocator, .{ .code = .decoding }, null),
+        error.InvalidContext => {
+            log.writef(.err, "Unable to parse import context: {s}", .{@errorName(err)});
+            return abi.errorPayloadAllocZ(allocator, .{ .code = .decoding }, null);
+        },
         else => |import_error| abi.importErrorPayloadAllocZ(allocator, import_error, import_context),
     };
 
@@ -144,7 +147,10 @@ pub export fn partout_import_module(
     defer parse_error_info.deinit(allocator);
     const import_context = core.ImportContext.init(&parse_error_info, null);
     const module_json = importModule(text_ptr, c_module_import_context, &parse_error_info) catch |err| return switch (err) {
-        error.InvalidContext => abi.errorPayloadAllocZ(allocator, .{ .code = .decoding }, null),
+        error.InvalidContext => {
+            log.writef(.err, "Unable to parse import context: {s}", .{@errorName(err)});
+            return abi.errorPayloadAllocZ(allocator, .{ .code = .decoding }, null);
+        },
         else => |import_error| abi.importErrorPayloadAllocZ(allocator, import_error, import_context),
     };
     return abi.successPayloadAllocZ(allocator, module_json.ptr);
