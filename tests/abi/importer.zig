@@ -420,6 +420,52 @@ test "profile import accepts optional module context" {
     try expectImportEnvelope(partout.partout_import_profile(raw, null, null, context), null, "id", id);
 }
 
+test "profile import preserves OpenVPN context errors" {
+    try expectImportEnvelope(
+        partout.partout_import_profile(encrypted_openvpn_profile, null, null, "{\"type\":\"OpenVPN\"}"),
+        .parsing,
+        "subCode",
+        "passphraseRequired",
+    );
+    try expectImportEnvelope(
+        partout.partout_import_profile(encrypted_openvpn_profile, null, null, "{\"type\":\"OpenVPN\",\"passphrase\":\"wrong\"}"),
+        .parsing,
+        "subCode",
+        "unableToDecrypt",
+    );
+    try std.testing.expect(partout.partout_import_profile_raw(
+        encrypted_openvpn_profile,
+        null,
+        null,
+        "{\"type\":\"OpenVPN\",\"passphrase\":\"wrong\"}",
+    ) == null);
+}
+
+test "profile import preserves canonical JSON with a different context type" {
+    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, null, "Canonical", null) orelse
+        return error.TestUnexpectedResult;
+    defer std.heap.c_allocator.free(std.mem.span(raw));
+    const with_context = partout.partout_import_profile_raw(raw, null, null, "{\"type\":\"OpenVPN\"}") orelse
+        return error.TestUnexpectedResult;
+    defer std.heap.c_allocator.free(std.mem.span(with_context));
+    try std.testing.expectEqualStrings(std.mem.span(raw), std.mem.span(with_context));
+}
+
+test "profile import with context releases allocations on failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, importProfileWithContextAllocations, .{});
+}
+
+fn importProfileWithContextAllocations(allocator: std.mem.Allocator) !void {
+    var importer = try Importer.init(allocator);
+    defer importer.deinit(allocator);
+    var context = try api.ModuleImportContext.parse(allocator, "{\"type\":\"WireGuard\"}");
+    defer context.deinit(allocator);
+    var info: api.ParseErrorInfo = .{};
+    defer info.deinit(allocator);
+    var profile = try importer.decodeProfile(allocator, valid_wireguard_profile, "Context", &context, &info);
+    defer profile.deinit(allocator);
+}
+
 test "profile import rejects malformed module context" {
     for ([_][:0]const u8{ "not JSON", "{}", "{\"type\":\"Unknown\"}" }) |context| {
         try expectImportEnvelope(partout.partout_import_profile(valid_wireguard_profile, null, null, context), .decoding, null, null);

@@ -100,6 +100,7 @@ pub const Importer = struct {
             };
             const implementation = self.registry.implementation(module_type) orelse return error.UnknownImportedModule;
             var implementations = [_]core.ModuleImplementation{implementation};
+            // Borrow this descriptor only for the synchronous import; do not deinit this registry.
             const registry = core.Registry{ .all_implementations = &implementations };
             return switch (options.*) {
                 .OpenVPN => |value| openvpn_profile: {
