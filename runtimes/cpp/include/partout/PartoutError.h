@@ -11,7 +11,7 @@
 #include <stdexcept>
 
 namespace Partout {
-class PartoutError final : public std::runtime_error {
+class PARTOUT_RUNTIME_TYPE PartoutError final : public std::runtime_error {
 public:
     std::exception_ptr reason;
 
