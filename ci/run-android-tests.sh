@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Davide De Rosa
+#
+# SPDX-License-Identifier: GPL-3.0
 
 set -euo pipefail
 
@@ -86,6 +89,13 @@ case $(uname -s) in
     Linux) jni_platform=linux ;;
     *) fail "unsupported JNI test host" ;;
 esac
+# Compile the production import JNI adapter against the current C ABI.
+cc -fsyntax-only -D__ANDROID__ \
+    -I"$jni_java_home/include" -I"$jni_java_home/include/$jni_platform" \
+    -I"$repo_root/runtimes/android/tests/host" -I"$repo_root/src" \
+    -I"$repo_root/runtimes/android/native" \
+    "$repo_root/runtimes/android/native/partout_jni.c"
+
 # Android exposes AttachCurrentThread with JNIEnv**, while host JDKs use void**.
 cc -shared -fPIC -D__ANDROID__ -Wno-incompatible-pointer-types \
     -I"$jni_java_home/include" -I"$jni_java_home/include/$jni_platform" \
