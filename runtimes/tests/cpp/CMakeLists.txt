@@ -35,13 +35,13 @@ foreach(test IN ITEMS tunnel profile-extensions models runtime)
                 $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>
             COMMAND_EXPAND_LISTS)
     endif()
-    if(test STREQUAL "runtime")
-        add_test(NAME partout-cpp-${test} COMMAND ${target}
-            "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/openvpn/fixtures")
-    else()
-        add_test(NAME partout-cpp-${test} COMMAND ${target})
-    endif()
 endforeach()
+
+foreach(test IN ITEMS tunnel profile-extensions models)
+    add_test(NAME partout-cpp-${test} COMMAND partout-cpp-${test}-test)
+endforeach()
+add_test(NAME partout-cpp-runtime COMMAND partout-cpp-runtime-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/openvpn/fixtures")
 
 if(WIN32)
     add_test(NAME partout-cpp-models-static COMMAND ${CMAKE_COMMAND}
