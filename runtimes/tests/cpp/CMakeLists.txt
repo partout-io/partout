@@ -17,7 +17,16 @@ add_executable(partout-cpp-models-test ModelsTests.cc)
 add_executable(partout-cpp-runtime-test RuntimeTests.cc)
 target_link_libraries(partout-cpp-runtime-test PRIVATE Partout::Partout)
 target_link_libraries(partout-cpp-models-test PRIVATE Partout::Models)
-foreach(test IN ITEMS tunnel profile-extensions models runtime)
+set(partout_cpp_tests tunnel profile-extensions models runtime)
+if(PP_BUILD_USE_OPENVPN AND PP_BUILD_USE_WIREGUARD AND (PP_BUILD_USE_OPENSSL OR PP_BUILD_USE_MBEDTLS))
+    add_executable(partout-cpp-import-test ImportTests.cc)
+    target_link_libraries(partout-cpp-import-test PRIVATE Partout::Partout)
+    add_test(NAME partout-cpp-import COMMAND partout-cpp-import-test
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/openvpn/fixtures")
+    list(APPEND partout_cpp_tests import)
+endif()
+
+foreach(test IN LISTS partout_cpp_tests)
     set(target partout-cpp-${test}-test)
     if(MSVC)
         target_compile_options(${target} PRIVATE /EHsc
@@ -40,8 +49,7 @@ endforeach()
 foreach(test IN ITEMS tunnel profile-extensions models)
     add_test(NAME partout-cpp-${test} COMMAND partout-cpp-${test}-test)
 endforeach()
-add_test(NAME partout-cpp-runtime COMMAND partout-cpp-runtime-test
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/openvpn/fixtures")
+add_test(NAME partout-cpp-runtime COMMAND partout-cpp-runtime-test)
 
 if(WIN32)
     add_test(NAME partout-cpp-models-static COMMAND ${CMAKE_COMMAND}

@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <partout/Runtime.h>
 #include <partout/PartoutError.h>
-#include <partout/models/ABIEnvelope.h>
 #include <partout.h>
 #include <portable/common.h>
 #include <memory>
-#include <stdexcept>
+
+namespace {
+std::optional<std::string> EncodeImportContext(const std::optional<Partout::Models::ModuleImportContext> &context) {
+    try {
+        if (context) return Partout::Json(*context).Encode();
+        return {};
+    } catch (...) {
+        throw Partout::PartoutError::FromCurrentException({Partout::Models::PartoutErrorCode::encoding});
+    }
+}
+}
 
 namespace Partout::Runtime {
 std::string Version() {
@@ -28,12 +37,7 @@ Models::TaggedProfile ImportProfile(
     const std::optional<std::string> &profile_id,
     const std::optional<Models::ModuleImportContext> &context
 ) {
-    std::optional<std::string> context_json;
-    try {
-        if (context) context_json = Json(*context).Encode();
-    } catch (...) {
-        throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
-    }
+    const auto context_json = EncodeImportContext(context);
     try {
         std::unique_ptr<char, decltype(&pp_free)> json(
             partout_import_profile(text.c_str(), profile_id ? profile_id->c_str() : nullptr,
@@ -41,8 +45,6 @@ Models::TaggedProfile ImportProfile(
         );
         if (!json) throw PartoutError({Models::PartoutErrorCode::unhandled});
         return Models::TaggedProfile::FromJson(PartoutError::DecodeEnvelope(json.get()));
-    } catch (const PartoutError &) {
-        throw;
     } catch (...) {
         throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
     }
@@ -52,12 +54,7 @@ Models::TaggedModule ImportModule(
     const std::string &text,
     const std::optional<Models::ModuleImportContext> &context
 ) {
-    std::optional<std::string> context_json;
-    try {
-        if (context) context_json = Json(*context).Encode();
-    } catch (...) {
-        throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
-    }
+    const auto context_json = EncodeImportContext(context);
     try {
         std::unique_ptr<char, decltype(&pp_free)> json(
             partout_import_module(text.c_str(), context_json ? context_json->c_str() : nullptr), &pp_free
