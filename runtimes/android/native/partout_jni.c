@@ -81,7 +81,7 @@ Java_io_partout_PartoutWrapper_partoutImportProfile(
         jstring context
 ) {
     (void)thiz;
-    jstring j_json = NULL;
+    jstring jni_json = NULL;
     char *json = NULL;
     const char *jni_name = NULL;
     const char *jni_context = NULL;
@@ -93,7 +93,7 @@ Java_io_partout_PartoutWrapper_partoutImportProfile(
     if (context && !jni_context) goto failure;
     json = partout_import_profile(jni_text, NULL, jni_name, jni_context);
     if (!json) goto failure;
-    j_json = (*env)->NewStringUTF(env, json);
+    jni_json = (*env)->NewStringUTF(env, json);
 
 failure:
     if (jni_text) (*env)->ReleaseStringUTFChars(env, text, jni_text);
@@ -101,7 +101,7 @@ failure:
     if (jni_context) (*env)->ReleaseStringUTFChars(env, context, jni_context);
 
     pp_free(json);
-    return j_json;
+    return jni_json;
 }
 
 JNIEXPORT jstring JNICALL
@@ -112,7 +112,7 @@ Java_io_partout_PartoutWrapper_partoutImportModule(
         jstring context
 ) {
     (void)thiz;
-    jstring j_json = NULL;
+    jstring jni_json = NULL;
     char *json = NULL;
     const char *jni_context = NULL;
     const char *jni_text = (*env)->GetStringUTFChars(env, text, NULL);
@@ -121,14 +121,14 @@ Java_io_partout_PartoutWrapper_partoutImportModule(
     if (context && !jni_context) goto failure;
     json = partout_import_module(jni_text, jni_context);
     if (!json) goto failure;
-    j_json = (*env)->NewStringUTF(env, json);
+    jni_json = (*env)->NewStringUTF(env, json);
 
 failure:
     if (jni_text) (*env)->ReleaseStringUTFChars(env, text, jni_text);
     if (jni_context) (*env)->ReleaseStringUTFChars(env, context, jni_context);
 
     pp_free(json);
-    return j_json;
+    return jni_json;
 }
 
 JNIEXPORT jstring JNICALL
