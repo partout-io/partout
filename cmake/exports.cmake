@@ -74,13 +74,9 @@ if(APPLE)
     set(partout_apple_exports ${partout_exports})
     list(TRANSFORM partout_apple_exports PREPEND "_")
     if(partout_export_cpp_abi)
-        # Allow ordinary and const Partout members, including nested namespaces.
-        # Hidden visibility still excludes unannotated runtime implementations.
-        # Mach-O adds an underscore to these Itanium C++ ABI symbols:
-        # _ZTI = typeinfo object, _ZTS = typeinfo name, _ZTV = virtual table.
-        # N7Partout matches types in the Partout namespace, including nested namespaces.
-        # Keep visible type metadata exported so consumers can catch exceptions thrown
-        # by the dylib; member exports alone are insufficient. Hidden types stay hidden.
+        # Export visible Partout members (ZN/ZNK) and type metadata:
+        # ZTI = typeinfo, ZTS = type name, ZTV = vtable, needed for cross-dylib exceptions.
+        # Mach-O adds the leading underscore; hidden symbols remain excluded.
         list(APPEND partout_apple_exports
             "__ZN7Partout*" "__ZNK7Partout*"
             "__ZTIN7Partout*" "__ZTSN7Partout*" "__ZTVN7Partout*")
