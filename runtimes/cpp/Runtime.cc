@@ -2,12 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <partout/Runtime.h>
 #include <partout/PartoutError.h>
-#include <partout/models/ABIEnvelope.h>
-#include <partout/models/ModuleImportContextOpenVpn.h>
 #include <partout.h>
 #include <portable/common.h>
 #include <memory>
-#include <stdexcept>
+
+namespace {
+std::optional<std::string> EncodeImportContext(const std::optional<Partout::Models::ModuleImportContext> &context) {
+    try {
+        if (context) return Partout::Json(*context).Encode();
+        return {};
+    } catch (...) {
+        throw Partout::PartoutError::FromCurrentException({Partout::Models::PartoutErrorCode::encoding});
+    }
+}
+}
 
 namespace Partout::Runtime {
 std::string Version() {
@@ -27,28 +35,32 @@ Models::TaggedProfile ImportProfile(
     const std::string &text,
     const std::optional<std::string> &name,
     const std::optional<std::string> &profile_id,
-    const std::optional<std::string> &passphrase
+    const std::optional<Models::ModuleImportContext> &context
 ) {
+    const auto context_json = EncodeImportContext(context);
     try {
-        std::string input = text;
-        if (passphrase) {
-            Models::ModuleImportContextOpenVpn context;
-            context.passphrase = passphrase;
-            const auto context_json = context.ToJson().Encode();
-            std::unique_ptr<char, decltype(&pp_free)> module(
-                partout_import_module(text.c_str(), context_json.c_str()), &pp_free
-            );
-            if (!module) throw PartoutError({Models::PartoutErrorCode::unhandled});
-            input = PartoutError::DecodeEnvelope(module.get()).Encode();
-        }
         std::unique_ptr<char, decltype(&pp_free)> json(
-            partout_import_profile(input.c_str(), profile_id ? profile_id->c_str() : nullptr,
-                                   name ? name->c_str() : nullptr), &pp_free
+            partout_import_profile(text.c_str(), profile_id ? profile_id->c_str() : nullptr,
+                                   name ? name->c_str() : nullptr, context_json ? context_json->c_str() : nullptr), &pp_free
         );
         if (!json) throw PartoutError({Models::PartoutErrorCode::unhandled});
         return Models::TaggedProfile::FromJson(PartoutError::DecodeEnvelope(json.get()));
-    } catch (const PartoutError &) {
-        throw;
+    } catch (...) {
+        throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
+    }
+}
+
+Models::TaggedModule ImportModule(
+    const std::string &text,
+    const std::optional<Models::ModuleImportContext> &context
+) {
+    const auto context_json = EncodeImportContext(context);
+    try {
+        std::unique_ptr<char, decltype(&pp_free)> json(
+            partout_import_module(text.c_str(), context_json ? context_json->c_str() : nullptr), &pp_free
+        );
+        if (!json) throw PartoutError({Models::PartoutErrorCode::unhandled});
+        return PartoutError::DecodeEnvelope(json.get()).Get<Models::TaggedModule>();
     } catch (...) {
         throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
     }

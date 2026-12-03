@@ -6,8 +6,9 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <iostream>
 
-int main() {
+int main() try {
     Partout::Runtime::Initialize({});
     assert(!Partout::Runtime::WireGuardPublicKey("invalid-key"));
     bool rejected = false;
@@ -98,4 +99,9 @@ int main() {
         }
     }
 
+} catch (const Partout::PartoutError &error) {
+    std::cerr << "Unexpected Partout error: " << error.Code().ToString() << std::endl;
+    if (const auto info = error.ParseInfo(); info && info->subCode)
+        std::cerr << "Parser code: " << *info->subCode << std::endl;
+    return 1;
 }

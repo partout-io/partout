@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Davide De Rosa
+#
+# SPDX-License-Identifier: GPL-3.0
+
 cmake_minimum_required(VERSION 3.28)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(PartoutCppTests LANGUAGES CXX)
@@ -13,7 +17,16 @@ add_executable(partout-cpp-models-test ModelsTests.cc)
 add_executable(partout-cpp-runtime-test RuntimeTests.cc)
 target_link_libraries(partout-cpp-runtime-test PRIVATE Partout::Partout)
 target_link_libraries(partout-cpp-models-test PRIVATE Partout::Models)
-foreach(test IN ITEMS tunnel profile-extensions models runtime)
+set(partout_cpp_tests tunnel profile-extensions models runtime)
+if(PP_BUILD_USE_OPENVPN AND PP_BUILD_USE_WIREGUARD AND (PP_BUILD_USE_OPENSSL OR PP_BUILD_USE_MBEDTLS))
+    add_executable(partout-cpp-import-test ImportTests.cc)
+    target_link_libraries(partout-cpp-import-test PRIVATE Partout::Partout)
+    add_test(NAME partout-cpp-import COMMAND partout-cpp-import-test
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/openvpn/fixtures")
+    list(APPEND partout_cpp_tests import)
+endif()
+
+foreach(test IN LISTS partout_cpp_tests)
     set(target partout-cpp-${test}-test)
     if(MSVC)
         target_compile_options(${target} PRIVATE /EHsc
@@ -31,8 +44,12 @@ foreach(test IN ITEMS tunnel profile-extensions models runtime)
                 $<TARGET_RUNTIME_DLLS:${target}> $<TARGET_FILE_DIR:${target}>
             COMMAND_EXPAND_LISTS)
     endif()
-    add_test(NAME partout-cpp-${test} COMMAND ${target})
 endforeach()
+
+foreach(test IN ITEMS tunnel profile-extensions models)
+    add_test(NAME partout-cpp-${test} COMMAND partout-cpp-${test}-test)
+endforeach()
+add_test(NAME partout-cpp-runtime COMMAND partout-cpp-runtime-test)
 
 if(WIN32)
     add_test(NAME partout-cpp-models-static COMMAND ${CMAKE_COMMAND}

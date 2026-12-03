@@ -6,7 +6,6 @@ package io.partout
 
 import io.partout.abi.PartoutResult
 import io.partout.models.ModuleImportContext
-import io.partout.models.ModuleImportContextOpenVPN
 import io.partout.models.ABIEnvelope
 import io.partout.models.PartoutErrorCode
 import io.partout.models.TaggedModule
@@ -20,7 +19,8 @@ interface PartoutWrapperProtocol {
     fun partoutVersion(): String
     fun partoutImportProfile(
         text: String,
-        name: String?
+        name: String?,
+        context: String?
     ): String?
     fun partoutImportModule(text: String, context: String?): String?
     fun partoutExportModule(module: String): String?
@@ -50,14 +50,9 @@ class PartoutWrapper: PartoutWrapperProtocol {
     }
 
     //region Convenience overloads
-    suspend fun importProfile(text: String, name: String?, passphrase: String? = null): TaggedProfile {
-        val input = if (passphrase != null) {
-            val module = importModule(text, ModuleImportContextOpenVPN(passphrase))
-            coder.encodeToString<TaggedModule>(module)
-        } else {
-            text
-        }
-        return coder.decodeFromJsonElement(importResult { partoutImportProfile(input, name) })
+    suspend fun importProfile(text: String, name: String?, context: ModuleImportContext? = null): TaggedProfile {
+        val contextJSON = context?.let { coder.encodeToString<ModuleImportContext>(it) }
+        return coder.decodeFromJsonElement(importResult { partoutImportProfile(text, name, contextJSON) })
     }
 
     suspend fun importModule(text: String, context: ModuleImportContext? = null): TaggedModule {
@@ -91,7 +86,8 @@ class PartoutWrapper: PartoutWrapperProtocol {
     override external fun partoutVersion(): String
     override external fun partoutImportProfile(
         text: String,
-        name: String?
+        name: String?,
+        context: String?
     ): String?
     override external fun partoutImportModule(text: String, context: String?): String?
     override external fun partoutExportModule(module: String): String?

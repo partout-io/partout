@@ -311,25 +311,25 @@ test "ABI importer preserves parsing without a sub-code" {
 
 test "profile import export returns normalized success and failure payloads" {
     try expectImportEnvelope(
-        partout.partout_import_profile(valid_wireguard_profile, null, "Imported WireGuard"),
+        partout.partout_import_profile(valid_wireguard_profile, null, "Imported WireGuard", null),
         null,
         "name",
         "Imported WireGuard",
     );
     try expectImportEnvelope(
-        partout.partout_import_profile(invalid_wireguard_profile, null, null),
+        partout.partout_import_profile(invalid_wireguard_profile, null, null, null),
         .parsing,
         null,
         null,
     );
     try expectImportEnvelope(
-        partout.partout_import_profile(invalid_openvpn_profile, null, null),
+        partout.partout_import_profile(invalid_openvpn_profile, null, null, null),
         .parsing,
         null,
         null,
     );
     try expectImportEnvelope(
-        partout.partout_import_profile(encrypted_openvpn_profile, null, null),
+        partout.partout_import_profile(encrypted_openvpn_profile, null, null, null),
         .parsing,
         null,
         null,
@@ -339,7 +339,7 @@ test "profile import export returns normalized success and failure payloads" {
 test "profile import ABI overrides IDs in raw and enveloped output" {
     const id = "12345678-1234-1234-1234-123456789abc";
     const replacement_id = "ABCDEF01-2345-6789-ABCD-EF0123456789";
-    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, id, "Imported WireGuard") orelse
+    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, id, "Imported WireGuard", null) orelse
         return error.TestUnexpectedResult;
     defer std.heap.c_allocator.free(std.mem.span(raw));
 
@@ -350,13 +350,13 @@ test "profile import ABI overrides IDs in raw and enveloped output" {
     try std.testing.expect(conn.activeConnectionModule(&profile) != null);
 
     try expectImportEnvelope(
-        partout.partout_import_profile(valid_wireguard_profile, id, null),
+        partout.partout_import_profile(valid_wireguard_profile, id, null, null),
         null,
         "id",
         id,
     );
-    try expectImportEnvelope(partout.partout_import_profile(raw, replacement_id, null), null, "id", replacement_id);
-    const overridden = partout.partout_import_profile_raw(raw, replacement_id, null) orelse
+    try expectImportEnvelope(partout.partout_import_profile(raw, replacement_id, null, null), null, "id", replacement_id);
+    const overridden = partout.partout_import_profile_raw(raw, replacement_id, null, null) orelse
         return error.TestUnexpectedResult;
     defer std.heap.c_allocator.free(std.mem.span(overridden));
     var overridden_profile = try api.Profile.parse(std.testing.allocator, std.mem.span(overridden));
@@ -365,20 +365,20 @@ test "profile import ABI overrides IDs in raw and enveloped output" {
 }
 
 test "profile import ABI preserves generated and imported IDs without an override" {
-    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, null, null) orelse
+    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, null, null, null) orelse
         return error.TestUnexpectedResult;
     defer std.heap.c_allocator.free(std.mem.span(raw));
     var profile = try api.Profile.parse(std.testing.allocator, std.mem.span(raw));
     defer profile.deinit(std.testing.allocator);
     try std.testing.expect(core.isGeneratedId(&profile.id));
 
-    const preserved = partout.partout_import_profile_raw(raw, null, null) orelse
+    const preserved = partout.partout_import_profile_raw(raw, null, null, null) orelse
         return error.TestUnexpectedResult;
     defer std.heap.c_allocator.free(std.mem.span(preserved));
     var preserved_profile = try api.Profile.parse(std.testing.allocator, std.mem.span(preserved));
     defer preserved_profile.deinit(std.testing.allocator);
     try std.testing.expectEqualStrings(&profile.id, &preserved_profile.id);
-    try expectImportEnvelope(partout.partout_import_profile(raw, null, null), null, "id", &profile.id);
+    try expectImportEnvelope(partout.partout_import_profile(raw, null, null, null), null, "id", &profile.id);
 }
 
 test "profile import ABI rejects invalid UUID overrides" {
@@ -390,9 +390,9 @@ test "profile import ABI rejects invalid UUID overrides" {
         "12345678-1234-1234-1234-123456789abg",
     };
     for (invalid_ids) |id| {
-        try std.testing.expect(partout.partout_import_profile_raw(valid_wireguard_profile, id.ptr, null) == null);
+        try std.testing.expect(partout.partout_import_profile_raw(valid_wireguard_profile, id.ptr, null, null) == null);
         try expectImportEnvelope(
-            partout.partout_import_profile(valid_wireguard_profile, id.ptr, null),
+            partout.partout_import_profile(valid_wireguard_profile, id.ptr, null, null),
             .decoding,
             null,
             null,
@@ -401,9 +401,75 @@ test "profile import ABI rejects invalid UUID overrides" {
 }
 
 test "raw profile import returns null on missing or invalid input" {
-    try std.testing.expect(partout.partout_import_profile_raw(null, null, null) == null);
+    try std.testing.expect(partout.partout_import_profile_raw(null, null, null, null) == null);
     for ([_][:0]const u8{ invalid_wireguard_profile, invalid_openvpn_profile, encrypted_openvpn_profile, "{}" }) |text| {
-        try std.testing.expect(partout.partout_import_profile_raw(text.ptr, null, null) == null);
+        try std.testing.expect(partout.partout_import_profile_raw(text.ptr, null, null, null) == null);
+    }
+}
+
+test "profile import accepts optional module context" {
+    const id = "01234567-89ab-cdef-0123-456789abcdef";
+    const context = "{\"type\":\"WireGuard\"}";
+    try expectImportEnvelope(partout.partout_import_profile(valid_wireguard_profile, id, "Context", context), null, "id", id);
+    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, id, "Context", context) orelse
+        return error.TestUnexpectedResult;
+    defer std.heap.c_allocator.free(std.mem.span(raw));
+    var profile = try api.Profile.parse(std.testing.allocator, std.mem.span(raw));
+    defer profile.deinit(std.testing.allocator);
+    try std.testing.expectEqualStrings(id, &profile.id);
+    try expectImportEnvelope(partout.partout_import_profile(raw, null, null, context), null, "id", id);
+}
+
+test "profile import preserves OpenVPN context errors" {
+    try expectImportEnvelope(
+        partout.partout_import_profile(encrypted_openvpn_profile, null, null, "{\"type\":\"OpenVPN\"}"),
+        .parsing,
+        "subCode",
+        "passphraseRequired",
+    );
+    try expectImportEnvelope(
+        partout.partout_import_profile(encrypted_openvpn_profile, null, null, "{\"type\":\"OpenVPN\",\"passphrase\":\"wrong\"}"),
+        .parsing,
+        "subCode",
+        "unableToDecrypt",
+    );
+    try std.testing.expect(partout.partout_import_profile_raw(
+        encrypted_openvpn_profile,
+        null,
+        null,
+        "{\"type\":\"OpenVPN\",\"passphrase\":\"wrong\"}",
+    ) == null);
+}
+
+test "profile import preserves canonical JSON with a different context type" {
+    const raw = partout.partout_import_profile_raw(valid_wireguard_profile, null, "Canonical", null) orelse
+        return error.TestUnexpectedResult;
+    defer std.heap.c_allocator.free(std.mem.span(raw));
+    const with_context = partout.partout_import_profile_raw(raw, null, null, "{\"type\":\"OpenVPN\"}") orelse
+        return error.TestUnexpectedResult;
+    defer std.heap.c_allocator.free(std.mem.span(with_context));
+    try std.testing.expectEqualStrings(std.mem.span(raw), std.mem.span(with_context));
+}
+
+test "profile import with context releases allocations on failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, importProfileWithContextAllocations, .{});
+}
+
+fn importProfileWithContextAllocations(allocator: std.mem.Allocator) !void {
+    var importer = try Importer.init(allocator);
+    defer importer.deinit(allocator);
+    var context = try api.ModuleImportContext.parse(allocator, "{\"type\":\"WireGuard\"}");
+    defer context.deinit(allocator);
+    var info: api.ParseErrorInfo = .{};
+    defer info.deinit(allocator);
+    var profile = try importer.decodeProfile(allocator, valid_wireguard_profile, "Context", &context, &info);
+    defer profile.deinit(allocator);
+}
+
+test "profile import rejects malformed module context" {
+    for ([_][:0]const u8{ "not JSON", "{}", "{\"type\":\"Unknown\"}" }) |context| {
+        try expectImportEnvelope(partout.partout_import_profile(valid_wireguard_profile, null, null, context), .decoding, null, null);
+        try std.testing.expect(partout.partout_import_profile_raw(valid_wireguard_profile, null, null, context) == null);
     }
 }
 
