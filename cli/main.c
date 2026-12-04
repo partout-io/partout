@@ -81,7 +81,7 @@ int main(int argc, char **argv)
 
     const char *extension = strrchr(filename, '.');
     if (extension && (!strcmp(extension, ".ovpn") || !strcmp(extension, ".conf"))) {
-        char *imported = partout_import_profile_raw(profile, NULL, filename);
+        char *imported = partout_import_profile_raw(profile, NULL, filename, NULL);
         free(profile);
         if (!imported) return EXIT_FAILURE;
         profile = imported;
