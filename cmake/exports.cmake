@@ -50,7 +50,7 @@ foreach(target IN LISTS partout_runtime_targets)
     endif()
 endforeach()
 
-if(TARGET partout-models)
+if(PP_BUILD_CPP_RUNTIME)
     set_target_properties(partout PROPERTIES LINKER_LANGUAGE CXX)
 endif()
 

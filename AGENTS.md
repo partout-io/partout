@@ -2,7 +2,8 @@
 
 ## General
 
-- Always define SPDX-FileCopyrightText and SPDX-License-Identifier on top, except in generated models.
+- Define SPDX-FileCopyrightText and SPDX-License-Identifier at the top of source files, except generated models.
+- Do not add license headers to scripts or configuration files (including CMake files and CI workflows).
 - Refer to [partout.h](src/partout.h) for their content.
 
 - Make success the main function path, with early exit/return on failures.

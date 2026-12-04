@@ -30,6 +30,9 @@ jobs:
           arch: ${{ matrix.arch }}
       - name: Set up Zig
         uses: partout-io/setup-zig@main
+      - name: Verify C ABI build excludes C++
+        if: runner.os == 'Linux'
+        run: cmake -S ci/tests/c-abi -B .cmake-c-abi
       - name: Build with CMake (no vendors)
         if: runner.os == 'Windows'
         shell: pwsh

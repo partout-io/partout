@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.28)
+project(PartoutCABIRegression LANGUAGES C)
+
+set(PP_BUILD_CPP_RUNTIME OFF)
+set(PP_BUILD_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/out")
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../.." partout)
+
+get_property(languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+if("CXX" IN_LIST languages)
+    message(FATAL_ERROR "The C ABI build must not enable C++")
+endif()
+if(TARGET partout-models OR TARGET partout-cpp-runtime OR TARGET nlohmann_json::nlohmann_json)
+    message(FATAL_ERROR "The C ABI build must not configure C++ dependencies")
+endif()
+get_target_property(linker_language partout LINKER_LANGUAGE)
+if(NOT linker_language STREQUAL "C")
+    message(FATAL_ERROR "The C ABI build must use the C linker")
+endif()

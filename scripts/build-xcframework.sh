@@ -178,6 +178,7 @@ build_slice() {
     cmake -S "$repo_dir" -B "$build" \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         -DPP_BUILD_LIBRARY=ON \
+        -DPP_BUILD_CPP_RUNTIME=OFF \
         -DPP_BUILD_USE_OPENVPN=ON \
         -DPP_BUILD_USE_WIREGUARD=ON \
         "-DPP_BUILD_OUTPUT=$work/install/$platform-$arch-build" \
