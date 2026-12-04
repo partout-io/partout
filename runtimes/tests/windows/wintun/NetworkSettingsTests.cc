@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace {
 int addedAddresses, removedAddresses, addedRoutes, removedRoutes, dnsWrites, interfaceWrites;
@@ -20,6 +21,12 @@ int socketWrites;
 std::wstring applied_dns;
 ULONG applied_mtu;
 std::string last_error;
+ULONG route_status4, route_status6;
+bool missing_interface, fail_monitor;
+int cancellations;
+PIPFORWARD_CHANGE_CALLBACK route_callback;
+PIPINTERFACE_CHANGE_CALLBACK interface_callback;
+void *notification_context;
 const char *settings = R"({
  "profile":{"id":"696F9011-BA2D-455F-A7BF-AD74874FD4F4","name":"test",
  "activeModulesIds":["ip","dns"],"modules":[
@@ -29,7 +36,37 @@ const char *settings = R"({
 })";
 Partout::Wintun::NetworkSettingsAPI FakeAPI() {
     Partout::Wintun::NetworkSettingsAPI api;
+    api.NotifyRouteChange2 = [](ADDRESS_FAMILY family, PIPFORWARD_CHANGE_CALLBACK callback,
+                               void *context, BOOLEAN initial, HANDLE *handle) -> NETIO_STATUS {
+        assert(family == AF_UNSPEC && !initial);
+        route_callback = callback;
+        notification_context = context;
+        *handle = reinterpret_cast<HANDLE>(1);
+        return NO_ERROR;
+    };
+    api.NotifyIpInterfaceChange = [](ADDRESS_FAMILY family, PIPINTERFACE_CHANGE_CALLBACK callback,
+                                    void *context, BOOLEAN initial, HANDLE *handle) -> NETIO_STATUS {
+        assert(family == AF_UNSPEC && !initial && context == notification_context);
+        if (fail_monitor) return ERROR_ACCESS_DENIED;
+        interface_callback = callback;
+        *handle = reinterpret_cast<HANDLE>(2);
+        return NO_ERROR;
+    };
+    api.CancelMibChangeNotify2 = [](HANDLE handle) -> NETIO_STATUS {
+        ++cancellations;
+        // Simulate a callback already queued when cancellation begins.
+        if (handle == reinterpret_cast<HANDLE>(1)) {
+            route_callback(notification_context, nullptr, MibParameterNotification);
+            route_callback = nullptr;
+        } else {
+            interface_callback(notification_context, nullptr, MibParameterNotification);
+            interface_callback = nullptr;
+        }
+        return NO_ERROR;
+    };
     api.GetIpForwardTable2 = [](ADDRESS_FAMILY family, PMIB_IPFORWARD_TABLE2 *result) -> NETIO_STATUS {
+        const auto status = family == AF_INET ? route_status4 : route_status6;
+        if (status) return status;
         *result = static_cast<PMIB_IPFORWARD_TABLE2>(std::calloc(1, sizeof(MIB_IPFORWARD_TABLE2)));
         (*result)->NumEntries = 1;
         auto &row = (*result)->Table[0];
@@ -54,6 +91,7 @@ Partout::Wintun::NetworkSettingsAPI FakeAPI() {
     };
     api.SetIpInterfaceEntry = [](PMIB_IPINTERFACE_ROW row) -> NETIO_STATUS {
         ++interfaceWrites;
+        if (missing_interface) return ERROR_FILE_NOT_FOUND;
         applied_mtu = row->NlMtu;
         return NO_ERROR;
     };
@@ -119,6 +157,65 @@ void Reset() {
     socketWrites = 0;
     applied_dns.clear();
     applied_mtu = 0;
+    route_status4 = route_status6 = NO_ERROR;
+    missing_interface = fail_monitor = false;
+}
+
+void TestNetworkLifecycle(const Partout::Wintun::NetworkSettingsAPI &api, NET_LUID luid) {
+    for (const ULONG status : {ERROR_NOT_FOUND, ERROR_NOT_SUPPORTED}) {
+        Reset();
+        route_status6 = status;
+        auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
+        assert(NetworkSettingsReachable(context));
+        assert(NetworkSettingsApply(context, luid, settings));
+        socketFamily = AF_INET;
+        const partout_socket_descriptor socket = 1;
+        assert(NetworkSettingsConfigureSockets(context, &socket, 1));
+        NetworkSettingsDestroy(context);
+    }
+    Reset();
+    auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
+    assert(NetworkSettingsApply(context, luid, settings));
+    missing_interface = true;
+    NetworkSettingsClear(context);
+    missing_interface = false;
+    const auto writes = interfaceWrites;
+    NetworkSettingsClear(context);
+    assert(interfaceWrites == writes);
+    assert(NetworkSettingsApply(context, luid, settings));
+    NetworkSettingsDestroy(context);
+
+    Reset();
+    route_status4 = route_status6 = ERROR_NOT_FOUND;
+    context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
+    std::vector<bool> events;
+    partout_controller_delegate delegate{};
+    delegate.ctx = &events;
+    delegate.on_reachability = [](void *ctx, const partout_reachability *info) {
+        static_cast<std::vector<bool> *>(ctx)->push_back(info->reachable);
+    };
+    NetworkSettingsSetDelegate(context, &delegate);
+    assert(events == std::vector<bool>{false});
+    route_status4 = NO_ERROR;
+    route_callback(notification_context, nullptr, MibAddInstance);
+    assert((events == std::vector<bool>{false, true}));
+    interface_callback(notification_context, nullptr, MibParameterNotification);
+    assert(events.size() == 2);
+    route_status4 = ERROR_NOT_FOUND;
+    interface_callback(notification_context, nullptr, MibDeleteInstance);
+    assert((events == std::vector<bool>{false, true, false}));
+    cancellations = 0;
+    NetworkSettingsSetDelegate(context, nullptr);
+    assert(cancellations == 2 && events.size() == 3);
+    assert(!route_callback && !interface_callback);
+    fail_monitor = true;
+    NetworkSettingsSetDelegate(context, &delegate);
+    assert(cancellations == 3 && !route_callback && events.size() == 3);
+    fail_monitor = false;
+    NetworkSettingsSetDelegate(context, &delegate);
+    assert(events.size() == 4);
+    NetworkSettingsDestroy(context);
+    assert(cancellations == 5 && events.size() == 4);
 }
 
 void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LUID luid) {
@@ -186,6 +283,7 @@ int main() {
     const auto api = FakeAPI();
     NET_LUID luid{};
     luid.Value = 99;
+    TestNetworkLifecycle(api, luid);
     TestModuleResolution(api, luid);
     assert(unimplemented_logs == 4);
     auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);

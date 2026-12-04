@@ -7,6 +7,9 @@
 
 namespace Partout::Wintun {
 struct NetworkSettingsAPI {
+    decltype(&::NotifyRouteChange2) NotifyRouteChange2 = &::NotifyRouteChange2;
+    decltype(&::NotifyIpInterfaceChange) NotifyIpInterfaceChange = &::NotifyIpInterfaceChange;
+    decltype(&::CancelMibChangeNotify2) CancelMibChangeNotify2 = &::CancelMibChangeNotify2;
     decltype(&::GetIpForwardTable2) GetIpForwardTable2 = &::GetIpForwardTable2;
     decltype(&::GetIfEntry2) GetIfEntry2 = &::GetIfEntry2;
     decltype(&::GetIpInterfaceEntry) GetIpInterfaceEntry = &::GetIpInterfaceEntry;

@@ -37,6 +37,7 @@ public:
     explicit NetworkSettings(const NetworkSettingsAPI &api = {}) : api_(api) {}
 
     ~NetworkSettings() {
+        StopMonitoring();
         ClearUnlocked();
         if (ipv4_dns_changed_) api_.FreeInterfaceDnsSettings(&previous_dns_);
     }
@@ -44,6 +45,24 @@ public:
     void Clear() {
         std::lock_guard<std::mutex> lock(mutex_);
         ClearUnlocked();
+    }
+
+    void SetDelegate(const partout_controller_delegate *delegate) {
+        StopMonitoring();
+        if (!delegate || !delegate->on_reachability) return;
+        {
+            std::lock_guard<std::mutex> lock(delegate_mutex_);
+            delegate_ = *delegate;
+            last_path_.reset();
+        }
+        try {
+            ThrowIfWindowsError(api_.NotifyRouteChange2(AF_UNSPEC, RouteChanged, this, FALSE, &route_notification_));
+            ThrowIfWindowsError(api_.NotifyIpInterfaceChange(AF_UNSPEC, InterfaceChanged, this, FALSE, &interface_notification_));
+        } catch (...) {
+            StopMonitoring();
+            throw;
+        }
+        PublishReachability();
     }
 
     void Apply(NET_LUID adapter, const char *json) {
@@ -70,6 +89,11 @@ public:
 private:
     NetworkSettingsAPI api_;
     std::mutex mutex_;
+    std::mutex delegate_mutex_;
+    partout_controller_delegate delegate_{};
+    HANDLE route_notification_ = nullptr;
+    HANDLE interface_notification_ = nullptr;
+    std::optional<std::pair<ULONG64, ULONG64>> last_path_;
     NET_LUID luid_{};
     std::vector<MIB_IPFORWARD_ROW2> routes_;
     std::vector<MIB_UNICASTIPADDRESS_ROW> addresses_;
@@ -81,9 +105,53 @@ private:
     bool ipv4_dns_changed_ = false;
     bool ipv6_dns_changed_ = false;
 
+    // Attachment and detachment are serialized by the controller owner. Never
+    // cancel while holding a mutex needed by an in-flight Windows callback.
+    void StopMonitoring() noexcept {
+        {
+            std::lock_guard<std::mutex> lock(delegate_mutex_);
+            delegate_ = {};
+        }
+        for (auto *handle : {&route_notification_, &interface_notification_}) {
+            if (!*handle) continue;
+            const auto status = api_.CancelMibChangeNotify2(*handle);
+            if (status) pp_clog_v(PPLogLevelError, "Wintun notification cancellation failed: %lu", status);
+            *handle = nullptr;
+        }
+    }
+
+    static void CALLBACK RouteChanged(void *context, MIB_IPFORWARD_ROW2 *, MIB_NOTIFICATION_TYPE) {
+        static_cast<NetworkSettings *>(context)->PublishReachability();
+    }
+
+    static void CALLBACK InterfaceChanged(void *context, MIB_IPINTERFACE_ROW *, MIB_NOTIFICATION_TYPE) {
+        static_cast<NetworkSettings *>(context)->PublishReachability();
+    }
+
+    void PublishReachability() noexcept {
+        try {
+            std::lock_guard<std::mutex> delivery_lock(delegate_mutex_);
+            if (!delegate_.on_reachability) return;
+            std::pair<ULONG64, ULONG64> path;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                path = {Physical(AF_INET).InterfaceLuid.Value, Physical(AF_INET6).InterfaceLuid.Value};
+            }
+            if (last_path_ && *last_path_ == path) return;
+            last_path_ = path;
+            partout_reachability info{};
+            info.reachable = path.first || path.second;
+            delegate_.on_reachability(delegate_.ctx, &info);
+        } catch (...) {
+            LogCurrentException("reachability notification");
+        }
+    }
+
     MIB_IPFORWARD_ROW2 Physical(ADDRESS_FAMILY family) {
         MIB_IPFORWARD_TABLE2 *table = nullptr;
-        ThrowIfWindowsError(api_.GetIpForwardTable2(family, &table));
+        const auto status = api_.GetIpForwardTable2(family, &table);
+        if (status == ERROR_NOT_FOUND || status == ERROR_NOT_SUPPORTED) return {};
+        ThrowIfWindowsError(status);
         const std::unique_ptr<MIB_IPFORWARD_TABLE2, decltype(api_.FreeMibTable)> owned_table(table, api_.FreeMibTable);
         MIB_IPFORWARD_ROW2 best{};
         ULONG64 metric = std::numeric_limits<ULONG64>::max();
@@ -153,7 +221,7 @@ private:
         }
         for (auto it = interfaces_.begin(); it != interfaces_.end();) {
             const auto status = api_.SetIpInterfaceEntry(&*it);
-            if (status && status != ERROR_NOT_FOUND) {
+            if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
                 pp_clog_v(PPLogLevelError, "Wintun interface cleanup failed: %lu", status);
                 ++it;
             } else {
@@ -430,6 +498,15 @@ extern "C" void *NetworkSettingsCreate(void) {
 
 extern "C" void NetworkSettingsDestroy(void *context) {
     delete static_cast<Partout::Wintun::NetworkSettings *>(context);
+}
+
+extern "C" void NetworkSettingsSetDelegate(void *context, const partout_controller_delegate *delegate) {
+    if (!context) return;
+    try {
+        static_cast<Partout::Wintun::NetworkSettings *>(context)->SetDelegate(delegate);
+    } catch (...) {
+        LogCurrentException("reachability monitoring");
+    }
 }
 
 extern "C" void NetworkSettingsClear(void *context) {

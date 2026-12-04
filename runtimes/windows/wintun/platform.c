@@ -199,9 +199,7 @@ static partout_tun set_tunnel(void *ctx, const char *uuid, const char *json) {
 }
 
 static void set_delegate(void *ctx, const partout_controller_delegate *delegate) {
-    if (!delegate || !delegate->on_reachability) return;
-    const partout_reachability info = { .reachable = NetworkSettingsReachable(ctx) };
-    delegate->on_reachability(delegate->ctx, &info);
+    NetworkSettingsSetDelegate(ctx, delegate);
 }
 
 static void report_snapshot(void *ctx, const char *json) {
