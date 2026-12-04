@@ -20,6 +20,7 @@ namespace {
 void Check(ULONG status) {
     if (status != NO_ERROR) throw std::runtime_error("Windows network error " + std::to_string(status));
 }
+
 SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
     SOCKADDR_INET result{};
     result.si_family = family;
@@ -27,6 +28,7 @@ SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
     if (InetPtonA(family, text.c_str(), bytes) != 1) throw std::invalid_argument("Invalid IP address");
     return result;
 }
+
 IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network) {
     const auto slash = text.find('/');
     IP_ADDRESS_PREFIX result{};
@@ -48,6 +50,7 @@ IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool ne
     }
     return result;
 }
+
 std::wstring Wide(const std::string &text) {
     if (text.empty()) return {};
     const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
@@ -58,10 +61,12 @@ std::wstring Wide(const std::string &text) {
     result.pop_back();
     return result;
 }
+
 const unsigned char *Bytes(const SOCKADDR_INET &address) {
     return address.si_family == AF_INET ? reinterpret_cast<const unsigned char *>(&address.Ipv4.sin_addr)
                                       : reinterpret_cast<const unsigned char *>(&address.Ipv6.sin6_addr);
 }
+
 bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
     if (outer.Prefix.si_family != inner.Prefix.si_family || outer.PrefixLength > inner.PrefixLength) return false;
     for (unsigned bit = 0; bit < outer.PrefixLength; ++bit) {
@@ -70,6 +75,7 @@ bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
     }
     return true;
 }
+
 class NetworkSettings final {
 public:
     explicit NetworkSettings(const NetworkSettingsAPI &api = {}) : api_(api) {}
@@ -451,6 +457,7 @@ private:
     }
 };
 }
+
 extern "C" void *NetworkSettingsCreate(void) {
     try {
         return new NetworkSettings;
@@ -458,9 +465,11 @@ extern "C" void *NetworkSettingsCreate(void) {
         return nullptr;
     }
 }
+
 extern "C" void NetworkSettingsDestroy(void *context) {
     delete static_cast<NetworkSettings *>(context);
 }
+
 extern "C" void NetworkSettingsClear(void *context) {
     if (!context) return;
     try {
@@ -470,6 +479,7 @@ extern "C" void NetworkSettingsClear(void *context) {
         std::fprintf(stderr, "Wintun cleanup failed\n");
     }
 }
+
 extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *json) {
     if (!context || !json) return false;
     try {
@@ -486,6 +496,7 @@ extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *j
         return false;
     }
 }
+
 extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_socket_descriptor *sockets, size_t count) {
     if (!context) return false;
     try {
@@ -496,10 +507,6 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
     }
 }
 
-void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api) {
-    return new NetworkSettings(api);
-}
-
 extern "C" bool NetworkSettingsReachable(void *context) {
     if (!context) return false;
     try {
@@ -508,4 +515,8 @@ extern "C" bool NetworkSettingsReachable(void *context) {
     } catch (...) {
         return false;
     }
+}
+
+void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api) {
+    return new NetworkSettings(api);
 }

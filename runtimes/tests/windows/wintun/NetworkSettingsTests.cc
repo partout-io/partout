@@ -107,6 +107,7 @@ NetworkSettingsAPI FakeAPI() {
     };
     return api;
 }
+
 void Reset() {
     addedAddresses = removedAddresses = addedRoutes = removedRoutes = dnsWrites = interfaceWrites = 0;
     failDns = failRoute = existingAddress = failDelete = failSocket = false;
@@ -152,6 +153,7 @@ void TestModuleResolution(const NetworkSettingsAPI &api, NET_LUID luid) {
     NetworkSettingsDestroy(context);
 }
 }
+
 int main() {
     assert(!partout_platform_bindings_init(nullptr));
     partout_daemon_bindings bindings{};
