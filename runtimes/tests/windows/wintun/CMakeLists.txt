@@ -1,6 +1,3 @@
-# SPDX-FileCopyrightText: 2026 Davide De Rosa
-# SPDX-License-Identifier: GPL-3.0
-
 add_executable(partout-wintun-settings-test NetworkSettingsTests.cc)
 target_include_directories(partout-wintun-settings-test PRIVATE
     "${PROJECT_SOURCE_DIR}/runtimes/windows/wintun")
