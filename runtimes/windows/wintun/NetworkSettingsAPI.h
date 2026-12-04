@@ -5,6 +5,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 
+namespace Partout::Wintun {
 struct NetworkSettingsAPI {
     decltype(&::GetIpForwardTable2) GetIpForwardTable2 = &::GetIpForwardTable2;
     decltype(&::GetIfEntry2) GetIfEntry2 = &::GetIfEntry2;
@@ -24,3 +25,4 @@ struct NetworkSettingsAPI {
 };
 
 void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api);
+}

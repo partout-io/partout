@@ -1,4 +1,5 @@
 add_executable(partout-wintun-settings-test NetworkSettingsTests.cc)
+target_compile_features(partout-wintun-settings-test PRIVATE cxx_std_17)
 target_include_directories(partout-wintun-settings-test PRIVATE
     "${PROJECT_SOURCE_DIR}/runtimes/windows/wintun")
 target_link_libraries(partout-wintun-settings-test PRIVATE partout-wintun-runtime Partout::Partout)

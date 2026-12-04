@@ -24,6 +24,9 @@ std::wstring Wide(const std::string &text);
 const unsigned char *Bytes(const SOCKADDR_INET &address);
 bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
 
+}
+
+namespace Partout::Wintun {
 class NetworkSettings final {
 public:
     explicit NetworkSettings(const NetworkSettingsAPI &api = {}) : api_(api) {}
@@ -408,20 +411,20 @@ private:
 
 extern "C" void *NetworkSettingsCreate(void) {
     try {
-        return new NetworkSettings;
+        return new Partout::Wintun::NetworkSettings;
     } catch (...) {
         return nullptr;
     }
 }
 
 extern "C" void NetworkSettingsDestroy(void *context) {
-    delete static_cast<NetworkSettings *>(context);
+    delete static_cast<Partout::Wintun::NetworkSettings *>(context);
 }
 
 extern "C" void NetworkSettingsClear(void *context) {
     if (!context) return;
     try {
-        auto &settings = *static_cast<NetworkSettings *>(context);
+        auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         settings.Clear();
     } catch (...) {
         std::fprintf(stderr, "Wintun cleanup failed\n");
@@ -431,7 +434,7 @@ extern "C" void NetworkSettingsClear(void *context) {
 extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *json) {
     if (!context || !json) return false;
     try {
-        auto &settings = *static_cast<NetworkSettings *>(context);
+        auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         settings.Apply(luid, json);
         return true;
     } catch (const Partout::Json::Error &) {
@@ -448,7 +451,7 @@ extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *j
 extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_socket_descriptor *sockets, size_t count) {
     if (!context) return false;
     try {
-        auto &settings = *static_cast<NetworkSettings *>(context);
+        auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         return settings.Configure(sockets, count);
     } catch (...) {
         return false;
@@ -458,14 +461,14 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
 extern "C" bool NetworkSettingsReachable(void *context) {
     if (!context) return false;
     try {
-        auto &settings = *static_cast<NetworkSettings *>(context);
+        auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         return settings.Reachable();
     } catch (...) {
         return false;
     }
 }
 
-void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api) {
+void *Partout::Wintun::NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api) {
     return new NetworkSettings(api);
 }
 

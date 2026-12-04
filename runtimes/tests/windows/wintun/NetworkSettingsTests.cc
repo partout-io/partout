@@ -26,8 +26,8 @@ const char *settings = R"({
  {"type":"DNS","value":{"id":"dns","protocolType":{"type":"cleartext"},"servers":["192.0.2.1"]}}
  ]},"originalModuleId":"ip"
 })";
-NetworkSettingsAPI FakeAPI() {
-    NetworkSettingsAPI api;
+Partout::Wintun::NetworkSettingsAPI FakeAPI() {
+    Partout::Wintun::NetworkSettingsAPI api;
     api.GetIpForwardTable2 = [](ADDRESS_FAMILY family, PMIB_IPFORWARD_TABLE2 *result) -> NETIO_STATUS {
         *result = static_cast<PMIB_IPFORWARD_TABLE2>(std::calloc(1, sizeof(MIB_IPFORWARD_TABLE2)));
         (*result)->NumEntries = 1;
@@ -116,7 +116,7 @@ void Reset() {
     applied_mtu = 0;
 }
 
-void TestModuleResolution(const NetworkSettingsAPI &api, NET_LUID luid) {
+void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LUID luid) {
     const char *profile = R"({
       "profile":{"id":"test","name":"test",
         "activeModulesIds":["ip","dns","proxy","ondemand"],"modules":[
@@ -133,7 +133,7 @@ void TestModuleResolution(const NetworkSettingsAPI &api, NET_LUID luid) {
       ]
     })";
     Reset();
-    auto context = NetworkSettingsCreateWithAPI(api);
+    auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
     assert(NetworkSettingsApply(context, luid, profile));
     // Remote MTU overlays the IP module without losing its addresses. The later
     // local DNS module overrides remote DNS; inactive modules are ignored.
@@ -147,7 +147,7 @@ void TestModuleResolution(const NetworkSettingsAPI &api, NET_LUID luid) {
     const auto active_dns = remote_dns.find("\"dns\",");
     remote_dns.erase(active_dns, 6);
     Reset();
-    context = NetworkSettingsCreateWithAPI(api);
+    context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
     assert(NetworkSettingsApply(context, luid, remote_dns.c_str()));
     assert(applied_dns == L"192.0.2.5");
     NetworkSettingsDestroy(context);
@@ -169,7 +169,7 @@ int main() {
     NET_LUID luid{};
     luid.Value = 99;
     TestModuleResolution(api, luid);
-    auto context = NetworkSettingsCreateWithAPI(api);
+    auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
     Reset();
     assert(NetworkSettingsApply(context, luid, settings));
     assert(addedAddresses == 1 && addedRoutes == 2 && dnsWrites == 1);
