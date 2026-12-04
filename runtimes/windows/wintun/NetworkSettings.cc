@@ -6,6 +6,8 @@
 #include "NetworkSettings.h"
 #include "NetworkSettingsAPI.h"
 #include <partout/models/TunnelRemoteInfoWrapper.h>
+#include <partout/PartoutError.h>
+#include <system_error>
 #include <algorithm>
 #include <charconv>
 extern "C" {
@@ -20,6 +22,7 @@ extern "C" {
 
 namespace {
 void Check(ULONG status);
+void LogCurrentException(const char *operation) noexcept;
 SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family);
 IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network);
 std::wstring Wide(const std::string &text);
@@ -44,7 +47,12 @@ public:
     }
 
     void Apply(NET_LUID adapter, const char *json) {
-        const auto info = Partout::Models::TunnelRemoteInfoWrapper::FromJson(Partout::Json::Parse(json));
+        Partout::Models::TunnelRemoteInfoWrapper info;
+        try {
+            info = Partout::Models::TunnelRemoteInfoWrapper::FromJson(Partout::Json::Parse(json));
+        } catch (...) {
+            throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
+        }
         std::lock_guard<std::mutex> lock(mutex_);
         Apply(info, adapter);
     }
@@ -162,7 +170,7 @@ private:
         InitializeIpForwardEntry(&row);
         const auto family = prefix.Prefix.si_family;
         const auto &physical = family == AF_INET ? physical4_ : physical6_;
-        if (bypass && !physical.InterfaceLuid.Value) throw std::runtime_error("No physical route");
+        if (bypass && !physical.InterfaceLuid.Value) throw std::system_error(std::make_error_code(std::errc::network_unreachable), "No physical route");
         row.InterfaceLuid = bypass ? physical.InterfaceLuid : luid_;
         row.DestinationPrefix = prefix;
         row.NextHop.si_family = family;
@@ -290,7 +298,7 @@ private:
         if (modules.dns) {
             const bool cleartext = std::holds_alternative<Partout::Models::DNSModuleProtocolTypeCleartext>(modules.dns->protocolType);
             if (!cleartext || modules.dns->domainPolicy) {
-                throw std::invalid_argument("Encrypted or split DNS is not supported by this runtime");
+                throw PartoutError({Models::PartoutErrorCode::requiredImplementation});
             }
         }
         return modules;
@@ -298,7 +306,7 @@ private:
 
     void Apply(const Partout::Models::TunnelRemoteInfoWrapper &info, NET_LUID adapter) {
         const auto modules = ResolveModules(info);
-        if (!ClearUnlocked()) throw std::runtime_error("Previous network settings could not be removed");
+        if (!ClearUnlocked()) throw PartoutError({Models::PartoutErrorCode::ioFailure});
         luid_ = adapter;
         physical4_ = Physical(AF_INET);
         physical6_ = Physical(AF_INET6);
@@ -327,23 +335,23 @@ private:
             WSAPROTOCOL_INFO protocol{};
             int length = sizeof(protocol);
             const SOCKET socket = static_cast<SOCKET>(sockets[i]);
-            if (api_.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length)) return false;
+            if (api_.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length)) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
             if (protocol.iAddressFamily == AF_INET) {
                 if (!v4.InterfaceIndex) return false;
                 const DWORD index = htonl(v4.InterfaceIndex);
-                if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
+                if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
             } else if (protocol.iAddressFamily == AF_INET6) {
                 DWORD only = 1;
                 length = sizeof(only);
-                if (api_.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length)) return false;
+                if (api_.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length)) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
                 if (!v6.InterfaceIndex && (only || !v4.InterfaceIndex)) return false;
                 if (v6.InterfaceIndex) {
                     const DWORD index = v6.InterfaceIndex;
-                    if (api_.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
+                    if (api_.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
                 }
                 if (!only && v4.InterfaceIndex) {
                     const DWORD index = htonl(v4.InterfaceIndex);
-                    if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
+                    if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
                 }
             } else {
                 return false;
@@ -415,6 +423,7 @@ extern "C" void *NetworkSettingsCreate(void) {
     try {
         return new Partout::Wintun::NetworkSettings;
     } catch (...) {
+        LogCurrentException("creation");
         return nullptr;
     }
 }
@@ -429,7 +438,7 @@ extern "C" void NetworkSettingsClear(void *context) {
         auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         settings.Clear();
     } catch (...) {
-        pp_clog(PPLogLevelError, "Wintun cleanup failed");
+        LogCurrentException("cleanup");
     }
 }
 
@@ -439,13 +448,9 @@ extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *j
         auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         settings.Apply(luid, json);
         return true;
-    } catch (const Partout::Json::Error &) {
-        pp_clog(PPLogLevelError, "Wintun settings failed: invalid JSON model");
-        return false;
-    } catch (const std::exception &error) {
-        pp_clog_v(PPLogLevelError, "Wintun settings failed: %s", error.what());
-        return false;
+
     } catch (...) {
+        LogCurrentException("settings");
         return false;
     }
 }
@@ -456,6 +461,7 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
         auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         return settings.Configure(sockets, count);
     } catch (...) {
+        LogCurrentException("socket configuration");
         return false;
     }
 }
@@ -466,6 +472,7 @@ extern "C" bool NetworkSettingsReachable(void *context) {
         auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         return settings.Reachable();
     } catch (...) {
+        LogCurrentException("reachability");
         return false;
     }
 }
@@ -476,7 +483,7 @@ void *Partout::Wintun::NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &ap
 
 namespace {
 void Check(ULONG status) {
-    if (status != NO_ERROR) throw std::runtime_error("Windows network error " + std::to_string(status));
+    if (status != NO_ERROR) throw std::system_error(static_cast<int>(status), std::system_category(), "Windows network error");
 }
 
 SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
@@ -532,5 +539,26 @@ bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
         if ((Bytes(outer.Prefix)[bit / 8] & mask) != (Bytes(inner.Prefix)[bit / 8] & mask)) return false;
     }
     return true;
+}
+}
+
+namespace {
+void LogCurrentException(const char *operation) noexcept {
+    try {
+        const auto error = Partout::PartoutError::FromCurrentException();
+        pp_clog_v(PPLogLevelError, "Wintun %s failed: %s", operation, error.Code().ToString().c_str());
+        if (error.reason) {
+            try {
+                std::rethrow_exception(error.reason);
+            } catch (const std::system_error &cause) {
+                pp_clog_v(PPLogLevelError, "Wintun cause (%d): %s", cause.code().value(), cause.what());
+            } catch (const std::exception &cause) {
+                pp_clog_v(PPLogLevelError, "Wintun cause: %s", cause.what());
+            } catch (...) {}
+        }
+    } catch (...) {
+        // Normalization may allocate; no exception may cross the C ABI.
+        pp_clog(PPLogLevelError, "Wintun error reporting failed");
+    }
 }
 }

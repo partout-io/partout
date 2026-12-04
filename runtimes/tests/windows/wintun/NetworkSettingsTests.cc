@@ -19,6 +19,7 @@ int socketFamily = AF_INET;
 int socketWrites;
 std::wstring applied_dns;
 ULONG applied_mtu;
+std::string last_error;
 const char *settings = R"({
  "profile":{"id":"696F9011-BA2D-455F-A7BF-AD74874FD4F4","name":"test",
  "activeModulesIds":["ip","dns"],"modules":[
@@ -103,7 +104,11 @@ Partout::Wintun::NetworkSettingsAPI FakeAPI() {
         assert(option == (level == IPPROTO_IP ? IP_UNICAST_IF : IPV6_UNICAST_IF));
         assert(*reinterpret_cast<const DWORD *>(value) == (level == IPPROTO_IP ? htonl(7) : 7));
         ++socketWrites;
-        return failSocket ? SOCKET_ERROR : 0;
+        if (failSocket) {
+            WSASetLastError(WSAEACCES);
+            return SOCKET_ERROR;
+        }
+        return 0;
     };
     return api;
 }
@@ -160,6 +165,9 @@ int main() {
     logging.log_level = PartoutLogLevelNotice;
     logging.logger_ctx = &unimplemented_logs;
     logging.logger_fn = [](void *context, const char *, int level, const char *message) {
+        if (level == PartoutLogLevelError && std::string(message).find(" failed: ") != std::string::npos) {
+            last_error = message;
+        }
         if (std::string(message).find("is unimplemented") == std::string::npos) return;
         assert(level == PartoutLogLevelNotice);
         ++*static_cast<int *>(context);
@@ -191,6 +199,7 @@ int main() {
     Reset();
     failDns = true;
     assert(!NetworkSettingsApply(context, luid, settings));
+    assert(last_error == "Wintun settings failed: ioFailure");
     assert(removedAddresses == addedAddresses && removedRoutes == addedRoutes && dnsWrites == 2);
     Reset();
     failRoute = true;
@@ -203,6 +212,7 @@ int main() {
     assert(removedAddresses == 0);
     Reset();
     assert(!NetworkSettingsApply(context, luid, "{}"));
+    assert(last_error == "Wintun settings failed: decoding");
     assert(addedAddresses == 0 && addedRoutes == 0);
     assert(!NetworkSettingsConfigureSockets(context, nullptr, 1));
     const partout_socket_descriptor socket = 1;
@@ -213,6 +223,7 @@ int main() {
     assert(socketWrites == 3);
     failSocket = true;
     assert(!NetworkSettingsConfigureSockets(context, &socket, 1));
+    assert(last_error == "Wintun socket configuration failed: ioFailure");
     Reset();
     std::string ipv6 = settings;
     ipv6.replace(ipv6.find("ipv4"), 4, "ipv6");
