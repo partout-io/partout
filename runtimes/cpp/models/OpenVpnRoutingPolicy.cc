@@ -74,6 +74,13 @@ std::string OpenVpnRoutingPolicy::ToString() const {
     }
 }
 
+OpenVpnRoutingPolicy OpenVpnRoutingPolicy::FromString(const std::string& token) {
+    if (token == "IPv4") return { OpenVpnRoutingPolicy::IPv4 };
+    if (token == "IPv6") return { OpenVpnRoutingPolicy::IPv6 };
+    if (token == "blockLocal") return { OpenVpnRoutingPolicy::blockLocal };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVpnRoutingPolicy& o)
 {
     j = nlohmann::json::object();

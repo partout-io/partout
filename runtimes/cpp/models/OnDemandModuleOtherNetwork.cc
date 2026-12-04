@@ -73,6 +73,12 @@ std::string OnDemandModuleOtherNetwork::ToString() const {
     }
 }
 
+OnDemandModuleOtherNetwork OnDemandModuleOtherNetwork::FromString(const std::string& token) {
+    if (token == "mobile") return { OnDemandModuleOtherNetwork::mobile };
+    if (token == "ethernet") return { OnDemandModuleOtherNetwork::ethernet };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OnDemandModuleOtherNetwork& o)
 {
     j = nlohmann::json::object();

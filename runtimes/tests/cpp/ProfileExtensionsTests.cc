@@ -3,6 +3,7 @@
 
 #include <partout/extensions/ProfileExtensions.h>
 #include <cassert>
+#include <partout/PartoutError.h>
 #include <stdexcept>
 
 using namespace Partout;
@@ -104,7 +105,8 @@ int main() {
             return blank;
         }
         );
-    } catch (const std::invalid_argument &) {
+    } catch (const Partout::PartoutError &error) {
+        assert(error.Code().value == Models::PartoutErrorCode::invalidField);
         rejected = true;
     }
     assert(rejected && profile.ToJson() == before_cancellation);

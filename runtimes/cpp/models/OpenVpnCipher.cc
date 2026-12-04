@@ -77,6 +77,16 @@ std::string OpenVpnCipher::ToString() const {
     }
 }
 
+OpenVpnCipher OpenVpnCipher::FromString(const std::string& token) {
+    if (token == "AES-128-CBC") return { OpenVpnCipher::aes128cbc };
+    if (token == "AES-192-CBC") return { OpenVpnCipher::aes192cbc };
+    if (token == "AES-256-CBC") return { OpenVpnCipher::aes256cbc };
+    if (token == "AES-128-GCM") return { OpenVpnCipher::aes128gcm };
+    if (token == "AES-192-GCM") return { OpenVpnCipher::aes192gcm };
+    if (token == "AES-256-GCM") return { OpenVpnCipher::aes256gcm };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVpnCipher& o)
 {
     j = nlohmann::json::object();

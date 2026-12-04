@@ -55,13 +55,15 @@ void partout_init(const partout_init_args *args);
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
  * The caller must free the returned string. NULL means no result was produced. */
 /* Imports a profile with an optional name and UUID override. NULL profile_id
- * preserves the imported or generated ID. An invalid UUID returns an error envelope. */
-char *partout_import_profile(const char *text, const char *profile_id, const char *name);
+ * preserves the imported or generated ID. An invalid UUID returns an error envelope.
+ * context_json is an optional ModuleImportContext for raw module input. */
+char *partout_import_profile(const char *text, const char *profile_id, const char *name, const char *context_json);
 /* Imports a profile with an optional name, returning profile JSON directly.
  * A non-NULL profile_id overrides the imported ID and must be a valid UUID.
  * NULL preserves the imported or generated ID. The caller must free the
- * returned string. NULL indicates failure, including an invalid profile_id. */
-char *partout_import_profile_raw(const char *text, const char *profile_id, const char *name);
+ * returned string. NULL indicates failure, including an invalid profile_id.
+ * context_json is an optional ModuleImportContext for raw module input. */
+char *partout_import_profile_raw(const char *text, const char *profile_id, const char *name, const char *context_json);
 /* Imports a module. context_json is an optional ModuleImportContext JSON string. */
 char *partout_import_module(const char *text, const char *context_json);
 /* Imports a module, returning TaggedModule JSON directly or NULL on failure.

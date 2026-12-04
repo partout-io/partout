@@ -219,6 +219,7 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests = b.addTest(.{
         .root_module = test_module,
+        .filters = b.option([]const []const u8, "test-filter", "Run Zig tests matching the supplied substring.") orelse &.{},
     });
     if (libc_file) |path| unit_tests.setLibCFile(.{ .cwd_relative = path });
     linkTestLibraries(test_module, b, config, &unit_tests.step);

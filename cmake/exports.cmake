@@ -56,8 +56,7 @@ endif()
 
 set(partout_exports)
 if(partout_export_c_abi)
-    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports" partout_exports REGEX "^_")
-    list(TRANSFORM partout_exports REPLACE "^_" "")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports" partout_exports REGEX "^partout_")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/partout.exports)
 endif()
 
@@ -72,12 +71,24 @@ if(APPLE)
         "LINKER:-dead_strip" "LINKER:-rpath,@loader_path"
     )
     target_link_libraries(partout PRIVATE "-framework CoreFoundation" "-framework Security")
-    target_link_options(partout PRIVATE
-        "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports"
-    )
-    set_property(TARGET partout APPEND PROPERTY LINK_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports"
-    )
+    set(partout_apple_exports ${partout_exports})
+    list(TRANSFORM partout_apple_exports PREPEND "_")
+    if(partout_export_cpp_abi)
+        # Allow ordinary and const Partout members, including nested namespaces.
+        # Hidden visibility still excludes unannotated runtime implementations.
+        list(APPEND partout_apple_exports "__ZN7Partout*" "__ZNK7Partout*")
+    endif()
+    if(partout_apple_exports)
+        list(JOIN partout_apple_exports "\n" partout_apple_exports)
+        set(partout_apple_exports_file "${CMAKE_CURRENT_BINARY_DIR}/partout.exports")
+        file(CONFIGURE OUTPUT "${partout_apple_exports_file}"
+            CONTENT "@partout_apple_exports@\n" @ONLY)
+        target_link_options(partout PRIVATE
+            "LINKER:-exported_symbols_list,${partout_apple_exports_file}")
+        set_property(TARGET partout APPEND PROPERTY LINK_DEPENDS "${partout_apple_exports_file}")
+    else()
+        target_link_options(partout PRIVATE "LINKER:-no_exported_symbols")
+    endif()
 endif()
 
 if(WIN32)
@@ -105,7 +116,8 @@ elseif(NOT APPLE)
     # Android exports only the Zig C ABI and JNI entry points.
     if(ANDROID)
         target_link_libraries(partout PRIVATE android)
-        list(APPEND partout_exports JNI_OnLoad "Java_io_partout_PartoutWrapper_*")
+        set(PARTOUT_JNI_PREFIX "Java_io_partout_")
+        list(APPEND partout_exports JNI_OnLoad "${PARTOUT_JNI_PREFIX}*")
         list(JOIN partout_exports "; " partout_elf_exports)
         file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/partout.map"
             CONTENT "{ global: @partout_elf_exports@; local: *; };\n" @ONLY
@@ -114,5 +126,13 @@ elseif(NOT APPLE)
             "LINKER:--version-script,${CMAKE_CURRENT_BINARY_DIR}/partout.map"
         )
         set_property(TARGET partout APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/partout.map")
+        set(partout_jni_check "${CMAKE_CURRENT_SOURCE_DIR}/runtimes/android/verify-jni.cmake")
+        set_property(TARGET partout APPEND PROPERTY LINK_DEPENDS "${partout_jni_check}")
+        add_custom_command(TARGET partout POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:partout>"
+                "-DJNI_PREFIX=${PARTOUT_JNI_PREFIX}"
+                -P "${partout_jni_check}"
+            COMMENT "Verifying Android JNI exports"
+            VERBATIM)
     endif()
 endif()

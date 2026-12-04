@@ -5,40 +5,47 @@
 #include <partout/tunnel/Tunnel.h>
 #include <algorithm>
 #include <stdexcept>
+#include <partout/PartoutError.h>
 
 namespace Partout {
 Tunnel::Tunnel(
     std::unique_ptr<TunnelStrategy> strategy,
     std::chrono::milliseconds handover_timeout
 ) : strategy_(std::move(strategy)), handover_timeout_(handover_timeout) {
-    if (!strategy_) throw std::invalid_argument("A tunnel strategy is required.");
+    if (!strategy_) throw PartoutError({Models::PartoutErrorCode::invalidValue});
 }
 
 Tunnel::~Tunnel() = default;
 
-std::vector<Models::TunnelSnapshot> Tunnel::Fetch() {
+std::vector<Models::TunnelSnapshot> Tunnel::Fetch() try {
     RequireActive();
     return strategy_->Fetch();
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
-std::map<std::string, std::string> Tunnel::ObservationErrors() const {
+std::map<std::string, PartoutError> Tunnel::ObservationErrors() const try {
     return strategy_->ObservationErrors();
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
-void Tunnel::Save(const Models::TaggedProfile &profile) {
+void Tunnel::Save(const Models::TaggedProfile &profile) try {
     RequireActive();
-    if (pending_profile_) throw std::runtime_error("Wait for the pending VPN action before saving.");
+    if (pending_profile_) throw PartoutError({Models::PartoutErrorCode::invalidValue});
     const auto tunnels = Fetch();
-    if (ObservationErrors().count(profile.id))
-        throw std::runtime_error("Unable to observe the VPN profile before updating.");
+    if (const auto errors = ObservationErrors(); errors.count(profile.id))
+        throw errors.at(profile.id);
     for (const auto &tunnel : tunnels) {
         if (tunnel.id == profile.id && (tunnel.isEnabled || tunnel.status.value != Models::TunnelStatus::inactive))
-            throw std::runtime_error("Disconnect the VPN before saving this profile.");
+            throw PartoutError({Models::PartoutErrorCode::invalidValue});
     }
     strategy_->Save(profile);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
-void Tunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials) {
+void Tunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials) try {
     pending_profile_.reset();
     pending_credentials_.reset();
     connection_requested_ = false;
@@ -46,7 +53,7 @@ void Tunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelC
     const auto tunnels = Fetch();
     const auto errors = ObservationErrors();
     if (const auto failure = errors.find(profile.id); failure != errors.end())
-        throw std::runtime_error(failure->second);
+        throw failure->second;
     for (const auto &tunnel : tunnels) {
         if (tunnel.id == profile.id && tunnel.status.value == Models::TunnelStatus::active) return;
     }
@@ -58,30 +65,34 @@ void Tunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelC
     pending_credentials_ = std::move(credentials);
     handover_started_ = std::chrono::steady_clock::now();
     Advance();
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
-void Tunnel::Disconnect(const std::string &id) {
+void Tunnel::Disconnect(const std::string &id) try {
     pending_profile_.reset();
     pending_credentials_.reset();
     RequireActive();
     strategy_->Disconnect(id);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
-void Tunnel::Remove(const std::string &id) {
+void Tunnel::Remove(const std::string &id) try {
     if (pending_profile_ && pending_profile_->id == id) {
         pending_profile_.reset();
         pending_credentials_.reset();
     }
     const auto tunnels = Fetch();
-    if (ObservationErrors().count(id))
-        throw std::runtime_error("Unable to observe the VPN profile before removal.");
+    if (const auto errors = ObservationErrors(); errors.count(id))
+        throw errors.at(id);
     for (const auto &tunnel : tunnels) {
         if (tunnel.id != id || tunnel.status.value == Models::TunnelStatus::inactive) continue;
         if (tunnel.status.value != Models::TunnelStatus::deactivating) strategy_->Disconnect(id);
         // An accepted disconnect is not necessarily a completed disconnect.
         const auto current_tunnels = Fetch();
-        if (ObservationErrors().count(id))
-            throw std::runtime_error("Unable to observe the VPN profile after disconnection.");
+        if (const auto errors = ObservationErrors(); errors.count(id))
+            throw errors.at(id);
         for (const auto &current : current_tunnels) {
             if (current.id == id && current.status.value != Models::TunnelStatus::inactive) {
                 pending_removals_.insert(id);
@@ -91,6 +102,8 @@ void Tunnel::Remove(const std::string &id) {
     }
     strategy_->Remove(id);
     pending_removals_.erase(id);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
 std::optional<std::string> Tunnel::PendingProfile() const {
@@ -98,7 +111,7 @@ std::optional<std::string> Tunnel::PendingProfile() const {
     return pending_profile_->id;
 }
 
-void Tunnel::Advance() {
+void Tunnel::Advance() try {
     auto removals = std::move(pending_removals_);
     pending_removals_.clear();
     for (const auto &id : removals) Remove(id);
@@ -107,7 +120,7 @@ void Tunnel::Advance() {
         const auto tunnels = Fetch();
         const auto errors = ObservationErrors();
         if (const auto failure = errors.find(pending_profile_->id); failure != errors.end())
-            throw std::runtime_error(failure->second);
+            throw failure->second;
         if (connection_requested_) {
             const auto target = std::find_if(tunnels.begin(), tunnels.end(), [&](const auto &tunnel) {
                 return tunnel.id == pending_profile_->id;
@@ -119,9 +132,9 @@ void Tunnel::Advance() {
             }
             if (target != tunnels.end() && target->status.value == Models::TunnelStatus::activating) saw_connecting_ = true;
             if (saw_connecting_ && (target == tunnels.end() || target->status.value == Models::TunnelStatus::inactive))
-                throw std::runtime_error("The VPN disconnected before activation completed.");
+                throw PartoutError({Models::PartoutErrorCode::linkNotActive});
             if (std::chrono::steady_clock::now() - handover_started_ >= handover_timeout_)
-                throw std::runtime_error("Timed out waiting for the requested VPN to connect.");
+                throw PartoutError({Models::PartoutErrorCode::timeout});
             return;
         }
         const bool active = std::any_of(tunnels.begin(), tunnels.end(), [](const auto &tunnel) {
@@ -129,7 +142,7 @@ void Tunnel::Advance() {
         });
         if (active) {
             if (std::chrono::steady_clock::now() - handover_started_ >= handover_timeout_)
-                throw std::runtime_error("Timed out waiting for the active VPN to disconnect.");
+                throw PartoutError({Models::PartoutErrorCode::timeout});
             return;
         }
         // Wait for observed connections; unavailable registrations are neither
@@ -146,6 +159,8 @@ void Tunnel::Advance() {
         pending_credentials_.reset();
         throw;
     }
+} catch (...) {
+    throw PartoutError::FromCurrentException();
 }
 
 void Tunnel::Cancel() noexcept {
@@ -154,6 +169,6 @@ void Tunnel::Cancel() noexcept {
 }
 
 void Tunnel::RequireActive() const {
-    if (canceled_.load()) throw std::runtime_error("Tunnel management was canceled.");
+    if (canceled_.load()) throw PartoutError({Models::PartoutErrorCode::operationCancelled});
 }
 }

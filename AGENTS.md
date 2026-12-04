@@ -2,6 +2,9 @@
 
 ## General
 
+- Always define SPDX-FileCopyrightText and SPDX-License-Identifier on top, except in generated models.
+- Refer to [partout.h](src/partout.h) for their content.
+
 - Make success the main function path, with early exit/return on failures.
 
 ## Zig
@@ -20,6 +23,8 @@
 - Use `pp_free()` instead of direct `free()` calls wherever the Partout allocation helpers are available. Keep direct `free()` only inside the helper implementation or standalone code without those helpers.
 
 ## C++
+
+- Use `FromCurrentException()` in catch blocks and `FromException()` for stored exceptions.
 
 - Declare concrete classes `final` by default. Use inheritance only from
   pure-virtual interfaces, UI classes, or exception classes (such as

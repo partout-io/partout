@@ -40,6 +40,7 @@ struct  SocketType
 
     // Canonical schema token, independent of the JSON representation.
     PARTOUT_API std::string ToString() const;
+    PARTOUT_API static SocketType FromString(const std::string& token);
 
     PARTOUT_API bool operator==(const SocketType& other) const;
     PARTOUT_API bool operator!=(const SocketType& other) const;

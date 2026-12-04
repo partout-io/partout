@@ -77,6 +77,16 @@ std::string IPSocketType::ToString() const {
     }
 }
 
+IPSocketType IPSocketType::FromString(const std::string& token) {
+    if (token == "UDP") return { IPSocketType::udp };
+    if (token == "TCP") return { IPSocketType::tcp };
+    if (token == "UDP4") return { IPSocketType::udp4 };
+    if (token == "TCP4") return { IPSocketType::tcp4 };
+    if (token == "UDP6") return { IPSocketType::udp6 };
+    if (token == "TCP6") return { IPSocketType::tcp6 };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const IPSocketType& o)
 {
     j = nlohmann::json::object();

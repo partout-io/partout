@@ -74,6 +74,13 @@ std::string OpenVpnCredentialsOTPMethod::ToString() const {
     }
 }
 
+OpenVpnCredentialsOTPMethod OpenVpnCredentialsOTPMethod::FromString(const std::string& token) {
+    if (token == "none") return { OpenVpnCredentialsOTPMethod::none };
+    if (token == "append") return { OpenVpnCredentialsOTPMethod::append };
+    if (token == "encode") return { OpenVpnCredentialsOTPMethod::encode };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVpnCredentialsOTPMethod& o)
 {
     j = nlohmann::json::object();

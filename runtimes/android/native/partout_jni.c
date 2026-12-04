@@ -77,18 +77,31 @@ Java_io_partout_PartoutWrapper_partoutImportProfile(
         JNIEnv *env,
         jobject thiz,
         jstring text,
-        jstring name
+        jstring name,
+        jstring context
 ) {
     (void)thiz;
+    jstring jni_json = NULL;
+    char *json = NULL;
+    const char *jni_name = NULL;
+    const char *jni_context = NULL;
     const char *jni_text = (*env)->GetStringUTFChars(env, text, NULL);
-    const char *jni_name = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
-    char *json = partout_import_profile(jni_text, NULL, jni_name);
-    (*env)->ReleaseStringUTFChars(env, text, jni_text);
-    if (jni_name) (*env)->ReleaseStringUTFChars(env, name, jni_name);
+    if (!jni_text) goto failure;
+    jni_name = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+    if (name && !jni_name) goto failure;
+    jni_context = context ? (*env)->GetStringUTFChars(env, context, NULL) : NULL;
+    if (context && !jni_context) goto failure;
+    json = partout_import_profile(jni_text, NULL, jni_name, jni_context);
+    if (!json) goto failure;
+    jni_json = (*env)->NewStringUTF(env, json);
 
-    jstring j_json = json ? (*env)->NewStringUTF(env, json) : NULL;
+failure:
+    if (jni_text) (*env)->ReleaseStringUTFChars(env, text, jni_text);
+    if (jni_name) (*env)->ReleaseStringUTFChars(env, name, jni_name);
+    if (jni_context) (*env)->ReleaseStringUTFChars(env, context, jni_context);
+
     pp_free(json);
-    return j_json;
+    return jni_json;
 }
 
 JNIEXPORT jstring JNICALL
@@ -99,20 +112,23 @@ Java_io_partout_PartoutWrapper_partoutImportModule(
         jstring context
 ) {
     (void)thiz;
+    jstring jni_json = NULL;
+    char *json = NULL;
+    const char *jni_context = NULL;
     const char *jni_text = (*env)->GetStringUTFChars(env, text, NULL);
-    if (!jni_text) return NULL;
-    const char *jni_context = context ? (*env)->GetStringUTFChars(env, context, NULL) : NULL;
-    if (context && !jni_context) {
-        (*env)->ReleaseStringUTFChars(env, text, jni_text);
-        return NULL;
-    }
-    char *json = partout_import_module(jni_text, jni_context);
-    (*env)->ReleaseStringUTFChars(env, text, jni_text);
+    if (!jni_text) goto failure;
+    jni_context = context ? (*env)->GetStringUTFChars(env, context, NULL) : NULL;
+    if (context && !jni_context) goto failure;
+    json = partout_import_module(jni_text, jni_context);
+    if (!json) goto failure;
+    jni_json = (*env)->NewStringUTF(env, json);
+
+failure:
+    if (jni_text) (*env)->ReleaseStringUTFChars(env, text, jni_text);
     if (jni_context) (*env)->ReleaseStringUTFChars(env, context, jni_context);
 
-    jstring j_json = json ? (*env)->NewStringUTF(env, json) : NULL;
     pp_free(json);
-    return j_json;
+    return jni_json;
 }
 
 JNIEXPORT jstring JNICALL
@@ -139,16 +155,16 @@ Java_io_partout_PartoutWrapper_partoutDaemonStart(
         jlong featureFlags
 ) {
     (void) thiz;
+    jint result = PartoutCompletionCodeMemory;
+    const char *jni_cache_dir = NULL;
     const char *jni_profile = (*env)->GetStringUTFChars(env, profile, NULL);
-    const char *jni_cache_dir = (*env)->GetStringUTFChars(env, cacheDir, NULL);
+    if (!jni_profile) goto failure;
+    jni_cache_dir = (*env)->GetStringUTFChars(env, cacheDir, NULL);
+    if (!jni_cache_dir) goto failure;
 
     partout_daemon_bindings bindings = {0};
     bindings.controller = (*env)->NewGlobalRef(env, controller);
-    if (!bindings.controller) {
-        if (jni_profile) (*env)->ReleaseStringUTFChars(env, profile, jni_profile);
-        if (jni_cache_dir) (*env)->ReleaseStringUTFChars(env, cacheDir, jni_cache_dir);
-        return PartoutCompletionCodeMemory;
-    }
+    if (!bindings.controller) goto failure;
     bindings.controller_functions = partout_android_controller_functions();
     bindings.release = daemon_bindings_free;
 
@@ -161,10 +177,11 @@ Java_io_partout_PartoutWrapper_partoutDaemonStart(
     args.options.crypto = cryptoBackend;
     args.options.feature_flags = (uint64_t) featureFlags;
     args.bindings = &bindings;
-    const jint result = partout_daemon_start(&args);
+    result = partout_daemon_start(&args);
 
-    (*env)->ReleaseStringUTFChars(env, profile, jni_profile);
-    (*env)->ReleaseStringUTFChars(env, cacheDir, jni_cache_dir);
+failure:
+    if (jni_profile) (*env)->ReleaseStringUTFChars(env, profile, jni_profile);
+    if (jni_cache_dir) (*env)->ReleaseStringUTFChars(env, cacheDir, jni_cache_dir);
     return result;
 }
 

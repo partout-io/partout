@@ -100,6 +100,39 @@ std::string PartoutErrorCode::ToString() const {
     }
 }
 
+PartoutErrorCode PartoutErrorCode::FromString(const std::string& token) {
+    if (token == "openVPN") return { PartoutErrorCode::openVPN };
+    if (token == "wireGuard") return { PartoutErrorCode::wireGuard };
+    if (token == "authentication") return { PartoutErrorCode::authentication };
+    if (token == "crypto") return { PartoutErrorCode::crypto };
+    if (token == "decoding") return { PartoutErrorCode::decoding };
+    if (token == "dnsFailure") return { PartoutErrorCode::dnsFailure };
+    if (token == "encoding") return { PartoutErrorCode::encoding };
+    if (token == "fdUnavailable") return { PartoutErrorCode::fdUnavailable };
+    if (token == "incompatibleModules") return { PartoutErrorCode::incompatibleModules };
+    if (token == "incompleteModule") return { PartoutErrorCode::incompleteModule };
+    if (token == "invalidField") return { PartoutErrorCode::invalidField };
+    if (token == "invalidValue") return { PartoutErrorCode::invalidValue };
+    if (token == "ioFailure") return { PartoutErrorCode::ioFailure };
+    if (token == "keychainAddItem") return { PartoutErrorCode::keychainAddItem };
+    if (token == "keychainItemNotFound") return { PartoutErrorCode::keychainItemNotFound };
+    if (token == "linkNotActive") return { PartoutErrorCode::linkNotActive };
+    if (token == "networkChanged") return { PartoutErrorCode::networkChanged };
+    if (token == "noActiveModules") return { PartoutErrorCode::noActiveModules };
+    if (token == "operationCancelled") return { PartoutErrorCode::operationCancelled };
+    if (token == "outOfMemory") return { PartoutErrorCode::outOfMemory };
+    if (token == "parsing") return { PartoutErrorCode::parsing };
+    if (token == "releasedObject") return { PartoutErrorCode::releasedObject };
+    if (token == "requiredImplementation") return { PartoutErrorCode::requiredImplementation };
+    if (token == "socketConfiguration") return { PartoutErrorCode::socketConfiguration };
+    if (token == "timeout") return { PartoutErrorCode::timeout };
+    if (token == "tunNotAvailable") return { PartoutErrorCode::tunNotAvailable };
+    if (token == "unhandled") return { PartoutErrorCode::unhandled };
+    if (token == "unknownImportedModule") return { PartoutErrorCode::unknownImportedModule };
+    if (token == "unknownModuleHandler") return { PartoutErrorCode::unknownModuleHandler };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const PartoutErrorCode& o)
 {
     j = nlohmann::json::object();

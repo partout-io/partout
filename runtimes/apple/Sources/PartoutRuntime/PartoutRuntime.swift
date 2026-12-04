@@ -21,13 +21,18 @@ public final class PartoutRuntime: Sendable {
 
     public init() {}
 
-    public func importProfile(from url: URL) throws -> Profile {
+    public func importProfile(from url: URL, context: ModuleImportContext? = nil) throws -> Profile {
         let text = try String(contentsOf: url, encoding: .utf8)
-        return try importProfile(from: text, name: url.lastPathComponent)
+        return try importProfile(from: text, name: url.lastPathComponent, context: context)
     }
 
-    public func importProfile(from text: String, name: String?) throws -> Profile {
-        guard let cJSON = partout_import_profile(text, nil, name) else {
+    public func importProfile(
+        from text: String,
+        name: String?,
+        context: ModuleImportContext? = nil
+    ) throws -> Profile {
+        let contextJSON = try context.map { try JSONEncoder.shared().encodeJSON($0) }
+        guard let cJSON = partout_import_profile(text, nil, name, contextJSON) else {
             throw PartoutError(.decoding)
         }
         defer { free(cJSON) }

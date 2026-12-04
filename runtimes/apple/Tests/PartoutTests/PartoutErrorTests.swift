@@ -127,6 +127,15 @@ struct PartoutErrorTests {
     }
 
     @Test
+    func errorPairPreservesUnknownSubcodes() {
+        let pair = PartoutErrorPair(code: .openVPN, subCode: "futureSubcode")
+        let error = PartoutError(pair)
+        #expect(error.errorPair == pair)
+        #expect(PartoutError(rawValue: error.rawValue)?.payload == error.payload)
+        #expect(PartoutError(.openVPN, payload: ["subCode": 42]).subCode == nil)
+    }
+
+    @Test
     func givenError_whenWrap_thenReturnsUnhandled() {
         do {
             throw SomeUnmappableError()

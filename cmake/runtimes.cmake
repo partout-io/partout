@@ -11,6 +11,7 @@ set_source_files_properties(runtimes/platform_stub.c PROPERTIES SKIP_PRECOMPILE_
 if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     set(partout_cpp_sources
         "${PARTOUT_CPP_ROOT}/Runtime.cc"
+        "${PARTOUT_CPP_ROOT}/PartoutError.cc"
         "${PARTOUT_CPP_ROOT}/extensions/ModuleExtensions.cc"
         "${PARTOUT_CPP_ROOT}/extensions/ProfileExtensions.cc"
         "${PARTOUT_CPP_ROOT}/tunnel/Tunnel.cc")
@@ -44,6 +45,7 @@ if(PP_BUILD_WINRT)
         runtimes/platform_stub.c
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
+        runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/ABI.cc
         runtimes/windows/winrt/backend/Log.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc

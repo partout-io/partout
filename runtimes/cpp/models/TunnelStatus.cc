@@ -75,6 +75,14 @@ std::string TunnelStatus::ToString() const {
     }
 }
 
+TunnelStatus TunnelStatus::FromString(const std::string& token) {
+    if (token == "inactive") return { TunnelStatus::inactive };
+    if (token == "activating") return { TunnelStatus::activating };
+    if (token == "active") return { TunnelStatus::active };
+    if (token == "deactivating") return { TunnelStatus::deactivating };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const TunnelStatus& o)
 {
     j = nlohmann::json::object();

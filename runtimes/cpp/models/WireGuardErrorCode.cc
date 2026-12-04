@@ -90,6 +90,29 @@ std::string WireGuardErrorCode::ToString() const {
     }
 }
 
+WireGuardErrorCode WireGuardErrorCode::FromString(const std::string& token) {
+    if (token == "emptyPeers") return { WireGuardErrorCode::emptyPeers };
+    if (token == "interfaceHasInvalidAddress") return { WireGuardErrorCode::interfaceHasInvalidAddress };
+    if (token == "interfaceHasInvalidDNS") return { WireGuardErrorCode::interfaceHasInvalidDNS };
+    if (token == "interfaceHasInvalidListenPort") return { WireGuardErrorCode::interfaceHasInvalidListenPort };
+    if (token == "interfaceHasInvalidMTU") return { WireGuardErrorCode::interfaceHasInvalidMTU };
+    if (token == "interfaceHasInvalidPrivateKey") return { WireGuardErrorCode::interfaceHasInvalidPrivateKey };
+    if (token == "interfaceHasNoPrivateKey") return { WireGuardErrorCode::interfaceHasNoPrivateKey };
+    if (token == "interfaceHasUnrecognizedKey") return { WireGuardErrorCode::interfaceHasUnrecognizedKey };
+    if (token == "multipleEntriesForKey") return { WireGuardErrorCode::multipleEntriesForKey };
+    if (token == "multipleInterfaces") return { WireGuardErrorCode::multipleInterfaces };
+    if (token == "multiplePeersWithSamePublicKey") return { WireGuardErrorCode::multiplePeersWithSamePublicKey };
+    if (token == "noInterface") return { WireGuardErrorCode::noInterface };
+    if (token == "peerHasInvalidAllowedIP") return { WireGuardErrorCode::peerHasInvalidAllowedIP };
+    if (token == "peerHasInvalidEndpoint") return { WireGuardErrorCode::peerHasInvalidEndpoint };
+    if (token == "peerHasInvalidPersistentKeepAlive") return { WireGuardErrorCode::peerHasInvalidPersistentKeepAlive };
+    if (token == "peerHasInvalidPreSharedKey") return { WireGuardErrorCode::peerHasInvalidPreSharedKey };
+    if (token == "peerHasInvalidPublicKey") return { WireGuardErrorCode::peerHasInvalidPublicKey };
+    if (token == "peerHasNoPublicKey") return { WireGuardErrorCode::peerHasNoPublicKey };
+    if (token == "peerHasUnrecognizedKey") return { WireGuardErrorCode::peerHasUnrecognizedKey };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const WireGuardErrorCode& o)
 {
     j = nlohmann::json::object();

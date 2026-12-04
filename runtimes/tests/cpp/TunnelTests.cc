@@ -11,17 +11,19 @@ namespace {
 class Backend final : public Partout::TunnelStrategy {
 public:
     std::vector<Partout::Models::TunnelSnapshot> snapshots;
-    std::map<std::string, std::string> errors;
+    std::map<std::string, Partout::PartoutError> errors;
     std::optional<Partout::TunnelCredentials> credentials;
     std::vector<std::string> connections;
     unsigned saves = 0;
     bool canceled = false;
+    std::exception_ptr failure;
 
     std::vector<Partout::Models::TunnelSnapshot> Fetch() override {
+        if (failure) std::rethrow_exception(failure);
         return snapshots;
     }
 
-    std::map<std::string, std::string> ObservationErrors() const override {
+    std::map<std::string, Partout::PartoutError> ObservationErrors() const override {
         return errors;
     }
 
@@ -134,8 +136,25 @@ int main() {
     assert(!tunnel.PendingProfile());
     tunnel.Save(first);
 
+    // A third-party strategy cannot leak an untyped exception through Tunnel.
+    native->failure = std::make_exception_ptr(std::runtime_error("PRIVATE_SECRET"));
+    try {
+        tunnel.Fetch();
+        assert(false);
+    } catch (const PartoutError &error) {
+        assert(error.Code().value == Models::PartoutErrorCode::unhandled);
+        assert(error.reason);
+        try {
+            std::rethrow_exception(error.reason);
+        } catch (const std::runtime_error &cause) {
+            assert(std::string(cause.what()) == "PRIVATE_SECRET");
+        }
+        assert(std::string(error.what()).find("PRIVATE_SECRET") == std::string::npos);
+    }
+    native->failure = {};
+
     // An unobservable registration must not be treated as an absent one.
-    native->errors[first.id] = "Unavailable";
+    native->errors.insert_or_assign(first.id, Partout::PartoutError({Partout::Models::PartoutErrorCode::ioFailure}));
     Throws([&] {
         tunnel.Save(first);
     });
@@ -145,6 +164,18 @@ int main() {
     Throws([&] {
         tunnel.Remove(first.id);
     });
+    const auto cause = std::make_exception_ptr(std::runtime_error("PRIVATE_SECRET"));
+    native->errors.insert_or_assign(first.id, PartoutError({Models::PartoutErrorCode::timeout}, {}, cause));
+    for (const auto &action : std::vector<std::function<void()>>{
+        [&] { tunnel.Save(first); }, [&] { tunnel.Connect(first); }, [&] { tunnel.Remove(first.id); }
+    }) {
+        try {
+            action();
+            assert(false);
+        } catch (const PartoutError &error) {
+            assert(error.Code().value == Models::PartoutErrorCode::timeout && error.reason == cause);
+        }
+    }
     native->errors.clear();
 
     // A newer request supersedes the pending handover, including credentials.

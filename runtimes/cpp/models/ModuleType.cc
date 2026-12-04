@@ -80,6 +80,19 @@ std::string ModuleType::ToString() const {
     }
 }
 
+ModuleType ModuleType::FromString(const std::string& token) {
+    if (token == "Custom") return { ModuleType::Custom };
+    if (token == "DNS") return { ModuleType::DNS };
+    if (token == "HTTPProxy") return { ModuleType::HTTPProxy };
+    if (token == "IP") return { ModuleType::IP };
+    if (token == "OnDemand") return { ModuleType::OnDemand };
+    if (token == "OpenVPN") return { ModuleType::OpenVPN };
+    if (token == "Provider") return { ModuleType::Provider };
+    if (token == "WireGuard") return { ModuleType::WireGuard };
+    if (token == "Undefined") return { ModuleType::Undefined };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const ModuleType& o)
 {
     j = nlohmann::json::object();

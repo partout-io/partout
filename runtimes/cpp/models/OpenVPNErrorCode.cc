@@ -83,6 +83,22 @@ std::string OpenVPNErrorCode::ToString() const {
     }
 }
 
+OpenVPNErrorCode OpenVPNErrorCode::FromString(const std::string& token) {
+    if (token == "compressionMismatch") return { OpenVPNErrorCode::compressionMismatch };
+    if (token == "connectionFailure") return { OpenVPNErrorCode::connectionFailure };
+    if (token == "noRouting") return { OpenVPNErrorCode::noRouting };
+    if (token == "otpRequired") return { OpenVPNErrorCode::otpRequired };
+    if (token == "passphraseRequired") return { OpenVPNErrorCode::passphraseRequired };
+    if (token == "recoverableAuthentication") return { OpenVPNErrorCode::recoverableAuthentication };
+    if (token == "serverShutdown") return { OpenVPNErrorCode::serverShutdown };
+    if (token == "tlsFailure") return { OpenVPNErrorCode::tlsFailure };
+    if (token == "unableToDecrypt") return { OpenVPNErrorCode::unableToDecrypt };
+    if (token == "unsupportedAlgorithm") return { OpenVPNErrorCode::unsupportedAlgorithm };
+    if (token == "unsupportedCompression") return { OpenVPNErrorCode::unsupportedCompression };
+    if (token == "unsupportedOption") return { OpenVPNErrorCode::unsupportedOption };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const OpenVPNErrorCode& o)
 {
     j = nlohmann::json::object();

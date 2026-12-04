@@ -6,7 +6,7 @@ if(NOT PP_BUILD_LIBRARY)
 endif()
 
 # Desktop consumers can use the models without the portable C++ runtime.
-if(NOT ANDROID AND NOT APPLE)
+if(NOT ANDROID OR PP_BUILD_CPP_RUNTIME)
     enable_language(CXX)
     if(NOT TARGET nlohmann_json::nlohmann_json)
         include(FetchContent)

@@ -73,6 +73,12 @@ std::string SocketType::ToString() const {
     }
 }
 
+SocketType SocketType::FromString(const std::string& token) {
+    if (token == "UDP") return { SocketType::udp };
+    if (token == "TCP") return { SocketType::tcp };
+    throw std::invalid_argument("Invalid string enum token");
+}
+
 void to_json(nlohmann::json& j, const SocketType& o)
 {
     j = nlohmann::json::object();
