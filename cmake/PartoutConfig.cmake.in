@@ -1,7 +1,10 @@
 @PACKAGE_INIT@
 
+# Whether this SDK exposes the portable C++ runtime API.
+set(Partout_HAS_CPP_RUNTIME @PARTOUT_PACKAGE_CPP_RUNTIME@)
+
 include(CMakeFindDependencyMacro)
-if(@PARTOUT_PACKAGE_CPP_RUNTIME@)
+if(Partout_HAS_CPP_RUNTIME)
     find_dependency(nlohmann_json 3.12 CONFIG)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/PartoutTargets.cmake")
