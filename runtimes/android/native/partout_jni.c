@@ -9,7 +9,7 @@
 #if defined(__ANDROID__)
 #include <stdlib.h>
 #include <android/log.h>
-#include "partout.h"
+#include <partout.h>
 
 #define PARTOUT_JNI_CB(e, c) PARTOUT_CB(abi_completion_proxy, abi_handler_create(e, c))
 static void daemon_bindings_free(partout_daemon_bindings *b);

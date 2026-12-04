@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include "partout.h"
+#include <partout.h>
 
 #ifdef __cplusplus
 extern "C" {

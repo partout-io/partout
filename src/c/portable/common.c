@@ -12,7 +12,7 @@
 #endif
 
 #include "portable/common.h"
-#include "partout.h"
+#include <partout.h>
 #if PARTOUT_WINDOWS
 #include "portable/io_windows.h"
 #else

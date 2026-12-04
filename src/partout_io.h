@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Davide De Rosa
  * SPDX-License-Identifier: GPL-3.0 */
 #pragma once
-#include "partout.h"
+#include <partout.h>
 
 /* Numeric packet endpoint: family 4 or 6, host-endian port and scope_id. */
 typedef struct {

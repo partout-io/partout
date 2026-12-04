@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include "partout.h"
+#include <partout.h>
 #include <stdlib.h>
 #include <string.h>
 #include <android/log.h>

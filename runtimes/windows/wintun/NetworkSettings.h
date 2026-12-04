@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
-#include "partout.h"
+#include <partout.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
