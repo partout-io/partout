@@ -11,12 +11,12 @@
 #include <cstdio>
 #include <limits>
 #include <mutex>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
 
 namespace {
-namespace Models = Partout::Models;
 void Check(ULONG status) {
     if (status != NO_ERROR) throw std::runtime_error("Windows network error " + std::to_string(status));
 }
@@ -70,54 +70,78 @@ bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
     }
     return true;
 }
-struct NetworkSettings {
-    explicit NetworkSettings(const NetworkSettingsApi &value = {}) : api(value) {}
-    NetworkSettingsApi api;
-    std::mutex mutex;
-    NET_LUID luid{};
-    std::vector<MIB_IPFORWARD_ROW2> routes;
-    std::vector<MIB_UNICASTIPADDRESS_ROW> addresses;
-    std::vector<MIB_IPINTERFACE_ROW> interfaces;
-    MIB_IPFORWARD_ROW2 physical4{};
-    MIB_IPFORWARD_ROW2 physical6{};
-    GUID guid{};
-    DNS_INTERFACE_SETTINGS previousDns{};
-    bool dnsSaved = false;
-    bool ipv6DnsChanged = false;
+class NetworkSettings final {
+public:
+    explicit NetworkSettings(const NetworkSettingsApi &api = {}) : api_(api) {}
 
     ~NetworkSettings() {
-        Clear();
-        if (dnsSaved) api.FreeInterfaceDnsSettings(&previousDns);
+        ClearUnlocked();
+        if (dns_saved_) api_.FreeInterfaceDnsSettings(&previous_dns_);
     }
+
+    void Clear() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ClearUnlocked();
+    }
+
+    void Apply(NET_LUID adapter, const char *json) {
+        const auto info = Partout::Models::TunnelRemoteInfoWrapper::FromJson(Partout::Json::Parse(json));
+        std::lock_guard<std::mutex> lock(mutex_);
+        Apply(info, adapter);
+    }
+
+    bool Configure(const partout_socket_descriptor *sockets, size_t count) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return ConfigureSockets(sockets, count);
+    }
+
+    bool Reachable() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return Physical(AF_INET).InterfaceLuid.Value || Physical(AF_INET6).InterfaceLuid.Value;
+    }
+
+private:
+    NetworkSettingsApi api_;
+    std::mutex mutex_;
+    NET_LUID luid_{};
+    std::vector<MIB_IPFORWARD_ROW2> routes_;
+    std::vector<MIB_UNICASTIPADDRESS_ROW> addresses_;
+    std::vector<MIB_IPINTERFACE_ROW> interfaces_;
+    MIB_IPFORWARD_ROW2 physical4_{};
+    MIB_IPFORWARD_ROW2 physical6_{};
+    GUID guid_{};
+    DNS_INTERFACE_SETTINGS previous_dns_{};
+    bool dns_saved_ = false;
+    bool ipv6_dns_changed_ = false;
 
     MIB_IPFORWARD_ROW2 Physical(ADDRESS_FAMILY family) {
         MIB_IPFORWARD_TABLE2 *table = nullptr;
-        Check(api.GetIpForwardTable2(family, &table));
+        Check(api_.GetIpForwardTable2(family, &table));
+        const std::unique_ptr<MIB_IPFORWARD_TABLE2, decltype(api_.FreeMibTable)> owned_table(table, api_.FreeMibTable);
         MIB_IPFORWARD_ROW2 best{};
         ULONG64 metric = std::numeric_limits<ULONG64>::max();
         for (ULONG i = 0; i < table->NumEntries; ++i) {
             const auto &route = table->Table[i];
-            if (route.DestinationPrefix.PrefixLength != 0 || route.InterfaceLuid.Value == luid.Value) continue;
+            if (route.DestinationPrefix.PrefixLength != 0 || route.InterfaceLuid.Value == luid_.Value) continue;
             MIB_IF_ROW2 adapter{};
             adapter.InterfaceLuid = route.InterfaceLuid;
-            if (api.GetIfEntry2(&adapter) || adapter.OperStatus != IfOperStatusUp || adapter.Type == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            if (api_.GetIfEntry2(&adapter) || adapter.OperStatus != IfOperStatusUp || adapter.Type == IF_TYPE_SOFTWARE_LOOPBACK) continue;
             MIB_IPINTERFACE_ROW ip{};
             InitializeIpInterfaceEntry(&ip);
             ip.Family = family;
             ip.InterfaceLuid = route.InterfaceLuid;
-            if (api.GetIpInterfaceEntry(&ip)) continue;
+            if (api_.GetIpInterfaceEntry(&ip)) continue;
             const ULONG64 cost = static_cast<ULONG64>(route.Metric) + ip.Metric;
             if (cost < metric) {
                 metric = cost;
                 best = route;
             }
         }
-        api.FreeMibTable(table);
         return best;
     }
 
-    bool Clear() noexcept {
-        if (ipv6DnsChanged) {
+    bool ClearUnlocked() noexcept {
+        if (ipv6_dns_changed_) {
             // The controller exclusively owns a newly created Wintun adapter.
             // Its IPv6 static DNS list was empty before this transaction.
             DNS_INTERFACE_SETTINGS empty{};
@@ -125,52 +149,52 @@ struct NetworkSettings {
             empty.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
             wchar_t servers[] = L"";
             empty.NameServer = servers;
-            const auto status = api.SetInterfaceDnsSettings(guid, &empty);
+            const auto status = api_.SetInterfaceDnsSettings(guid_, &empty);
             if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
                 std::fprintf(stderr, "Wintun IPv6 DNS cleanup failed: %lu\n", status);
             } else {
-                ipv6DnsChanged = false;
+                ipv6_dns_changed_ = false;
             }
         }
-        if (dnsSaved) {
-            const auto status = api.SetInterfaceDnsSettings(guid, &previousDns);
+        if (dns_saved_) {
+            const auto status = api_.SetInterfaceDnsSettings(guid_, &previous_dns_);
             if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
                 std::fprintf(stderr, "Wintun DNS cleanup failed: %lu\n", status);
             } else {
-                api.FreeInterfaceDnsSettings(&previousDns);
-                previousDns = {};
-                dnsSaved = false;
+                api_.FreeInterfaceDnsSettings(&previous_dns_);
+                previous_dns_ = {};
+                dns_saved_ = false;
             }
         }
-        for (auto it = routes.begin(); it != routes.end();) {
-            const auto status = api.DeleteIpForwardEntry2(&*it);
+        for (auto it = routes_.begin(); it != routes_.end();) {
+            const auto status = api_.DeleteIpForwardEntry2(&*it);
             if (status && status != ERROR_NOT_FOUND) {
                 std::fprintf(stderr, "Wintun route cleanup failed: %lu\n", status);
                 ++it;
             } else {
-                it = routes.erase(it);
+                it = routes_.erase(it);
             }
         }
-        for (auto it = addresses.begin(); it != addresses.end();) {
-            const auto status = api.DeleteUnicastIpAddressEntry(&*it);
+        for (auto it = addresses_.begin(); it != addresses_.end();) {
+            const auto status = api_.DeleteUnicastIpAddressEntry(&*it);
             if (status && status != ERROR_NOT_FOUND) {
                 std::fprintf(stderr, "Wintun address cleanup failed: %lu\n", status);
                 ++it;
             } else {
-                it = addresses.erase(it);
+                it = addresses_.erase(it);
             }
         }
-        for (auto it = interfaces.begin(); it != interfaces.end();) {
-            const auto status = api.SetIpInterfaceEntry(&*it);
+        for (auto it = interfaces_.begin(); it != interfaces_.end();) {
+            const auto status = api_.SetIpInterfaceEntry(&*it);
             if (status && status != ERROR_NOT_FOUND) {
                 std::fprintf(stderr, "Wintun interface cleanup failed: %lu\n", status);
                 ++it;
             } else {
-                it = interfaces.erase(it);
+                it = interfaces_.erase(it);
             }
         }
-        const bool complete = !dnsSaved && !ipv6DnsChanged && routes.empty() && addresses.empty() && interfaces.empty();
-        if (complete) luid = {};
+        const bool complete = !dns_saved_ && !ipv6_dns_changed_ && routes_.empty() && addresses_.empty() && interfaces_.empty();
+        if (complete) luid_ = {};
         return complete;
     }
 
@@ -178,49 +202,53 @@ struct NetworkSettings {
         MIB_IPFORWARD_ROW2 row{};
         InitializeIpForwardEntry(&row);
         const auto family = prefix.Prefix.si_family;
-        const auto &physical = family == AF_INET ? physical4 : physical6;
+        const auto &physical = family == AF_INET ? physical4_ : physical6_;
         if (bypass && !physical.InterfaceLuid.Value) throw std::runtime_error("No physical route");
-        row.InterfaceLuid = bypass ? physical.InterfaceLuid : luid;
+        row.InterfaceLuid = bypass ? physical.InterfaceLuid : luid_;
         row.DestinationPrefix = prefix;
         row.NextHop.si_family = family;
         if (gateway) row.NextHop = Address(*gateway, family);
         else if (bypass) row.NextHop = physical.NextHop;
         row.Metric = 0;
         row.Protocol = MIB_IPPROTO_NETMGMT;
-        routes.reserve(routes.size() + 1);
-        const auto status = api.CreateIpForwardEntry2(&row);
+        routes_.reserve(routes_.size() + 1);
+        const auto status = api_.CreateIpForwardEntry2(&row);
         if (status == ERROR_OBJECT_ALREADY_EXISTS) return;
         Check(status);
-        routes.push_back(row);
+        routes_.push_back(row);
     }
 
-    void ApplyIP(const Models::IPSettings &settings, ADDRESS_FAMILY family, ULONG mtu) {
+    void ApplyIP(const Partout::Models::IPSettings &settings, ADDRESS_FAMILY family, ULONG mtu) {
         MIB_IPINTERFACE_ROW original{};
         InitializeIpInterfaceEntry(&original);
-        original.InterfaceLuid = luid;
+        original.InterfaceLuid = luid_;
         original.Family = family;
-        Check(api.GetIpInterfaceEntry(&original));
-        interfaces.push_back(original);
+        Check(api_.GetIpInterfaceEntry(&original));
+        interfaces_.push_back(original);
         auto changed = original;
         changed.NlMtu = mtu;
         changed.UseAutomaticMetric = FALSE;
         changed.Metric = 1;
         changed.SitePrefixLength = 0;
-        Check(api.SetIpInterfaceEntry(&changed));
+        Check(api_.SetIpInterfaceEntry(&changed));
         for (const auto &subnet : settings.subnets) {
             const auto prefix = Prefix(subnet, family, false);
             MIB_UNICASTIPADDRESS_ROW row{};
             InitializeUnicastIpAddressEntry(&row);
-            row.InterfaceLuid = luid;
+            row.InterfaceLuid = luid_;
             row.Address = prefix.Prefix;
             row.OnLinkPrefixLength = prefix.PrefixLength;
             row.DadState = IpDadStatePreferred;
-            addresses.reserve(addresses.size() + 1);
-            const auto status = api.CreateUnicastIpAddressEntry(&row);
+            addresses_.reserve(addresses_.size() + 1);
+            const auto status = api_.CreateUnicastIpAddressEntry(&row);
             if (status == ERROR_OBJECT_ALREADY_EXISTS) continue;
             Check(status);
-            addresses.push_back(row);
+            addresses_.push_back(row);
         }
+        ApplyRoutes(settings, family);
+    }
+
+    void ApplyRoutes(const Partout::Models::IPSettings &settings, ADDRESS_FAMILY family) {
         std::vector<IP_ADDRESS_PREFIX> exclusions;
         for (const auto &route : settings.excludedRoutes) {
             const auto prefix = Prefix(route.destination.value_or(family == AF_INET ? "0.0.0.0/0" : "::/0"), family, true);
@@ -233,8 +261,11 @@ struct NetworkSettings {
         }
     }
 
-    void AddIncluded(IP_ADDRESS_PREFIX prefix, const std::optional<std::string> &gateway,
-                     const std::vector<IP_ADDRESS_PREFIX> &exclusions) {
+    void AddIncluded(
+        IP_ADDRESS_PREFIX prefix,
+        const std::optional<std::string> &gateway,
+        const std::vector<IP_ADDRESS_PREFIX> &exclusions
+    ) {
         bool split = prefix.PrefixLength == 0;
         for (const auto &excluded : exclusions) {
             if (Contains(excluded, prefix)) return;
@@ -253,26 +284,35 @@ struct NetworkSettings {
         AddIncluded(prefix, gateway, exclusions);
     }
 
-    void Apply(NET_LUID adapter, const char *json) {
-        const auto info = Models::TunnelRemoteInfoWrapper::FromJson(Partout::Json::Parse(json));
-        std::optional<Models::IPSettings> ipv4, ipv6;
-        std::optional<Models::DNSModule> dns;
-        ULONG mtu = 1420;
-        auto read = [&](const Models::TaggedModule &entry) {
-            if (const auto ip = std::get_if<Models::TaggedModuleIp>(&entry)) {
-                if (ip->value.ipv4) ipv4 = ip->value.ipv4;
-                if (ip->value.ipv6) ipv6 = ip->value.ipv6;
+    struct Modules final {
+        Partout::Models::IPModule ip;
+        std::optional<Partout::Models::DNSModule> dns;
+        std::optional<Partout::Models::HTTPProxyModule> http_proxy;
+        std::optional<Partout::Models::OnDemandModule> on_demand;
+    };
+
+    Modules ResolveModules(const Partout::Models::TunnelRemoteInfoWrapper &info) const {
+        Modules modules;
+        modules.ip.mtu = 1420;
+        auto read = [&](const Partout::Models::TaggedModule &entry) {
+            if (const auto ip = std::get_if<Partout::Models::TaggedModuleIp>(&entry)) {
+                if (ip->value.ipv4) modules.ip.ipv4 = ip->value.ipv4;
+                if (ip->value.ipv6) modules.ip.ipv6 = ip->value.ipv6;
                 if (ip->value.mtu && *ip->value.mtu) {
                     if (*ip->value.mtu < 68 || *ip->value.mtu > 65535) throw std::invalid_argument("Invalid MTU");
-                    mtu = static_cast<ULONG>(*ip->value.mtu);
+                    modules.ip.mtu = ip->value.mtu;
                 }
-            } else if (const auto item = std::get_if<Models::TaggedModuleDns>(&entry)) {
-                dns = item->value;
+            } else if (const auto item = std::get_if<Partout::Models::TaggedModuleDns>(&entry)) {
+                modules.dns = item->value;
+            } else if (const auto item = std::get_if<Partout::Models::TaggedModuleHTTPProxy>(&entry)) {
+                modules.http_proxy = item->value;
+            } else if (const auto item = std::get_if<Partout::Models::TaggedModuleOnDemand>(&entry)) {
+                modules.on_demand = item->value;
             }
         };
         for (const auto &entry : info.profile.modules) {
             const auto id = std::visit([](const auto &item) -> std::string {
-                if constexpr (std::is_same_v<std::decay_t<decltype(item)>, Models::TaggedModuleCustom>) {
+                if constexpr (std::is_same_v<std::decay_t<decltype(item)>, Partout::Models::TaggedModuleCustom>) {
                     return item.value.json.Value("id", std::string{});
                 } else {
                     return item.value.id;
@@ -280,72 +320,46 @@ struct NetworkSettings {
             }, entry);
             if (std::find(info.profile.activeModulesIds.begin(), info.profile.activeModulesIds.end(), id) == info.profile.activeModulesIds.end()) continue;
             read(entry);
-            if (id == info.originalModuleId && info.modules) for (const auto &remote : *info.modules) read(remote);
+            if (id == info.originalModuleId && info.modules) {
+                for (const auto &remote : *info.modules) read(remote);
+            }
         }
-        if ((!ipv4 || ipv4->subnets.empty()) && (!ipv6 || ipv6->subnets.empty())) throw std::invalid_argument("No tunnel addresses");
-        if (ipv6 && mtu < 1280) throw std::invalid_argument("Invalid IPv6 MTU");
-        if (dns && (!std::holds_alternative<Models::DNSModuleProtocolTypeCleartext>(dns->protocolType) || dns->domainPolicy))
-            throw std::invalid_argument("Encrypted or split DNS is not supported by this runtime");
-        if (!Clear()) throw std::runtime_error("Previous network settings could not be removed");
-        luid = adapter;
-        physical4 = Physical(AF_INET);
-        physical6 = Physical(AF_INET6);
-        Check(api.ConvertInterfaceLuidToGuid(&luid, &guid));
+        const bool has_ipv4 = modules.ip.ipv4 && !modules.ip.ipv4->subnets.empty();
+        const bool has_ipv6 = modules.ip.ipv6 && !modules.ip.ipv6->subnets.empty();
+        if (!has_ipv4 && !has_ipv6) throw std::invalid_argument("No tunnel addresses");
+        if (modules.ip.ipv6 && modules.ip.mtu.value_or(1420) < 1280) throw std::invalid_argument("Invalid IPv6 MTU");
+        if (modules.dns) {
+            const bool cleartext = std::holds_alternative<Partout::Models::DNSModuleProtocolTypeCleartext>(modules.dns->protocolType);
+            if (!cleartext || modules.dns->domainPolicy) {
+                throw std::invalid_argument("Encrypted or split DNS is not supported by this runtime");
+            }
+        }
+        return modules;
+    }
+
+    void Apply(const Partout::Models::TunnelRemoteInfoWrapper &info, NET_LUID adapter) {
+        const auto modules = ResolveModules(info);
+        if (!ClearUnlocked()) throw std::runtime_error("Previous network settings could not be removed");
+        luid_ = adapter;
+        physical4_ = Physical(AF_INET);
+        physical6_ = Physical(AF_INET6);
+        Check(api_.ConvertInterfaceLuidToGuid(&luid_, &guid_));
         try {
             if (info.address && *info.address != "127.0.0.1" && *info.address != "::1") {
                 const auto family = info.address->find(':') == std::string::npos ? AF_INET : AF_INET6;
                 AddRoute(Prefix(*info.address, family, true), std::nullopt, true);
             }
-            if (ipv4) ApplyIP(*ipv4, AF_INET, mtu);
-            if (ipv6) ApplyIP(*ipv6, AF_INET6, mtu);
-            if (dns && !dns->servers.empty()) {
-                std::string servers;
-                std::string servers6;
-                for (const auto &server : dns->servers) {
-                    const auto family = server.find(':') == std::string::npos ? AF_INET : AF_INET6;
-                    Address(server, family);
-                    if (dns->routesThroughVPN)
-                        AddRoute(Prefix(server, family, true), std::nullopt, !*dns->routesThroughVPN);
-                    auto &list = family == AF_INET ? servers : servers6;
-                    if (!list.empty()) list += ',';
-                    list += server;
-                }
-                std::string searches;
-                for (const auto &suffix : dns->searchDomains.value_or(std::vector<std::string>{})) {
-                    if (!searches.empty()) searches += ',';
-                    searches += suffix;
-                }
-                auto serverText = Wide(servers);
-                auto searchText = Wide(searches);
-                auto domainText = Wide(dns->domainName.value_or(""));
-                previousDns.Version = DNS_INTERFACE_SETTINGS_VERSION1;
-                Check(api.GetInterfaceDnsSettings(guid, &previousDns));
-                previousDns.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
-                dnsSaved = true;
-                DNS_INTERFACE_SETTINGS settings{};
-                settings.Version = DNS_INTERFACE_SETTINGS_VERSION1;
-                settings.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
-                settings.NameServer = serverText.data();
-                settings.SearchList = searchText.data();
-                settings.Domain = domainText.data();
-                Check(api.SetInterfaceDnsSettings(guid, &settings));
-                if (!servers6.empty()) {
-                    auto serverText6 = Wide(servers6);
-                    DNS_INTERFACE_SETTINGS settings6{};
-                    settings6.Version = DNS_INTERFACE_SETTINGS_VERSION1;
-                    settings6.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
-                    settings6.NameServer = serverText6.data();
-                    ipv6DnsChanged = true;
-                    Check(api.SetInterfaceDnsSettings(guid, &settings6));
-                }
-            }
+            Apply(modules.ip);
+            if (modules.dns) Apply(*modules.dns);
+            if (modules.http_proxy) Apply(*modules.http_proxy);
+            if (modules.on_demand) Apply(*modules.on_demand);
         } catch (...) {
-            Clear();
+            ClearUnlocked();
             throw;
         }
     }
 
-    bool Configure(const partout_socket_descriptor *sockets, size_t count) {
+    bool ConfigureSockets(const partout_socket_descriptor *sockets, size_t count) {
         if (!count) return true;
         if (count && !sockets) return false;
         const auto v4 = Physical(AF_INET);
@@ -354,29 +368,86 @@ struct NetworkSettings {
             WSAPROTOCOL_INFO protocol{};
             int length = sizeof(protocol);
             const SOCKET socket = static_cast<SOCKET>(sockets[i]);
-            if (api.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length)) return false;
+            if (api_.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length)) return false;
             if (protocol.iAddressFamily == AF_INET) {
                 if (!v4.InterfaceIndex) return false;
                 const DWORD index = htonl(v4.InterfaceIndex);
-                if (api.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
+                if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
             } else if (protocol.iAddressFamily == AF_INET6) {
                 DWORD only = 1;
                 length = sizeof(only);
-                if (api.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length)) return false;
+                if (api_.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length)) return false;
                 if (!v6.InterfaceIndex && (only || !v4.InterfaceIndex)) return false;
                 if (v6.InterfaceIndex) {
                     const DWORD index = v6.InterfaceIndex;
-                    if (api.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
+                    if (api_.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
                 }
                 if (!only && v4.InterfaceIndex) {
                     const DWORD index = htonl(v4.InterfaceIndex);
-                    if (api.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
+                    if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) return false;
                 }
             } else {
                 return false;
             }
         }
         return true;
+    }
+
+    void Apply(const Partout::Models::IPModule &module) {
+        const auto mtu = static_cast<ULONG>(module.mtu.value_or(1420));
+        if (module.ipv4) ApplyIP(*module.ipv4, AF_INET, mtu);
+        if (module.ipv6) ApplyIP(*module.ipv6, AF_INET6, mtu);
+    }
+
+    void Apply(const Partout::Models::DNSModule &module) {
+        if (module.servers.empty()) return;
+        std::string servers;
+        std::string servers6;
+        for (const auto &server : module.servers) {
+            const auto family = server.find(':') == std::string::npos ? AF_INET : AF_INET6;
+            Address(server, family);
+            if (module.routesThroughVPN)
+                AddRoute(Prefix(server, family, true), std::nullopt, !*module.routesThroughVPN);
+            auto &list = family == AF_INET ? servers : servers6;
+            if (!list.empty()) list += ',';
+            list += server;
+        }
+        std::string searches;
+        for (const auto &suffix : module.searchDomains.value_or(std::vector<std::string>{})) {
+            if (!searches.empty()) searches += ',';
+            searches += suffix;
+        }
+        auto server_text = Wide(servers);
+        auto search_text = Wide(searches);
+        auto domain_text = Wide(module.domainName.value_or(""));
+        previous_dns_.Version = DNS_INTERFACE_SETTINGS_VERSION1;
+        Check(api_.GetInterfaceDnsSettings(guid_, &previous_dns_));
+        previous_dns_.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
+        dns_saved_ = true;
+        DNS_INTERFACE_SETTINGS settings{};
+        settings.Version = DNS_INTERFACE_SETTINGS_VERSION1;
+        settings.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
+        settings.NameServer = server_text.data();
+        settings.SearchList = search_text.data();
+        settings.Domain = domain_text.data();
+        Check(api_.SetInterfaceDnsSettings(guid_, &settings));
+        if (!servers6.empty()) {
+            auto server_text6 = Wide(servers6);
+            DNS_INTERFACE_SETTINGS settings6{};
+            settings6.Version = DNS_INTERFACE_SETTINGS_VERSION1;
+            settings6.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
+            settings6.NameServer = server_text6.data();
+            ipv6_dns_changed_ = true;
+            Check(api_.SetInterfaceDnsSettings(guid_, &settings6));
+        }
+    }
+
+    void Apply(const Partout::Models::HTTPProxyModule &) {
+        std::fprintf(stderr, "Wintun HTTPProxy is unimplemented\n");
+    }
+
+    void Apply(const Partout::Models::OnDemandModule &) {
+        std::fprintf(stderr, "Wintun OnDemand is unimplemented\n");
     }
 };
 }
@@ -394,7 +465,6 @@ extern "C" void NetworkSettingsClear(void *context) {
     if (!context) return;
     try {
         auto &settings = *static_cast<NetworkSettings *>(context);
-        std::lock_guard<std::mutex> lock(settings.mutex);
         settings.Clear();
     } catch (...) {
         std::fprintf(stderr, "Wintun cleanup failed\n");
@@ -404,7 +474,6 @@ extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *j
     if (!context || !json) return false;
     try {
         auto &settings = *static_cast<NetworkSettings *>(context);
-        std::lock_guard<std::mutex> lock(settings.mutex);
         settings.Apply(luid, json);
         return true;
     } catch (const Partout::Json::Error &) {
@@ -421,7 +490,6 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
     if (!context) return false;
     try {
         auto &settings = *static_cast<NetworkSettings *>(context);
-        std::lock_guard<std::mutex> lock(settings.mutex);
         return settings.Configure(sockets, count);
     } catch (...) {
         return false;
@@ -436,8 +504,7 @@ extern "C" bool NetworkSettingsReachable(void *context) {
     if (!context) return false;
     try {
         auto &settings = *static_cast<NetworkSettings *>(context);
-        std::lock_guard<std::mutex> lock(settings.mutex);
-        return settings.Physical(AF_INET).InterfaceLuid.Value || settings.Physical(AF_INET6).InterfaceLuid.Value;
+        return settings.Reachable();
     } catch (...) {
         return false;
     }

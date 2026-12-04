@@ -17,6 +17,8 @@ bool failDns, failRoute, existingAddress;
 bool failDelete, failSocket;
 int socketFamily = AF_INET;
 int socketWrites;
+std::wstring applied_dns;
+ULONG applied_mtu;
 const char *settings = R"({
  "profile":{"id":"696F9011-BA2D-455F-A7BF-AD74874FD4F4","name":"test",
  "activeModulesIds":["ip","dns"],"modules":[
@@ -49,8 +51,9 @@ NetworkSettingsApi FakeApi() {
         row->Metric = 25;
         return NO_ERROR;
     };
-    api.SetIpInterfaceEntry = [](PMIB_IPINTERFACE_ROW) -> NETIO_STATUS {
+    api.SetIpInterfaceEntry = [](PMIB_IPINTERFACE_ROW row) -> NETIO_STATUS {
         ++interfaceWrites;
+        applied_mtu = row->NlMtu;
         return NO_ERROR;
     };
     api.ConvertInterfaceLuidToGuid = [](const NET_LUID *, GUID *guid) -> NETIO_STATUS {
@@ -86,6 +89,7 @@ NetworkSettingsApi FakeApi() {
     api.FreeInterfaceDnsSettings = [](DNS_INTERFACE_SETTINGS *) {};
     api.SetInterfaceDnsSettings = [](GUID, const DNS_INTERFACE_SETTINGS *value) -> DWORD {
         ++dnsWrites;
+        applied_dns = value->NameServer ? value->NameServer : L"";
         if (failDns && value->NameServer) return ERROR_ACCESS_DENIED;
         return NO_ERROR;
     };
@@ -107,6 +111,45 @@ void Reset() {
     addedAddresses = removedAddresses = addedRoutes = removedRoutes = dnsWrites = interfaceWrites = 0;
     failDns = failRoute = existingAddress = failDelete = failSocket = false;
     socketWrites = 0;
+    applied_dns.clear();
+    applied_mtu = 0;
+}
+
+void TestModuleResolution(const NetworkSettingsApi &api, NET_LUID luid) {
+    const char *profile = R"({
+      "profile":{"id":"test","name":"test",
+        "activeModulesIds":["ip","dns","proxy","ondemand"],"modules":[
+          {"type":"IP","value":{"id":"ip","mtu":1420,"ipv4":{
+            "subnets":["192.0.2.2/24"],"includedRoutes":[{}],"excludedRoutes":[]}}},
+          {"type":"DNS","value":{"id":"dns","protocolType":{"type":"cleartext"},"servers":["192.0.2.3"]}},
+          {"type":"IP","value":{"id":"inactive","mtu":1}},
+          {"type":"HTTPProxy","value":{"id":"proxy","proxy":"http://192.0.2.4:8080","bypassDomains":[]}},
+          {"type":"OnDemand","value":{"id":"ondemand","policy":"any","withSSIDs":{},"withOtherNetworks":[]}}
+        ]},
+      "originalModuleId":"ip","modules":[
+        {"type":"IP","value":{"id":"remote-ip","mtu":1400}},
+        {"type":"DNS","value":{"id":"remote-dns","protocolType":{"type":"cleartext"},"servers":["192.0.2.5"]}}
+      ]
+    })";
+    Reset();
+    auto context = NetworkSettingsCreateWithApi(api);
+    assert(NetworkSettingsApply(context, luid, profile));
+    // Remote MTU overlays the IP module without losing its addresses. The later
+    // local DNS module overrides remote DNS; inactive modules are ignored.
+    assert(applied_mtu == 1400 && applied_dns == L"192.0.2.3");
+    assert(addedAddresses == 1 && addedRoutes == 2 && dnsWrites == 1);
+    NetworkSettingsDestroy(context);
+    assert(removedAddresses == 1 && removedRoutes == 2 && dnsWrites == 2);
+
+    // Removing the local DNS module from the active list exposes remote DNS.
+    std::string remote_dns = profile;
+    const auto active_dns = remote_dns.find("\"dns\",");
+    remote_dns.erase(active_dns, 6);
+    Reset();
+    context = NetworkSettingsCreateWithApi(api);
+    assert(NetworkSettingsApply(context, luid, remote_dns.c_str()));
+    assert(applied_dns == L"192.0.2.5");
+    NetworkSettingsDestroy(context);
 }
 }
 int main() {
@@ -123,6 +166,7 @@ int main() {
     const auto api = FakeApi();
     NET_LUID luid{};
     luid.Value = 99;
+    TestModuleResolution(api, luid);
     auto context = NetworkSettingsCreateWithApi(api);
     Reset();
     assert(NetworkSettingsApply(context, luid, settings));
