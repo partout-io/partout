@@ -155,6 +155,16 @@ void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LU
 }
 
 int main() {
+    int unimplemented_logs = 0;
+    partout_init_args logging{};
+    logging.log_level = PartoutLogLevelNotice;
+    logging.logger_ctx = &unimplemented_logs;
+    logging.logger_fn = [](void *context, const char *, int level, const char *message) {
+        if (std::string(message).find("is unimplemented") == std::string::npos) return;
+        assert(level == PartoutLogLevelNotice);
+        ++*static_cast<int *>(context);
+    };
+    partout_init(&logging);
     assert(!partout_platform_bindings_init(nullptr));
     partout_daemon_bindings bindings{};
     const auto onStatus = [](void *, const char *) {};
@@ -169,6 +179,7 @@ int main() {
     NET_LUID luid{};
     luid.Value = 99;
     TestModuleResolution(api, luid);
+    assert(unimplemented_logs == 4);
     auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
     Reset();
     assert(NetworkSettingsApply(context, luid, settings));
@@ -247,4 +258,5 @@ int main() {
     }
     NetworkSettingsDestroy(context);
     WSACleanup();
+    partout_init(nullptr);
 }

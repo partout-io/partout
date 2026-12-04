@@ -8,7 +8,9 @@
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <algorithm>
 #include <charconv>
-#include <cstdio>
+extern "C" {
+#include <portable/common.h>
+}
 #include <limits>
 #include <mutex>
 #include <memory>
@@ -108,7 +110,7 @@ private:
             empty.NameServer = servers;
             const auto status = api_.SetInterfaceDnsSettings(guid_, &empty);
             if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
-                std::fprintf(stderr, "Wintun IPv6 DNS cleanup failed: %lu\n", status);
+                pp_clog_v(PPLogLevelError, "Wintun IPv6 DNS cleanup failed: %lu", status);
             } else {
                 ipv6_dns_changed_ = false;
             }
@@ -116,7 +118,7 @@ private:
         if (ipv4_dns_changed_) {
             const auto status = api_.SetInterfaceDnsSettings(guid_, &previous_dns_);
             if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
-                std::fprintf(stderr, "Wintun DNS cleanup failed: %lu\n", status);
+                pp_clog_v(PPLogLevelError, "Wintun DNS cleanup failed: %lu", status);
             } else {
                 api_.FreeInterfaceDnsSettings(&previous_dns_);
                 previous_dns_ = {};
@@ -126,7 +128,7 @@ private:
         for (auto it = routes_.begin(); it != routes_.end();) {
             const auto status = api_.DeleteIpForwardEntry2(&*it);
             if (status && status != ERROR_NOT_FOUND) {
-                std::fprintf(stderr, "Wintun route cleanup failed: %lu\n", status);
+                pp_clog_v(PPLogLevelError, "Wintun route cleanup failed: %lu", status);
                 ++it;
             } else {
                 it = routes_.erase(it);
@@ -135,7 +137,7 @@ private:
         for (auto it = addresses_.begin(); it != addresses_.end();) {
             const auto status = api_.DeleteUnicastIpAddressEntry(&*it);
             if (status && status != ERROR_NOT_FOUND) {
-                std::fprintf(stderr, "Wintun address cleanup failed: %lu\n", status);
+                pp_clog_v(PPLogLevelError, "Wintun address cleanup failed: %lu", status);
                 ++it;
             } else {
                 it = addresses_.erase(it);
@@ -144,7 +146,7 @@ private:
         for (auto it = interfaces_.begin(); it != interfaces_.end();) {
             const auto status = api_.SetIpInterfaceEntry(&*it);
             if (status && status != ERROR_NOT_FOUND) {
-                std::fprintf(stderr, "Wintun interface cleanup failed: %lu\n", status);
+                pp_clog_v(PPLogLevelError, "Wintun interface cleanup failed: %lu", status);
                 ++it;
             } else {
                 it = interfaces_.erase(it);
@@ -400,11 +402,11 @@ private:
     }
 
     void Apply(const Partout::Models::HTTPProxyModule &) {
-        std::fprintf(stderr, "Wintun HTTPProxy is unimplemented\n");
+        pp_clog(PPLogLevelNotice, "Wintun HTTPProxy is unimplemented");
     }
 
     void Apply(const Partout::Models::OnDemandModule &) {
-        std::fprintf(stderr, "Wintun OnDemand is unimplemented\n");
+        pp_clog(PPLogLevelNotice, "Wintun OnDemand is unimplemented");
     }
 };
 }
@@ -427,7 +429,7 @@ extern "C" void NetworkSettingsClear(void *context) {
         auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
         settings.Clear();
     } catch (...) {
-        std::fprintf(stderr, "Wintun cleanup failed\n");
+        pp_clog(PPLogLevelError, "Wintun cleanup failed");
     }
 }
 
@@ -438,10 +440,10 @@ extern "C" bool NetworkSettingsApply(void *context, NET_LUID luid, const char *j
         settings.Apply(luid, json);
         return true;
     } catch (const Partout::Json::Error &) {
-        std::fprintf(stderr, "Wintun settings failed: invalid JSON model\n");
+        pp_clog(PPLogLevelError, "Wintun settings failed: invalid JSON model");
         return false;
     } catch (const std::exception &error) {
-        std::fprintf(stderr, "Wintun settings failed: %s\n", error.what());
+        pp_clog_v(PPLogLevelError, "Wintun settings failed: %s", error.what());
         return false;
     } catch (...) {
         return false;
