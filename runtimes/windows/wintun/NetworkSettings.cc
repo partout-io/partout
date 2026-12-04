@@ -22,6 +22,7 @@ extern "C" {
 
 namespace {
 void ThrowIfWindowsError(ULONG status);
+void ThrowIfSocketError(int result);
 void LogCurrentException(const char *operation) noexcept;
 SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family);
 IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, bool network);
@@ -176,31 +177,7 @@ private:
     }
 
     bool ClearUnlocked() noexcept {
-        if (ipv6_dns_changed_) {
-            // The controller exclusively owns a newly created Wintun adapter.
-            // Its IPv6 static DNS list was empty before this transaction.
-            DNS_INTERFACE_SETTINGS empty{};
-            empty.Version = DNS_INTERFACE_SETTINGS_VERSION1;
-            empty.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
-            wchar_t servers[] = L"";
-            empty.NameServer = servers;
-            const auto status = api_.SetInterfaceDnsSettings(guid_, &empty);
-            if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
-                pp_clog_v(PPLogLevelError, "Wintun IPv6 DNS cleanup failed: %lu", status);
-            } else {
-                ipv6_dns_changed_ = false;
-            }
-        }
-        if (ipv4_dns_changed_) {
-            const auto status = api_.SetInterfaceDnsSettings(guid_, &previous_dns_);
-            if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
-                pp_clog_v(PPLogLevelError, "Wintun DNS cleanup failed: %lu", status);
-            } else {
-                api_.FreeInterfaceDnsSettings(&previous_dns_);
-                previous_dns_ = {};
-                ipv4_dns_changed_ = false;
-            }
-        }
+        RestoreDNS();
         for (auto it = routes_.begin(); it != routes_.end();) {
             const auto status = api_.DeleteIpForwardEntry2(&*it);
             if (status && status != ERROR_NOT_FOUND) {
@@ -231,6 +208,34 @@ private:
         const bool complete = !ipv4_dns_changed_ && !ipv6_dns_changed_ && routes_.empty() && addresses_.empty() && interfaces_.empty();
         if (complete) luid_ = {};
         return complete;
+    }
+
+    void RestoreDNS() noexcept {
+        if (ipv6_dns_changed_) {
+            // The controller exclusively owns a newly created Wintun adapter.
+            // Its IPv6 static DNS list was empty before this transaction.
+            DNS_INTERFACE_SETTINGS empty{};
+            empty.Version = DNS_INTERFACE_SETTINGS_VERSION1;
+            empty.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
+            wchar_t servers[] = L"";
+            empty.NameServer = servers;
+            const auto status = api_.SetInterfaceDnsSettings(guid_, &empty);
+            if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
+                pp_clog_v(PPLogLevelError, "Wintun IPv6 DNS cleanup failed: %lu", status);
+            } else {
+                ipv6_dns_changed_ = false;
+            }
+        }
+        if (ipv4_dns_changed_) {
+            const auto status = api_.SetInterfaceDnsSettings(guid_, &previous_dns_);
+            if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
+                pp_clog_v(PPLogLevelError, "Wintun DNS cleanup failed: %lu", status);
+            } else {
+                api_.FreeInterfaceDnsSettings(&previous_dns_);
+                previous_dns_ = {};
+                ipv4_dns_changed_ = false;
+            }
+        }
     }
 
     void AddRoute(IP_ADDRESS_PREFIX prefix, const std::optional<std::string> &gateway, bool bypass) {
@@ -403,23 +408,23 @@ private:
             WSAPROTOCOL_INFO protocol{};
             int length = sizeof(protocol);
             const SOCKET socket = static_cast<SOCKET>(sockets[i]);
-            if (api_.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length)) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
+            ThrowIfSocketError(api_.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length));
             if (protocol.iAddressFamily == AF_INET) {
                 if (!v4.InterfaceIndex) return false;
                 const DWORD index = htonl(v4.InterfaceIndex);
-                if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
+                ThrowIfSocketError(api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
             } else if (protocol.iAddressFamily == AF_INET6) {
                 DWORD only = 1;
                 length = sizeof(only);
-                if (api_.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length)) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
+                ThrowIfSocketError(api_.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length));
                 if (!v6.InterfaceIndex && (only || !v4.InterfaceIndex)) return false;
                 if (v6.InterfaceIndex) {
                     const DWORD index = v6.InterfaceIndex;
-                    if (api_.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
+                    ThrowIfSocketError(api_.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
                 }
                 if (!only && v4.InterfaceIndex) {
                     const DWORD index = htonl(v4.InterfaceIndex);
-                    if (api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index))) throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
+                    ThrowIfSocketError(api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
                 }
             } else {
                 return false;
@@ -561,6 +566,12 @@ void *Partout::Wintun::NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &ap
 namespace {
 void ThrowIfWindowsError(ULONG status) {
     if (status != NO_ERROR) throw std::system_error(static_cast<int>(status), std::system_category(), "Windows network error");
+}
+
+void ThrowIfSocketError(int result) {
+    if (result == SOCKET_ERROR) {
+        throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
+    }
 }
 
 SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family) {
