@@ -22,6 +22,8 @@ std::wstring applied_dns;
 ULONG applied_mtu;
 std::string last_error;
 ULONG route_status4, route_status6;
+ULONG gateway4, gateway6_scope;
+UCHAR gateway6;
 bool missing_interface, fail_monitor;
 int cancellations;
 PIPFORWARD_CHANGE_CALLBACK route_callback;
@@ -74,6 +76,12 @@ Partout::Wintun::NetworkSettingsAPI FakeAPI() {
         row.InterfaceLuid.Value = 7;
         row.DestinationPrefix.Prefix.si_family = family;
         row.NextHop.si_family = family;
+        if (family == AF_INET) {
+            row.NextHop.Ipv4.sin_addr.s_addr = gateway4;
+        } else {
+            row.NextHop.Ipv6.sin6_addr.u.Byte[15] = gateway6;
+            row.NextHop.Ipv6.sin6_scope_id = gateway6_scope;
+        }
         return NO_ERROR;
     };
     api.FreeMibTable = [](PVOID table) {
@@ -158,6 +166,7 @@ void Reset() {
     applied_dns.clear();
     applied_mtu = 0;
     route_status4 = route_status6 = NO_ERROR;
+    gateway4 = gateway6 = gateway6_scope = 0;
     missing_interface = fail_monitor = false;
 }
 
@@ -216,6 +225,33 @@ void TestNetworkLifecycle(const Partout::Wintun::NetworkSettingsAPI &api, NET_LU
     assert(events.size() == 4);
     NetworkSettingsDestroy(context);
     assert(cancellations == 5 && events.size() == 4);
+}
+
+void TestGatewayChanges(const Partout::Wintun::NetworkSettingsAPI &api) {
+    Reset();
+    auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);
+    int events = 0;
+    partout_controller_delegate delegate{};
+    delegate.ctx = &events;
+    delegate.on_reachability = [](void *ctx, const partout_reachability *info) {
+        assert(info->reachable);
+        ++*static_cast<int *>(ctx);
+    };
+    NetworkSettingsSetDelegate(context, &delegate);
+    assert(events == 1);
+    ++gateway4;
+    route_callback(notification_context, nullptr, MibParameterNotification);
+    assert(events == 2);
+    ++gateway6;
+    route_callback(notification_context, nullptr, MibParameterNotification);
+    assert(events == 3);
+    ++gateway6_scope;
+    route_callback(notification_context, nullptr, MibParameterNotification);
+    assert(events == 4);
+    route_callback(notification_context, nullptr, MibParameterNotification);
+    interface_callback(notification_context, nullptr, MibParameterNotification);
+    assert(events == 4);
+    NetworkSettingsDestroy(context);
 }
 
 void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LUID luid) {
@@ -284,6 +320,7 @@ int main() {
     NET_LUID luid{};
     luid.Value = 99;
     TestNetworkLifecycle(api, luid);
+    TestGatewayChanges(api);
     TestModuleResolution(api, luid);
     assert(unimplemented_logs == 4);
     auto context = Partout::Wintun::NetworkSettingsCreateWithAPI(api);

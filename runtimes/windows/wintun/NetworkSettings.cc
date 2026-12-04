@@ -10,6 +10,7 @@
 #include <system_error>
 #include <algorithm>
 #include <charconv>
+#include <cstring>
 extern "C" {
 #include <portable/common.h>
 }
@@ -29,6 +30,7 @@ IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, 
 std::wstring UTF8ToWideString(const std::string &text);
 const unsigned char *IPAddressBytes(const SOCKADDR_INET &address);
 bool PrefixContains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
+bool SamePhysicalRoute(const MIB_IPFORWARD_ROW2 &left, const MIB_IPFORWARD_ROW2 &right);
 
 }
 
@@ -94,7 +96,7 @@ private:
     partout_controller_delegate delegate_{};
     HANDLE route_notification_ = nullptr;
     HANDLE interface_notification_ = nullptr;
-    std::optional<std::pair<ULONG64, ULONG64>> last_path_;
+    std::optional<std::pair<MIB_IPFORWARD_ROW2, MIB_IPFORWARD_ROW2>> last_path_;
     NET_LUID luid_{};
     std::vector<MIB_IPFORWARD_ROW2> routes_;
     std::vector<MIB_UNICASTIPADDRESS_ROW> addresses_;
@@ -133,15 +135,16 @@ private:
         try {
             std::lock_guard<std::mutex> delivery_lock(delegate_mutex_);
             if (!delegate_.on_reachability) return;
-            std::pair<ULONG64, ULONG64> path;
+            std::pair<MIB_IPFORWARD_ROW2, MIB_IPFORWARD_ROW2> path;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                path = {Physical(AF_INET).InterfaceLuid.Value, Physical(AF_INET6).InterfaceLuid.Value};
+                path = {Physical(AF_INET), Physical(AF_INET6)};
             }
-            if (last_path_ && *last_path_ == path) return;
+            if (last_path_ && SamePhysicalRoute(last_path_->first, path.first) &&
+                SamePhysicalRoute(last_path_->second, path.second)) return;
             last_path_ = path;
             partout_reachability info{};
-            info.reachable = path.first || path.second;
+            info.reachable = path.first.InterfaceLuid.Value || path.second.InterfaceLuid.Value;
             delegate_.on_reachability(delegate_.ctx, &info);
         } catch (...) {
             LogCurrentException("reachability notification");
@@ -566,6 +569,17 @@ void *Partout::Wintun::NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &ap
 namespace {
 void ThrowIfWindowsError(ULONG status) {
     if (status != NO_ERROR) throw std::system_error(static_cast<int>(status), std::system_category(), "Windows network error");
+}
+
+bool SamePhysicalRoute(const MIB_IPFORWARD_ROW2 &left, const MIB_IPFORWARD_ROW2 &right) {
+    if (left.InterfaceLuid.Value != right.InterfaceLuid.Value) return false;
+    if (!left.InterfaceLuid.Value) return true;
+    if (left.NextHop.si_family != right.NextHop.si_family) return false;
+    if (left.NextHop.si_family == AF_INET) {
+        return left.NextHop.Ipv4.sin_addr.s_addr == right.NextHop.Ipv4.sin_addr.s_addr;
+    }
+    return left.NextHop.Ipv6.sin6_scope_id == right.NextHop.Ipv6.sin6_scope_id &&
+           std::memcmp(&left.NextHop.Ipv6.sin6_addr, &right.NextHop.Ipv6.sin6_addr, sizeof(IN6_ADDR)) == 0;
 }
 
 void ThrowIfSocketError(int result) {
