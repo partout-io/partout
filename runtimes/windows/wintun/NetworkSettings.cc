@@ -4,7 +4,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include "NetworkSettings.h"
-#include "NetworkSettingsApi.h"
+#include "NetworkSettingsAPI.h"
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <algorithm>
 #include <charconv>
@@ -72,7 +72,7 @@ bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
 }
 class NetworkSettings final {
 public:
-    explicit NetworkSettings(const NetworkSettingsApi &api = {}) : api_(api) {}
+    explicit NetworkSettings(const NetworkSettingsAPI &api = {}) : api_(api) {}
 
     ~NetworkSettings() {
         ClearUnlocked();
@@ -101,7 +101,7 @@ public:
     }
 
 private:
-    NetworkSettingsApi api_;
+    NetworkSettingsAPI api_;
     std::mutex mutex_;
     NET_LUID luid_{};
     std::vector<MIB_IPFORWARD_ROW2> routes_;
@@ -496,7 +496,7 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
     }
 }
 
-void *NetworkSettingsCreateWithApi(const NetworkSettingsApi &api) {
+void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api) {
     return new NetworkSettings(api);
 }
 

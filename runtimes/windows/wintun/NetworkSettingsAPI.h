@@ -5,7 +5,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 
-struct NetworkSettingsApi {
+struct NetworkSettingsAPI {
     decltype(&::GetIpForwardTable2) GetIpForwardTable2 = &::GetIpForwardTable2;
     decltype(&::GetIfEntry2) GetIfEntry2 = &::GetIfEntry2;
     decltype(&::GetIpInterfaceEntry) GetIpInterfaceEntry = &::GetIpInterfaceEntry;
@@ -23,4 +23,4 @@ struct NetworkSettingsApi {
     decltype(&::setsockopt) setsockopt = &::setsockopt;
 };
 
-void *NetworkSettingsCreateWithApi(const NetworkSettingsApi &api);
+void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api);
