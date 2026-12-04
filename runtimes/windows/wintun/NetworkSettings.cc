@@ -17,64 +17,12 @@
 #include <vector>
 
 namespace {
-void Check(ULONG status) {
-    if (status != NO_ERROR) throw std::runtime_error("Windows network error " + std::to_string(status));
-}
-
-SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
-    SOCKADDR_INET result{};
-    result.si_family = family;
-    void *bytes = family == AF_INET ? static_cast<void *>(&result.Ipv4.sin_addr) : &result.Ipv6.sin6_addr;
-    if (InetPtonA(family, text.c_str(), bytes) != 1) throw std::invalid_argument("Invalid IP address");
-    return result;
-}
-
-IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network) {
-    const auto slash = text.find('/');
-    IP_ADDRESS_PREFIX result{};
-    result.Prefix = Address(text.substr(0, slash), family);
-    unsigned length = family == AF_INET ? 32 : 128;
-    if (slash != std::string::npos) {
-        const auto first = text.data() + slash + 1;
-        const auto end = text.data() + text.size();
-        const auto parsed = std::from_chars(first, end, length);
-        if (parsed.ec != std::errc{} || parsed.ptr != end || length > (family == AF_INET ? 32u : 128u))
-            throw std::invalid_argument("Invalid prefix");
-    }
-    result.PrefixLength = static_cast<UINT8>(length);
-    if (network) {
-        auto bytes = family == AF_INET ? reinterpret_cast<unsigned char *>(&result.Prefix.Ipv4.sin_addr)
-                                      : reinterpret_cast<unsigned char *>(&result.Prefix.Ipv6.sin6_addr);
-        const unsigned size = family == AF_INET ? 4 : 16;
-        for (unsigned bit = length; bit < size * 8; ++bit) bytes[bit / 8] &= ~(1u << (7 - bit % 8));
-    }
-    return result;
-}
-
-std::wstring Wide(const std::string &text) {
-    if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
-    if (!size) throw std::invalid_argument("Invalid UTF-8");
-    std::wstring result(size, L'\0');
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, result.data(), size))
-        throw std::invalid_argument("Invalid UTF-8");
-    result.pop_back();
-    return result;
-}
-
-const unsigned char *Bytes(const SOCKADDR_INET &address) {
-    return address.si_family == AF_INET ? reinterpret_cast<const unsigned char *>(&address.Ipv4.sin_addr)
-                                      : reinterpret_cast<const unsigned char *>(&address.Ipv6.sin6_addr);
-}
-
-bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
-    if (outer.Prefix.si_family != inner.Prefix.si_family || outer.PrefixLength > inner.PrefixLength) return false;
-    for (unsigned bit = 0; bit < outer.PrefixLength; ++bit) {
-        const auto mask = 1u << (7 - bit % 8);
-        if ((Bytes(outer.Prefix)[bit / 8] & mask) != (Bytes(inner.Prefix)[bit / 8] & mask)) return false;
-    }
-    return true;
-}
+void Check(ULONG status);
+SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family);
+IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network);
+std::wstring Wide(const std::string &text);
+const unsigned char *Bytes(const SOCKADDR_INET &address);
+bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
 
 class NetworkSettings final {
 public:
@@ -519,4 +467,65 @@ extern "C" bool NetworkSettingsReachable(void *context) {
 
 void *NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &api) {
     return new NetworkSettings(api);
+}
+
+namespace {
+void Check(ULONG status) {
+    if (status != NO_ERROR) throw std::runtime_error("Windows network error " + std::to_string(status));
+}
+
+SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
+    SOCKADDR_INET result{};
+    result.si_family = family;
+    void *bytes = family == AF_INET ? static_cast<void *>(&result.Ipv4.sin_addr) : &result.Ipv6.sin6_addr;
+    if (InetPtonA(family, text.c_str(), bytes) != 1) throw std::invalid_argument("Invalid IP address");
+    return result;
+}
+
+IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network) {
+    const auto slash = text.find('/');
+    IP_ADDRESS_PREFIX result{};
+    result.Prefix = Address(text.substr(0, slash), family);
+    unsigned length = family == AF_INET ? 32 : 128;
+    if (slash != std::string::npos) {
+        const auto first = text.data() + slash + 1;
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(first, end, length);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || length > (family == AF_INET ? 32u : 128u))
+            throw std::invalid_argument("Invalid prefix");
+    }
+    result.PrefixLength = static_cast<UINT8>(length);
+    if (network) {
+        auto bytes = family == AF_INET ? reinterpret_cast<unsigned char *>(&result.Prefix.Ipv4.sin_addr)
+                                      : reinterpret_cast<unsigned char *>(&result.Prefix.Ipv6.sin6_addr);
+        const unsigned size = family == AF_INET ? 4 : 16;
+        for (unsigned bit = length; bit < size * 8; ++bit) bytes[bit / 8] &= ~(1u << (7 - bit % 8));
+    }
+    return result;
+}
+
+std::wstring Wide(const std::string &text) {
+    if (text.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
+    if (!size) throw std::invalid_argument("Invalid UTF-8");
+    std::wstring result(size, L'\0');
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, result.data(), size))
+        throw std::invalid_argument("Invalid UTF-8");
+    result.pop_back();
+    return result;
+}
+
+const unsigned char *Bytes(const SOCKADDR_INET &address) {
+    return address.si_family == AF_INET ? reinterpret_cast<const unsigned char *>(&address.Ipv4.sin_addr)
+                                      : reinterpret_cast<const unsigned char *>(&address.Ipv6.sin6_addr);
+}
+
+bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
+    if (outer.Prefix.si_family != inner.Prefix.si_family || outer.PrefixLength > inner.PrefixLength) return false;
+    for (unsigned bit = 0; bit < outer.PrefixLength; ++bit) {
+        const auto mask = 1u << (7 - bit % 8);
+        if ((Bytes(outer.Prefix)[bit / 8] & mask) != (Bytes(inner.Prefix)[bit / 8] & mask)) return false;
+    }
+    return true;
+}
 }
