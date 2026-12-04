@@ -21,13 +21,13 @@ extern "C" {
 #include <vector>
 
 namespace {
-void Check(ULONG status);
+void ThrowIfWindowsError(ULONG status);
 void LogCurrentException(const char *operation) noexcept;
-SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family);
-IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network);
-std::wstring Wide(const std::string &text);
-const unsigned char *Bytes(const SOCKADDR_INET &address);
-bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
+SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family);
+IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, bool network);
+std::wstring UTF8ToWideString(const std::string &text);
+const unsigned char *IPAddressBytes(const SOCKADDR_INET &address);
+bool PrefixContains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
 
 }
 
@@ -83,7 +83,7 @@ private:
 
     MIB_IPFORWARD_ROW2 Physical(ADDRESS_FAMILY family) {
         MIB_IPFORWARD_TABLE2 *table = nullptr;
-        Check(api_.GetIpForwardTable2(family, &table));
+        ThrowIfWindowsError(api_.GetIpForwardTable2(family, &table));
         const std::unique_ptr<MIB_IPFORWARD_TABLE2, decltype(api_.FreeMibTable)> owned_table(table, api_.FreeMibTable);
         MIB_IPFORWARD_ROW2 best{};
         ULONG64 metric = std::numeric_limits<ULONG64>::max();
@@ -174,14 +174,14 @@ private:
         row.InterfaceLuid = bypass ? physical.InterfaceLuid : luid_;
         row.DestinationPrefix = prefix;
         row.NextHop.si_family = family;
-        if (gateway) row.NextHop = Address(*gateway, family);
+        if (gateway) row.NextHop = ParseIPAddress(*gateway, family);
         else if (bypass) row.NextHop = physical.NextHop;
         row.Metric = 0;
         row.Protocol = MIB_IPPROTO_NETMGMT;
         routes_.reserve(routes_.size() + 1);
         const auto status = api_.CreateIpForwardEntry2(&row);
         if (status == ERROR_OBJECT_ALREADY_EXISTS) return;
-        Check(status);
+        ThrowIfWindowsError(status);
         routes_.push_back(row);
     }
 
@@ -190,16 +190,16 @@ private:
         InitializeIpInterfaceEntry(&original);
         original.InterfaceLuid = luid_;
         original.Family = family;
-        Check(api_.GetIpInterfaceEntry(&original));
+        ThrowIfWindowsError(api_.GetIpInterfaceEntry(&original));
         interfaces_.push_back(original);
         auto changed = original;
         changed.NlMtu = mtu;
         changed.UseAutomaticMetric = FALSE;
         changed.Metric = 1;
         changed.SitePrefixLength = 0;
-        Check(api_.SetIpInterfaceEntry(&changed));
+        ThrowIfWindowsError(api_.SetIpInterfaceEntry(&changed));
         for (const auto &subnet : settings.subnets) {
-            const auto prefix = Prefix(subnet, family, false);
+            const auto prefix = ParseIPPrefix(subnet, family, false);
             MIB_UNICASTIPADDRESS_ROW row{};
             InitializeUnicastIpAddressEntry(&row);
             row.InterfaceLuid = luid_;
@@ -209,7 +209,7 @@ private:
             addresses_.reserve(addresses_.size() + 1);
             const auto status = api_.CreateUnicastIpAddressEntry(&row);
             if (status == ERROR_OBJECT_ALREADY_EXISTS) continue;
-            Check(status);
+            ThrowIfWindowsError(status);
             addresses_.push_back(row);
         }
         ApplyRoutes(settings, family);
@@ -218,12 +218,12 @@ private:
     void ApplyRoutes(const Partout::Models::IPSettings &settings, ADDRESS_FAMILY family) {
         std::vector<IP_ADDRESS_PREFIX> exclusions;
         for (const auto &route : settings.excludedRoutes) {
-            const auto prefix = Prefix(route.destination.value_or(family == AF_INET ? "0.0.0.0/0" : "::/0"), family, true);
+            const auto prefix = ParseIPPrefix(route.destination.value_or(family == AF_INET ? "0.0.0.0/0" : "::/0"), family, true);
             exclusions.push_back(prefix);
             AddRoute(prefix, route.gateway, true);
         }
         for (const auto &route : settings.includedRoutes) {
-            const auto prefix = Prefix(route.destination.value_or(family == AF_INET ? "0.0.0.0/0" : "::/0"), family, true);
+            const auto prefix = ParseIPPrefix(route.destination.value_or(family == AF_INET ? "0.0.0.0/0" : "::/0"), family, true);
             AddIncluded(prefix, route.gateway, exclusions);
         }
     }
@@ -235,8 +235,8 @@ private:
     ) {
         bool split = prefix.PrefixLength == 0;
         for (const auto &excluded : exclusions) {
-            if (Contains(excluded, prefix)) return;
-            if (Contains(prefix, excluded)) split = true;
+            if (PrefixContains(excluded, prefix)) return;
+            if (PrefixContains(prefix, excluded)) split = true;
         }
         if (!split) {
             AddRoute(prefix, gateway, false);
@@ -310,11 +310,11 @@ private:
         luid_ = adapter;
         physical4_ = Physical(AF_INET);
         physical6_ = Physical(AF_INET6);
-        Check(api_.ConvertInterfaceLuidToGuid(&luid_, &guid_));
+        ThrowIfWindowsError(api_.ConvertInterfaceLuidToGuid(&luid_, &guid_));
         try {
             if (info.address && *info.address != "127.0.0.1" && *info.address != "::1") {
                 const auto family = info.address->find(':') == std::string::npos ? AF_INET : AF_INET6;
-                AddRoute(Prefix(*info.address, family, true), std::nullopt, true);
+                AddRoute(ParseIPPrefix(*info.address, family, true), std::nullopt, true);
             }
             Apply(modules.ip);
             if (modules.dns) Apply(*modules.dns);
@@ -372,9 +372,9 @@ private:
         std::string servers6;
         for (const auto &server : module.servers) {
             const auto family = server.find(':') == std::string::npos ? AF_INET : AF_INET6;
-            Address(server, family);
+            ParseIPAddress(server, family);
             if (module.routesThroughVPN)
-                AddRoute(Prefix(server, family, true), std::nullopt, !*module.routesThroughVPN);
+                AddRoute(ParseIPPrefix(server, family, true), std::nullopt, !*module.routesThroughVPN);
             auto &list = family == AF_INET ? servers : servers6;
             if (!list.empty()) list += ',';
             list += server;
@@ -384,11 +384,11 @@ private:
             if (!searches.empty()) searches += ',';
             searches += suffix;
         }
-        auto server_text = Wide(servers);
-        auto search_text = Wide(searches);
-        auto domain_text = Wide(module.domainName.value_or(""));
+        auto server_text = UTF8ToWideString(servers);
+        auto search_text = UTF8ToWideString(searches);
+        auto domain_text = UTF8ToWideString(module.domainName.value_or(""));
         previous_dns_.Version = DNS_INTERFACE_SETTINGS_VERSION1;
-        Check(api_.GetInterfaceDnsSettings(guid_, &previous_dns_));
+        ThrowIfWindowsError(api_.GetInterfaceDnsSettings(guid_, &previous_dns_));
         previous_dns_.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
         ipv4_dns_changed_ = true;
         DNS_INTERFACE_SETTINGS settings{};
@@ -397,15 +397,15 @@ private:
         settings.NameServer = server_text.data();
         settings.SearchList = search_text.data();
         settings.Domain = domain_text.data();
-        Check(api_.SetInterfaceDnsSettings(guid_, &settings));
+        ThrowIfWindowsError(api_.SetInterfaceDnsSettings(guid_, &settings));
         if (!servers6.empty()) {
-            auto server_text6 = Wide(servers6);
+            auto server_text6 = UTF8ToWideString(servers6);
             DNS_INTERFACE_SETTINGS settings6{};
             settings6.Version = DNS_INTERFACE_SETTINGS_VERSION1;
             settings6.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
             settings6.NameServer = server_text6.data();
             ipv6_dns_changed_ = true;
-            Check(api_.SetInterfaceDnsSettings(guid_, &settings6));
+            ThrowIfWindowsError(api_.SetInterfaceDnsSettings(guid_, &settings6));
         }
     }
 
@@ -482,11 +482,11 @@ void *Partout::Wintun::NetworkSettingsCreateWithAPI(const NetworkSettingsAPI &ap
 }
 
 namespace {
-void Check(ULONG status) {
+void ThrowIfWindowsError(ULONG status) {
     if (status != NO_ERROR) throw std::system_error(static_cast<int>(status), std::system_category(), "Windows network error");
 }
 
-SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
+SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family) {
     SOCKADDR_INET result{};
     result.si_family = family;
     void *bytes = family == AF_INET ? static_cast<void *>(&result.Ipv4.sin_addr) : &result.Ipv6.sin6_addr;
@@ -494,10 +494,10 @@ SOCKADDR_INET Address(const std::string &text, ADDRESS_FAMILY family) {
     return result;
 }
 
-IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool network) {
+IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, bool network) {
     const auto slash = text.find('/');
     IP_ADDRESS_PREFIX result{};
-    result.Prefix = Address(text.substr(0, slash), family);
+    result.Prefix = ParseIPAddress(text.substr(0, slash), family);
     unsigned length = family == AF_INET ? 32 : 128;
     if (slash != std::string::npos) {
         const auto first = text.data() + slash + 1;
@@ -516,7 +516,7 @@ IP_ADDRESS_PREFIX Prefix(const std::string &text, ADDRESS_FAMILY family, bool ne
     return result;
 }
 
-std::wstring Wide(const std::string &text) {
+std::wstring UTF8ToWideString(const std::string &text) {
     if (text.empty()) return {};
     const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
     if (!size) throw std::invalid_argument("Invalid UTF-8");
@@ -527,16 +527,16 @@ std::wstring Wide(const std::string &text) {
     return result;
 }
 
-const unsigned char *Bytes(const SOCKADDR_INET &address) {
+const unsigned char *IPAddressBytes(const SOCKADDR_INET &address) {
     return address.si_family == AF_INET ? reinterpret_cast<const unsigned char *>(&address.Ipv4.sin_addr)
                                       : reinterpret_cast<const unsigned char *>(&address.Ipv6.sin6_addr);
 }
 
-bool Contains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
+bool PrefixContains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner) {
     if (outer.Prefix.si_family != inner.Prefix.si_family || outer.PrefixLength > inner.PrefixLength) return false;
     for (unsigned bit = 0; bit < outer.PrefixLength; ++bit) {
         const auto mask = 1u << (7 - bit % 8);
-        if ((Bytes(outer.Prefix)[bit / 8] & mask) != (Bytes(inner.Prefix)[bit / 8] & mask)) return false;
+        if ((IPAddressBytes(outer.Prefix)[bit / 8] & mask) != (IPAddressBytes(inner.Prefix)[bit / 8] & mask)) return false;
     }
     return true;
 }
