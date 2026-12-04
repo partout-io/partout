@@ -42,7 +42,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --install .cmake --config Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run full WinRT test suite
+      - name: Build with CMake (no vendors)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cmake -G Ninja -S . -B .cmake -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" -DPP_BUILD_CPP_RUNTIME=ON
+          cmake --build .cmake --parallel 2
+          cmake --install .cmake
+      - name: Configure C++ runtime tests
+        shell: bash
+        run: >-
+          cmake -S runtimes/tests/cpp -B .cmake-cpp-tests
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/$INSTALL_DIR"
+      - name: Build C++ runtime tests
+        run: cmake --build .cmake-cpp-tests --config Release --parallel 2
+      - name: Run C++ tests
+        run: ctest --test-dir .cmake-cpp-tests -C Release --output-on-failure --no-tests=error
+      - name: Run WinRT runtime tests
         if: runner.os == 'Windows'
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
@@ -61,24 +79,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ctest --test-dir .cmake-wintun -C Release --output-on-failure --no-tests=error
-      - name: Build with CMake (no vendors)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          cmake -G Ninja -S . -B .cmake -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" -DPP_BUILD_CPP_RUNTIME=ON
-          cmake --build .cmake --parallel 2
-          cmake --install .cmake
-      - name: Configure C++ runtime tests
-        shell: bash
-        run: >-
-          cmake -S runtimes/tests/cpp -B .cmake-cpp-tests
-          -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/$INSTALL_DIR"
-      - name: Build C++ runtime tests
-        run: cmake --build .cmake-cpp-tests --config Release --parallel 2
-      - name: Run C++ runtime tests
-        run: ctest --test-dir .cmake-cpp-tests -C Release --output-on-failure --no-tests=error
       - name: Verify output
         if: runner.os == 'Windows'
         shell: pwsh
