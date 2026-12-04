@@ -82,7 +82,7 @@ public:
 
     ~NetworkSettings() {
         ClearUnlocked();
-        if (dns_saved_) api_.FreeInterfaceDnsSettings(&previous_dns_);
+        if (ipv4_dns_changed_) api_.FreeInterfaceDnsSettings(&previous_dns_);
     }
 
     void Clear() {
@@ -117,7 +117,7 @@ private:
     MIB_IPFORWARD_ROW2 physical6_{};
     GUID guid_{};
     DNS_INTERFACE_SETTINGS previous_dns_{};
-    bool dns_saved_ = false;
+    bool ipv4_dns_changed_ = false;
     bool ipv6_dns_changed_ = false;
 
     MIB_IPFORWARD_ROW2 Physical(ADDRESS_FAMILY family) {
@@ -162,14 +162,14 @@ private:
                 ipv6_dns_changed_ = false;
             }
         }
-        if (dns_saved_) {
+        if (ipv4_dns_changed_) {
             const auto status = api_.SetInterfaceDnsSettings(guid_, &previous_dns_);
             if (status && status != ERROR_NOT_FOUND && status != ERROR_FILE_NOT_FOUND) {
                 std::fprintf(stderr, "Wintun DNS cleanup failed: %lu\n", status);
             } else {
                 api_.FreeInterfaceDnsSettings(&previous_dns_);
                 previous_dns_ = {};
-                dns_saved_ = false;
+                ipv4_dns_changed_ = false;
             }
         }
         for (auto it = routes_.begin(); it != routes_.end();) {
@@ -199,7 +199,7 @@ private:
                 it = interfaces_.erase(it);
             }
         }
-        const bool complete = !dns_saved_ && !ipv6_dns_changed_ && routes_.empty() && addresses_.empty() && interfaces_.empty();
+        const bool complete = !ipv4_dns_changed_ && !ipv6_dns_changed_ && routes_.empty() && addresses_.empty() && interfaces_.empty();
         if (complete) luid_ = {};
         return complete;
     }
@@ -429,7 +429,7 @@ private:
         previous_dns_.Version = DNS_INTERFACE_SETTINGS_VERSION1;
         Check(api_.GetInterfaceDnsSettings(guid_, &previous_dns_));
         previous_dns_.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
-        dns_saved_ = true;
+        ipv4_dns_changed_ = true;
         DNS_INTERFACE_SETTINGS settings{};
         settings.Version = DNS_INTERFACE_SETTINGS_VERSION1;
         settings.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
