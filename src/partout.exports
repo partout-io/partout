@@ -28,10 +28,10 @@ partout_wireguard_pubkey
 partout_tun_wrap_fd
 partout_tun_wrap_callbacks
 
-# Platform bindings
-partout_platform_bindings_init
-
 # Core daemon ABI
+
+# Platform bindings
+partout_daemon_bindings_set_platform
 
 # Daemon lifecycle
 partout_daemon_start

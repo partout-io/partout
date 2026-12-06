@@ -6,7 +6,7 @@
 #if defined(__GNUC__)
 __attribute__((visibility("default")))
 #endif
-bool partout_platform_bindings_init(partout_daemon_bindings *bindings) {
+bool partout_daemon_bindings_set_platform(partout_daemon_bindings *bindings) {
     (void)bindings;
     return false;
 }

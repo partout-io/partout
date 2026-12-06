@@ -306,11 +306,11 @@ int main() {
         ++*static_cast<int *>(context);
     };
     partout_init(&logging);
-    assert(!partout_platform_bindings_init(nullptr));
+    assert(!partout_daemon_bindings_set_platform(nullptr));
     partout_daemon_bindings bindings{};
     const auto onStatus = [](void *, const char *) {};
     bindings.events.set_connection_status = onStatus;
-    assert(partout_platform_bindings_init(&bindings));
+    assert(partout_daemon_bindings_set_platform(&bindings));
     assert(bindings.events.set_connection_status == onStatus);
     assert(bindings.controller && bindings.controller_functions.set_tunnel && bindings.release);
     bindings.release(&bindings);

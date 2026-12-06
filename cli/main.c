@@ -46,13 +46,13 @@ static void log_message(void *ctx, const char *profile_id, int level, const char
             profile_id ? profile_id : "global", message ? message : "");
 }
 
-static void connection_status(void *ctx, const char *status)
+static void on_connection_status(void *ctx, const char *status)
 {
     (void)ctx;
     fprintf(stderr, "Connection status: %s\n", status ? status : "(none)");
 }
 
-static void last_error(void *ctx, const char *code)
+static void on_last_error(void *ctx, const char *code)
 {
     (void)ctx;
     fprintf(stderr, "Connection error: %s\n", code ? code : "(none)");
@@ -87,17 +87,16 @@ int main(int argc, char **argv)
         profile = imported;
     }
 
-    partout_daemon_bindings bindings = {
-        .events = {
-            .set_connection_status = connection_status,
-            .set_last_error_code = last_error
-        }
-    };
-    const bool bindings_initialized = partout_platform_bindings_init(&bindings);
+    partout_daemon_bindings bindings = {0};
+    const bool bindings_initialized = partout_daemon_bindings_set_platform(&bindings);
     if (!bindings_initialized) {
         free(profile);
         return EXIT_FAILURE;
     }
+    bindings.events = (partout_daemon_events) {
+        .set_connection_status = on_connection_status,
+        .set_last_error_code = on_last_error
+    };
     const partout_daemon_start_args args = {
         .profile = profile,
         .options = {

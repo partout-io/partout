@@ -181,7 +181,7 @@ typedef struct __partout_daemon_bindings {
  * and preserves the caller's event callbacks. Pass bindings to daemon_start,
  * which owns release even on startup failure. Returns false without changing
  * bindings when the selected runtime does not provide default bindings. */
-bool partout_platform_bindings_init(partout_daemon_bindings *bindings);
+bool partout_daemon_bindings_set_platform(partout_daemon_bindings *bindings);
 
 /* Core daemon ABI. */
 

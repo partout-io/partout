@@ -247,7 +247,7 @@ static void release_bindings(partout_daemon_bindings *bindings) {
     bindings->controller = NULL;
 }
 
-bool partout_platform_bindings_init(partout_daemon_bindings *bindings) {
+bool partout_daemon_bindings_set_platform(partout_daemon_bindings *bindings) {
     if (!bindings) return false;
     void *context = NetworkSettingsCreate();
     if (!context) return false;

@@ -116,7 +116,7 @@ static partout_controller_functions controller_functions(void) {
     return functions;
 }
 
-bool partout_platform_bindings_init(partout_daemon_bindings *bindings) {
+bool partout_daemon_bindings_set_platform(partout_daemon_bindings *bindings) {
     if (!bindings) return false;
     bindings->controller = NULL;
     bindings->controller_functions = controller_functions();

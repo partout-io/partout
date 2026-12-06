@@ -29,7 +29,7 @@ int main() {
     const char *version = partout_version();
     if (!version || !version[0]) return 1;
     partout_daemon_bindings bindings = {};
-    if (!partout_platform_bindings_init(&bindings)) return 2;
+    if (!partout_daemon_bindings_set_platform(&bindings)) return 2;
     const bool has_tunnel = bindings.controller_functions.set_tunnel != nullptr;
     if (bindings.release) bindings.release(&bindings);
     return has_tunnel ? 0 : 2;
