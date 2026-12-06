@@ -16,6 +16,7 @@
 pub const actor = @import("actor.zig");
 pub const api = @import("api.zig");
 pub const concurrency = @import("concurrency.zig");
+pub const logging_local = @import("logging_local.zig");
 pub const logging = @import("logging.zig");
 pub const util = @import("util.zig");
 

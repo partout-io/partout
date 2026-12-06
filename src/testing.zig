@@ -42,6 +42,7 @@ pub const abi_helpers = @import("abi/helpers.zig");
 pub const abi_runtime = @import("abi/runtime.zig");
 pub const ffi = @import("c/exports.zig");
 pub const core = @import("core/exports.zig");
+pub const core_logging_local = @import("core/logging_local.zig");
 pub const core_logging = @import("core/logging.zig");
 pub const core_api = @import("core/api.zig");
 pub const core_actor = @import("core/actor.zig");
