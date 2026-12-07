@@ -68,12 +68,8 @@ pub const Callback = *const fn (
 ) callconv(.c) void;
 
 var mutex: concurrency.Mutex = .{};
-var logs_private_data: bool = false;
-var max_level: Level = .debug;
-var external_logger_ctx: ?*anyopaque = null;
-var external_logger: ?Callback = null;
+var log_target: LogTarget = .{};
 var local_logger: ?LocalLogger = null;
-var generation: u64 = 0;
 
 /// C ABI entry point used by foreign callers to forward a log message.
 fn partoutLog(
@@ -119,11 +115,12 @@ pub fn init(
     mutex.lock();
     if (local_logger) |*previous| previous.deinit();
     local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level }) catch unreachable;
-    generation +%= 1;
-    max_level = level;
-    logs_private_data = private_data;
-    external_logger = logger;
-    external_logger_ctx = logger_ctx;
+    log_target = .{
+        .logger = logger,
+        .logger_ctx = logger_ctx,
+        .private_data = private_data,
+        .generation = log_target.generation +% 1,
+    };
     mutex.unlock();
 
     write(.notice, "Partout initialized");
@@ -135,18 +132,14 @@ pub fn deinit() void {
     defer mutex.unlock();
     if (local_logger) |*logger| logger.deinit();
     local_logger = null;
-    generation +%= 1;
-    logs_private_data = false;
-    max_level = .debug;
-    external_logger_ctx = null;
-    external_logger = null;
+    log_target = .{ .generation = log_target.generation +% 1 };
 }
 
 /// Reports whether logging sensitive values is currently allowed.
 pub fn logsPrivateData() bool {
     mutex.lock();
     defer mutex.unlock();
-    return logs_private_data;
+    return log_target.private_data;
 }
 
 /// Reports whether logging is initialized.
@@ -221,12 +214,7 @@ pub fn writeProfileModules(level: Level, profile: *const api.Profile) void {
             api.moduleId(module),
         )) "+" else "-";
         switch (module.*) {
-            .DNS => |*value| writeProfileModule(level, prefix, "DNSModule", value),
-            .HTTPProxy => |*value| writeProfileModule(level, prefix, "HTTPProxyModule", value),
-            .IP => |*value| writeProfileModule(level, prefix, "IPModule", value),
-            .OnDemand => |*value| writeProfileModule(level, prefix, "OnDemandModule", value),
-            .OpenVPN => |*value| writeProfileModule(level, prefix, "OpenVPNModule", value),
-            .WireGuard => |*value| writeProfileModule(level, prefix, "WireGuardModule", value),
+            inline else => |*value, tag| writef(level, "\t\t{s} " ++ @tagName(tag) ++ "Module: {s}", .{ prefix, value }),
         }
     }
 }
@@ -248,17 +236,17 @@ pub fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
 // Snapshot callback ownership and privacy together, then release the lock before
 // formatting or invoking host code.
 const LogTarget = struct {
-    logger: ?Callback,
-    generation: u64,
-    logger_ctx: ?*anyopaque,
-    private_data: bool,
+    logger: ?Callback = null,
+    generation: u64 = 0,
+    logger_ctx: ?*anyopaque = null,
+    private_data: bool = false,
 
     fn write(self: LogTarget, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) void {
         store: {
             mutex.lock();
             defer mutex.unlock();
             // Formatting may reinitialize logging; do not enqueue stale private text.
-            if (self.generation != generation) break :store;
+            if (self.generation != log_target.generation) break :store;
             const logger = if (local_logger) |*value| value else break :store;
             var context: Context = .{};
             if (profile_id) |id| {
@@ -286,17 +274,9 @@ const LogTarget = struct {
 fn loggerForLevel(level: c_int) ?LogTarget {
     mutex.lock();
     defer mutex.unlock();
-    if (level < 0 or level > @backingInt(max_level) or local_logger == null) return null;
-    return .{ .logger = external_logger, .logger_ctx = external_logger_ctx, .private_data = logs_private_data, .generation = generation };
-}
-
-fn writeProfileModule(
-    level: Level,
-    prefix: [:0]const u8,
-    comptime name: [:0]const u8,
-    value: anytype,
-) void {
-    writef(level, "\t\t{s} " ++ name ++ ": {s}", .{ prefix, value });
+    const logger = if (local_logger) |*value| value else return null;
+    if (level < 0 or level > @backingInt(logger.options.max_level)) return null;
+    return log_target;
 }
 
 /// Writes a duration in seconds using a compact `h`, `m`, and `s`
@@ -325,24 +305,18 @@ fn logTimeTicks(
     comptime prefix: []const u8,
     ticks: u64,
 ) void {
+    const target = loggerForLevel(@backingInt(level)) orelse return;
     const hours = ticks / 3600;
     const minutes = (ticks % 3600) / 60;
     const seconds = ticks % 60;
-    if (hours > 0 and minutes > 0 and seconds > 0) {
-        writef(level, prefix ++ "{d}h{d}m{d}s", .{ hours, minutes, seconds });
-    } else if (hours > 0 and minutes > 0) {
-        writef(level, prefix ++ "{d}h{d}m", .{ hours, minutes });
-    } else if (hours > 0 and seconds > 0) {
-        writef(level, prefix ++ "{d}h{d}s", .{ hours, seconds });
-    } else if (minutes > 0 and seconds > 0) {
-        writef(level, prefix ++ "{d}m{d}s", .{ minutes, seconds });
-    } else if (hours > 0) {
-        writef(level, prefix ++ "{d}h", .{hours});
-    } else if (minutes > 0) {
-        writef(level, prefix ++ "{d}m", .{minutes});
-    } else {
-        writef(level, prefix ++ "{d}s", .{seconds});
-    }
+    var buffer: [prefix.len + 32]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    writer.print(prefix, .{}) catch unreachable;
+    if (hours > 0) writer.print("{d}h", .{hours}) catch unreachable;
+    if (minutes > 0) writer.print("{d}m", .{minutes}) catch unreachable;
+    if (seconds > 0 or ticks == 0) writer.print("{d}s", .{seconds}) catch unreachable;
+    writer.writeByte(0) catch unreachable;
+    target.writeCurrent(@backingInt(level), buffer[0 .. writer.end - 1 :0].ptr);
 }
 
 //#region Local logger
@@ -438,16 +412,17 @@ pub const LocalLogger = struct {
     }
 
     fn filter(self: *LocalLogger, entries: *std.ArrayList(Entry), bytes: *usize, level: Level) void {
-        var index: usize = 0;
-        while (index < entries.items.len) {
-            if (@backingInt(entries.items[index].level) <= @backingInt(level)) {
-                index += 1;
-                continue;
+        var kept: usize = 0;
+        for (entries.items) |entry| {
+            if (@backingInt(entry.level) <= @backingInt(level)) {
+                entries.items[kept] = entry;
+                kept += 1;
+            } else {
+                bytes.* -= entry.text.len;
+                self.allocator.free(entry.text);
             }
-            const entry = entries.orderedRemove(index);
-            bytes.* -= entry.text.len;
-            self.allocator.free(entry.text);
         }
+        entries.items.len = kept;
     }
 
     /// Caller owns the returned UTF-8 text. Flush and rotation never clear history.
@@ -461,15 +436,20 @@ pub const LocalLogger = struct {
         return result;
     }
 
-    /// Successful records are removed immediately; a failed record and all
+    /// Successful records are acknowledged individually; a failed record and all
     /// subsequent records remain pending. This is not a power-loss durability API.
     pub fn flush(self: *LocalLogger, sink: Sink) !void {
-        while (self.pending.items.len > 0) {
-            const entry = self.pending.items[0];
+        var written: usize = 0;
+        defer {
+            // Compact once, including when a failed write leaves a suffix to retry.
+            std.mem.copyForwards(Entry, self.pending.items, self.pending.items[written..]);
+            self.pending.items.len -= written;
+        }
+        for (self.pending.items) |entry| {
             try sink.write(sink.context, entry.text);
-            _ = self.pending.orderedRemove(0);
             self.pending_bytes -= entry.text.len;
             self.allocator.free(entry.text);
+            written += 1;
         }
     }
 };
@@ -536,7 +516,7 @@ pub const FileStore = struct {
             self.sequence = try std.math.add(u64, self.sequence, 1);
             self.offset = 0;
         }
-        try self.prune();
+        if (self.offset == 0) try self.prune();
         var buffer: [64]u8 = undefined;
         const file = try self.dir.createFile(self.io, try self.filename(&buffer), .{ .truncate = false });
         defer file.close(self.io);

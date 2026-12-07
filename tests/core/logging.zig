@@ -562,3 +562,22 @@ test "local storage works without a runtime callback" {
     defer std.testing.allocator.free(contents);
     try std.testing.expect(std.mem.indexOf(u8, contents, "[11111111-1111-1111-1111-111111111111] local only") != null);
 }
+
+test "duration logging omits zero components and retains zero seconds" {
+    logging.init(.info, false, &CapturingLogger.log, null);
+    defer logging.deinit();
+    const cases = .{
+        .{ 0, "elapsed 0s" },      .{ 1, "elapsed 1s" },
+        .{ 60, "elapsed 1m" },     .{ 61, "elapsed 1m1s" },
+        .{ 3600, "elapsed 1h" },   .{ 3601, "elapsed 1h1s" },
+        .{ 3660, "elapsed 1h1m" }, .{ 3661, "elapsed 1h1m1s" },
+    };
+    inline for (cases) |case| {
+        logging.logTimeSeconds(.info, "elapsed ", case[0]);
+        try std.testing.expectEqualStrings(case[1], CapturingLogger.lastMessage());
+    }
+    logging.logTimeSeconds(.info, "elapsed ", -1);
+    try std.testing.expectEqualStrings("elapsed 0s", CapturingLogger.lastMessage());
+    logging.logTimeMs(.info, "elapsed ", 1999);
+    try std.testing.expectEqualStrings("elapsed 1s", CapturingLogger.lastMessage());
+}

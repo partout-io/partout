@@ -140,3 +140,25 @@ test "local logger rejects invalid bounds and oversized records without mutation
     logger.setMaxLevel(.debug);
     try testing.expect(try logger.append(.{ .timestamp_ms = 0, .level = .debug, .message = "" }));
 }
+
+test "filtering and partial flushing preserve order across interleaved levels" {
+    var logger = try local.LocalLogger.init(allocator, .{ .max_level = .debug });
+    defer logger.deinit();
+    for (0..100) |index| {
+        _ = try logger.append(.{ .timestamp_ms = @intCast(index), .level = if (index % 2 == 0) .info else .debug, .message = "entry" });
+    }
+    logger.setMaxLevel(.info);
+    const expected = try logger.snapshot(allocator);
+    defer allocator.free(expected);
+    try testing.expectEqual(@as(usize, 50), logger.history.items.len);
+    var capture = Capture{ .fail_at = 17 };
+    defer capture.bytes.deinit(allocator);
+    try testing.expectError(error.InjectedFailure, logger.flush(capture.sink()));
+    try testing.expectEqual(@as(usize, 33), logger.pending.items.len);
+    capture.fail_at = null;
+    try logger.flush(capture.sink());
+    try testing.expectEqualStrings(expected, capture.bytes.items);
+    try testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+    logger.setMaxLevel(.fault);
+    try testing.expectEqual(@as(usize, 0), logger.history_bytes);
+}
