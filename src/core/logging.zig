@@ -96,10 +96,10 @@ pub fn init(
     if (local_logger) |*previous| previous.deinit();
     local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level }) catch unreachable;
     log_dispatch = .{
+        .generation = log_dispatch.generation +% 1,
+        .private_data = private_data,
         .callback = callback,
         .callback_ctx = callback_ctx,
-        .private_data = private_data,
-        .generation = log_dispatch.generation +% 1,
     };
     mutex.unlock();
 
@@ -295,10 +295,10 @@ fn dispatchForLevel(level: c_int) ?LogDispatch {
 // A dispatch is a snapshot of callback ownership and privacy. Formatting and
 // callbacks run without the mutex; generation protects against reinitialization.
 const LogDispatch = struct {
-    callback: ?Callback = null,
     generation: u64 = 0,
-    callback_ctx: ?*anyopaque = null,
     private_data: bool = false,
+    callback: ?Callback = null,
+    callback_ctx: ?*anyopaque = null,
 
     fn emit(self: LogDispatch, level: c_int, message: [*:0]const u8) void {
         const context = current_context;
