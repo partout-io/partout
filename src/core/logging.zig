@@ -78,6 +78,9 @@ pub fn currentContext() Context {
 
 // MARK: Global configuration and lifecycle
 
+// FIXME: ###, Switch to Zig persistence later
+const is_persistence_enabled = false;
+
 var mutex: concurrency.Mutex = .{};
 var log_dispatch: LogDispatch = .{};
 var local_logger: ?LocalLogger = null;
@@ -98,8 +101,7 @@ pub fn init(
     if (local_logger) |*previous| previous.deinit();
     local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level, .max_age_seconds = max_age_seconds }) catch unreachable;
     log_dispatch = .{
-        // FIXME: ###, Switch to Zig persistence later
-        // .generation = log_dispatch.generation +% 1,
+        .generation = log_dispatch.generation +% 1,
         .private_data = private_data,
         .callback = callback,
         .callback_ctx = callback_ctx,
@@ -115,9 +117,7 @@ pub fn deinit() void {
     defer mutex.unlock();
     if (local_logger) |*logger| logger.deinit();
     local_logger = null;
-    // FIXME: ###, Switch to Zig persistence later
-    // log_dispatch = .{ .generation = log_dispatch.generation +% 1 };
-    log_dispatch = .{};
+    log_dispatch = .{ .generation = log_dispatch.generation +% 1 };
 }
 
 /// Reports whether logging sensitive values is currently allowed.
@@ -127,13 +127,11 @@ pub fn logsPrivateData() bool {
     return log_dispatch.private_data;
 }
 
-/// Reports whether a runtime callback is configured.
+/// Reports whether an active logging destination is configured.
 pub fn hasLogger() bool {
     mutex.lock();
     defer mutex.unlock();
-    // FIXME: ###, Switch to Zig persistence later
-    // return local_logger != null;
-    return log_dispatch.callback != null;
+    return if (is_persistence_enabled) local_logger != null else log_dispatch.callback != null;
 }
 
 // MARK: Writing messages
@@ -294,9 +292,7 @@ comptime {
 fn dispatchForLevel(level: c_int) ?LogDispatch {
     mutex.lock();
     defer mutex.unlock();
-    // FIXME: ###, Switch to Zig persistence later
-    // Remove this callback-only guard when local persistence is enabled.
-    if (log_dispatch.callback == null) return null;
+    if (!is_persistence_enabled and log_dispatch.callback == null) return null;
     const logger = if (local_logger) |*value| value else return null;
     if (level < 0 or level > @backingInt(logger.options.max_level)) return null;
     return log_dispatch;
@@ -305,8 +301,7 @@ fn dispatchForLevel(level: c_int) ?LogDispatch {
 // A dispatch is a snapshot of callback ownership and privacy. Formatting and
 // callbacks run without the mutex.
 const LogDispatch = struct {
-    // FIXME: ###, Switch to Zig persistence later
-    // generation: u64 = 0,
+    generation: u64 = 0,
     private_data: bool = false,
     callback: ?Callback = null,
     callback_ctx: ?*anyopaque = null,
@@ -318,26 +313,25 @@ const LogDispatch = struct {
     }
 
     fn emitWithProfile(self: LogDispatch, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) void {
-        // FIXME: ###, Switch to Zig persistence later
-        // store: {
-        //     mutex.lock();
-        //     defer mutex.unlock();
-        //     // Formatting may reinitialize logging; do not enqueue stale private text.
-        //     if (self.generation != log_dispatch.generation) break :store;
-        //     const logger = if (local_logger) |*value| value else break :store;
-        //     var context: Context = .{};
-        //     if (profile_id) |id| {
-        //         const value = std.mem.span(id);
-        //         if (value.len == 36) context = Context.init(value[0..36].*);
-        //     }
-        //     _ = logger.append(.{
-        //         .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-        //         .level = @fromBackingInt(@intCast(level)),
-        //         .context = context,
-        //         .message = std.mem.span(message),
-        //     }) catch false;
-        // }
-        // // Host code can reenter logging. Storage failures must not suppress it.
+        if (is_persistence_enabled) store: {
+            mutex.lock();
+            defer mutex.unlock();
+            // Formatting may reinitialize logging; do not enqueue stale private text.
+            if (self.generation != log_dispatch.generation) break :store;
+            const logger = if (local_logger) |*value| value else break :store;
+            var context: Context = .{};
+            if (profile_id) |id| {
+                const value = std.mem.span(id);
+                if (value.len == 36) context = Context.init(value[0..36].*);
+            }
+            _ = logger.append(.{
+                .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+                .level = @fromBackingInt(@intCast(level)),
+                .context = context,
+                .message = std.mem.span(message),
+            }) catch false;
+        }
+        // Host code can reenter logging. Storage failures must not suppress it.
         if (self.callback) |callback| callback(self.callback_ctx, profile_id, level, message);
     }
 };
