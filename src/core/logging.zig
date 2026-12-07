@@ -9,6 +9,7 @@ const api = @import("api.zig");
 const concurrency = @import("concurrency.zig");
 const portable_c = @import("portable_c");
 const privacy = @import("logging_privacy.zig");
+const uuid = @import("uuid.zig");
 
 // MARK: Public types and privacy helpers
 
@@ -265,15 +266,15 @@ fn partoutLog(
     dispatch.emit(level, message);
 }
 
-// The runtime schedules flushing off packet-processing threads and owns the path.
-fn partoutLogFlush(directory: [*:0]const u8) callconv(.c) bool {
+// The runtime schedules flushing off packet-processing threads and owns the file path.
+fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return false;
     if (logger.pending_bytes == 0) return true;
     var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
     defer threaded.deinit();
-    logger.flushDirectory(threaded.io(), std.mem.span(directory)) catch return false;
+    logger.flushFile(threaded.io(), std.mem.span(path)) catch return false;
     return true;
 }
 
@@ -339,9 +340,14 @@ pub const LocalLogger = struct {
     options: Options,
     pending: std.ArrayList([]u8) = .empty,
     pending_bytes: usize = 0,
-    directory: ?[]u8 = null,
-    file_sequence: u64 = 0,
+    path: ?[]u8 = null,
     file_offset: u64 = 0,
+
+    const Format = struct {
+        const global_profile = "GLOBAL";
+        const record = "{d} [{s}] [{s}] {s}\n";
+        const archive = "{s}.{d}.{s}";
+    };
 
     pub const Options = struct {
         max_level: Level = .info,
@@ -360,7 +366,7 @@ pub const LocalLogger = struct {
     pub fn deinit(self: *LocalLogger) void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.deinit(self.allocator);
-        if (self.directory) |directory| self.allocator.free(directory);
+        if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
     }
 
@@ -375,8 +381,8 @@ pub const LocalLogger = struct {
         if (!std.unicode.utf8ValidateSlice(record.message) or
             std.mem.indexOfScalar(u8, record.message, '\r') != null)
             return error.InvalidMessage;
-        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..36] else "GLOBAL";
-        const text = try self.allocator.print("{d} [{s}] [{s}] {s}\n", .{
+        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..36] else Format.global_profile;
+        const text = try self.allocator.print(Format.record, .{
             record.timestamp_ms, @tagName(record.level), profile, record.message,
         });
         errdefer self.allocator.free(text);
@@ -387,34 +393,26 @@ pub const LocalLogger = struct {
         return true;
     }
 
-    /// The directory is exclusively owned by this logger. Successful records are
-    /// removed from the queue; retries overwrite from the last acknowledged file offset.
+    /// The file and its archives are exclusively owned by this logger. Successful
+    /// records leave the queue; retries overwrite from the last acknowledged offset.
     /// This does not guarantee durability across process crashes or power loss.
-    pub fn flushDirectory(self: *LocalLogger, io: std.Io, directory: []const u8) !void {
+    pub fn flushFile(self: *LocalLogger, io: std.Io, path: []const u8) !void {
         if (self.pending_bytes == 0) return;
-        const dir = try std.Io.Dir.cwd().createDirPathOpen(io, directory, .{ .open_options = .{ .iterate = true } });
+        const dir = try std.Io.Dir.cwd().createDirPathOpen(io, std.fs.path.dirname(path) orelse ".", .{ .open_options = .{ .iterate = true } });
         defer dir.close(io);
-        const same_directory = if (self.directory) |previous| std.mem.eql(u8, previous, directory) else false;
-        if (!same_directory) {
-            // Discover the latest file only when opening a new destination.
-            const owned_directory = try self.allocator.dupe(u8, directory);
-            errdefer self.allocator.free(owned_directory);
-            var file_sequence: u64 = 0;
-            var iterator = dir.iterate();
-            while (try iterator.next(io)) |entry| {
-                if (entry.kind != .file) continue;
-                if (parseFileSequence(entry.name)) |value| file_sequence = @max(file_sequence, value);
-            }
-            var buffer: [64]u8 = undefined;
-            const file = try dir.createFile(io, try logFilename(&buffer, file_sequence), .{ .truncate = false });
+        const filename = std.fs.path.basename(path);
+        const same_path = if (self.path) |previous| std.mem.eql(u8, previous, path) else false;
+        if (!same_path) {
+            const owned_path = try self.allocator.dupe(u8, path);
+            errdefer self.allocator.free(owned_path);
+            const file = try dir.createFile(io, filename, .{ .truncate = false });
             defer file.close(io);
             const file_offset = try file.length(io);
-            if (self.directory) |previous| self.allocator.free(previous);
-            self.directory = owned_directory;
-            self.file_sequence = file_sequence;
+            if (self.path) |previous| self.allocator.free(previous);
+            self.path = owned_path;
             self.file_offset = file_offset;
         }
-        try self.pruneFiles(io, dir);
+        try self.pruneFiles(io, dir, filename);
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
@@ -423,12 +421,13 @@ pub const LocalLogger = struct {
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
             if (self.file_offset > 0 and (self.file_offset >= self.options.max_file_bytes or text.len > self.options.max_file_bytes - self.file_offset)) {
-                self.file_sequence = try std.math.add(u64, self.file_sequence, 1);
+                const archive = try self.allocator.print(Format.archive, .{ filename, portable_c.pp_time_unix_seconds(), try uuid.newId() });
+                defer self.allocator.free(archive);
+                try dir.rename(filename, dir, archive, io);
                 self.file_offset = 0;
+                try self.pruneFiles(io, dir, filename);
             }
-            if (self.file_offset == 0) try self.pruneFiles(io, dir);
-            var buffer: [64]u8 = undefined;
-            const file = try dir.createFile(io, try logFilename(&buffer, self.file_sequence), .{ .truncate = false });
+            const file = try dir.createFile(io, filename, .{ .truncate = false });
             defer file.close(io);
             try file.writePositionalAll(io, text, self.file_offset);
             const end = try std.math.add(u64, self.file_offset, text.len);
@@ -440,25 +439,35 @@ pub const LocalLogger = struct {
         }
     }
 
-    fn logFilename(buffer: []u8, file_sequence: u64) ![]const u8 {
-        return std.fmt.bufPrint(buffer, "partout-{d}.log", .{file_sequence});
+    fn isArchive(name: []const u8, filename: []const u8) bool {
+        if (!std.mem.startsWith(u8, name, filename) or name.len <= filename.len or name[filename.len] != '.') return false;
+        const suffix = name[filename.len + 1 ..];
+        const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return false;
+        _ = std.fmt.parseInt(i64, suffix[0..separator], 10) catch return false;
+        return uuid.isValid(suffix[separator + 1 ..]);
     }
 
-    fn parseFileSequence(name: []const u8) ?u64 {
-        if (!std.mem.startsWith(u8, name, "partout-") or !std.mem.endsWith(u8, name, ".log")) return null;
-        const digits = name[8 .. name.len - 4];
-        if (digits.len == 0 or (digits.len > 1 and digits[0] == '0')) return null;
-        for (digits) |digit| if (digit < '0' or digit > '9') return null;
-        return std.fmt.parseInt(u64, digits, 10) catch null;
-    }
-
-    fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir) !void {
-        var iterator = dir.iterate();
-        while (try iterator.next(io)) |entry| {
-            if (entry.kind != .file) continue;
-            const file_sequence = parseFileSequence(entry.name) orelse continue;
-            if (file_sequence < self.file_sequence and self.file_sequence - file_sequence >= self.options.max_files)
-                try dir.deleteFile(io, entry.name);
+    fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
+        // Keep the current file plus the newest archives, including Swift archives.
+        while (true) {
+            var count: u64 = 0;
+            var oldest: ?[]u8 = null;
+            defer if (oldest) |name| self.allocator.free(name);
+            var oldest_time: i96 = std.math.maxInt(i96);
+            var iterator = dir.iterate();
+            while (try iterator.next(io)) |entry| {
+                if (entry.kind != .file or !isArchive(entry.name, filename)) continue;
+                count += 1;
+                const modified = (try dir.statFile(io, entry.name, .{})).mtime.nanoseconds;
+                if (oldest == null or modified < oldest_time) {
+                    const name = try self.allocator.dupe(u8, entry.name);
+                    if (oldest) |previous| self.allocator.free(previous);
+                    oldest = name;
+                    oldest_time = modified;
+                }
+            }
+            if (count < self.options.max_files) return;
+            if (oldest) |name| try dir.deleteFile(io, name);
         }
     }
 };

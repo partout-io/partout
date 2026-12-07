@@ -65,11 +65,12 @@ void partout_init(const partout_init_args *args);
  * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
 
-/* Synchronously writes queued records to rotating log files in directory,
- * creating the directory when needed. Use a directory exclusive to this process.
+/* Synchronously writes queued records to path, creating parent directories.
+ * Rotation renames it to <path>.<Unix seconds>.<UUID>. The file and its archives
+ * must be exclusive to this process.
  * Returns false if logging is uninitialized or writing fails; unwritten records
  * remain queued for retry. This call performs file I/O and blocks log writers. */
-bool partout_log_flush(const char *directory);
+bool partout_log_flush(const char *path);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
  * The caller must free the returned string. NULL means no result was produced. */

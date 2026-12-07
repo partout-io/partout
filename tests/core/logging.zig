@@ -7,6 +7,7 @@ const partout_c = @import("partout_c");
 
 const api = @import("source").core_api;
 const logging = @import("source").core_logging;
+const uuid = @import("source").core_uuid;
 
 const CapturingLogger = struct {
     var message: [256]u8 = undefined;
@@ -519,7 +520,7 @@ test "runtime text is persisted and forwarded unchanged after severity filtering
     for ([_]bool{ false, true }) |private_data| {
         var tmp = std.testing.tmpDir(.{ .iterate = true });
         defer tmp.cleanup();
-        const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+        const path = try logFilePath(tmp.dir);
         defer std.testing.allocator.free(path);
         var args = std.mem.zeroes(partout_c.partout_init_args);
         args.log_level = partout_c.PartoutLogLevelInfo;
@@ -533,11 +534,11 @@ test "runtime text is persisted and forwarded unchanged after severity filtering
         partout_c.partout_log(-1, "invalid");
         try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
         try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "blocked", .data = "" });
-        const blocked = try std.fmt.allocPrintSentinel(std.testing.allocator, "{s}/blocked", .{path}, 0);
+        const blocked = try std.fmt.allocPrintSentinel(std.testing.allocator, "{s}/blocked/log", .{std.fs.path.dirname(path).?}, 0);
         defer std.testing.allocator.free(blocked);
         try std.testing.expect(!partout_c.partout_log_flush(blocked.ptr));
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-        const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(1024));
+        const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
         defer std.testing.allocator.free(contents);
         try std.testing.expect(std.mem.indexOf(u8, contents, message) != null);
         try std.testing.expect(std.mem.indexOf(u8, contents, "filtered") == null);
@@ -551,14 +552,14 @@ test "runtime text is persisted and forwarded unchanged after severity filtering
 test "local storage works without a runtime callback" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     logging.init(.info, false, null, null);
     defer logging.deinit();
     try std.testing.expect(logging.hasLogger());
     logging.writeCStringWithProfile("11111111-1111-1111-1111-111111111111", .info, "local only");
     try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-    const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(1024));
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
     defer std.testing.allocator.free(contents);
     try std.testing.expect(std.mem.indexOf(u8, contents, "[11111111-1111-1111-1111-111111111111] local only") != null);
 }
@@ -601,7 +602,7 @@ test "local logger filters before validating or buffering and copies identity" {
 test "local logger bounds its queue and reuses capacity after flushing" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 40 });
     defer logger.deinit();
@@ -610,20 +611,20 @@ test "local logger bounds its queue and reuses capacity after flushing" {
     _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "a" });
     _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "b" });
     try std.testing.expectError(error.PendingFull, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "c" }));
-    try logger.flushDirectory(std.testing.io, path);
+    try logger.flushFile(std.testing.io, path);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
     _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "c" });
-    try logger.flushDirectory(std.testing.io, path);
-    const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(100));
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] a\n0 [info] [GLOBAL] b\n0 [info] [GLOBAL] c\n", contents);
     try std.testing.expectEqual(@as(usize, 0), other.pending_bytes);
 }
 
-test "local logger rotates UTF-8 bytes retains files and resumes" {
+test "local logger uses Swift archive names retains files and resumes" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "unrelated.log", .data = "keep" });
     const options = logging.LocalLogger.Options{ .max_file_bytes = 22, .max_files = 2 };
@@ -632,19 +633,19 @@ test "local logger rotates UTF-8 bytes retains files and resumes" {
     for ([_][]const u8{ "éé", "ab", "oversized" }) |message| {
         _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = message });
     }
-    try logger.flushDirectory(std.testing.io, path);
-    try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, "partout-0.log", .{}));
-    const oversized = try tmp.dir.readFileAlloc(std.testing.io, "partout-2.log", std.testing.allocator, .limited(100));
+    try logger.flushFile(std.testing.io, path);
+    const oversized = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(oversized);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] oversized\n", oversized);
+    try expectArchive(tmp.dir, "0 [info] [GLOBAL] ab\n");
     var resumed = try logging.LocalLogger.init(std.testing.allocator, options);
     defer resumed.deinit();
     _ = try resumed.append(.{ .timestamp_ms = 0, .level = .info, .message = "end" });
-    try resumed.flushDirectory(std.testing.io, path);
-    try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, "partout-1.log", .{}));
-    const last = try tmp.dir.readFileAlloc(std.testing.io, "partout-3.log", std.testing.allocator, .limited(100));
+    try resumed.flushFile(std.testing.io, path);
+    const last = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(last);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] end\n", last);
+    try expectArchive(tmp.dir, "0 [info] [GLOBAL] oversized\n");
     const unrelated = try tmp.dir.readFileAlloc(std.testing.io, "unrelated.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(unrelated);
     try std.testing.expectEqualStrings("keep", unrelated);
@@ -653,17 +654,17 @@ test "local logger rotates UTF-8 bytes retains files and resumes" {
 test "local logger file failure leaves pending data for retry" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    try tmp.dir.createDir(std.testing.io, "partout-0.log", .default_dir);
+    try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
     _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "retry" });
-    if (logger.flushDirectory(std.testing.io, path)) |_| return error.ExpectedFailure else |_| {}
+    if (logger.flushFile(std.testing.io, path)) |_| return error.ExpectedFailure else |_| {}
     try std.testing.expect(logger.pending_bytes > 0);
-    try tmp.dir.deleteDir(std.testing.io, "partout-0.log");
-    try logger.flushDirectory(std.testing.io, path);
-    const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(100));
+    try tmp.dir.deleteDir(std.testing.io, "tunnel.log");
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] retry\n", contents);
 }
@@ -689,7 +690,7 @@ test "partial flush acknowledges only complete records and preserves order" {
     };
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
@@ -700,10 +701,10 @@ test "partial flush acknowledges only complete records and preserves order" {
     var vtable = std.testing.io.vtable.*;
     vtable.fileSetLength = Fault.setLength;
     const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
-    try std.testing.expectError(error.InputOutput, logger.flushDirectory(faulty_io, path));
+    try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
     try std.testing.expectEqual(@as(usize, 2), logger.pending.items.len);
-    try logger.flushDirectory(std.testing.io, path);
-    const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(1024));
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] one\n2 [err] [GLOBAL] two\n3 [info] [GLOBAL] three\n", contents);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
@@ -725,10 +726,10 @@ test "directory flush retries partial and unacknowledged writes across calls" {
         for ([_]bool{ false, true }) |rotate| {
             var tmp = std.testing.tmpDir(.{ .iterate = true });
             defer tmp.cleanup();
-            const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+            const path = try logFilePath(tmp.dir);
             defer std.testing.allocator.free(path);
             if (rotate) {
-                const file = try tmp.dir.createFile(std.testing.io, "partout-0.log", .{});
+                const file = try tmp.dir.createFile(std.testing.io, "tunnel.log", .{});
                 defer file.close(std.testing.io);
                 try file.setLength(std.testing.io, 5 * 1024 * 1024);
             }
@@ -736,28 +737,80 @@ test "directory flush retries partial and unacknowledged writes across calls" {
             defer logger.deinit();
             if (!rotate) {
                 _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "before" });
-                try logger.flushDirectory(std.testing.io, path);
+                try logger.flushFile(std.testing.io, path);
             }
             _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "retry" });
             var vtable = std.testing.io.vtable.*;
             if (partial) vtable.fileWritePositional = Fault.write else vtable.fileSetLength = Fault.setLength;
             const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
-            try std.testing.expectError(error.InputOutput, logger.flushDirectory(faulty_io, path));
-            try std.testing.expectError(error.InputOutput, logger.flushDirectory(faulty_io, path));
+            try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
+            try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
             try std.testing.expect(logger.pending_bytes > 0);
-            try logger.flushDirectory(std.testing.io, path);
+            try logger.flushFile(std.testing.io, path);
             try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
-            const contents = try tmp.dir.readFileAlloc(std.testing.io, if (rotate) "partout-1.log" else "partout-0.log", std.testing.allocator, .limited(1024));
+            const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
             defer std.testing.allocator.free(contents);
             try std.testing.expectEqualStrings(if (rotate) "1 [info] [GLOBAL] retry\n" else "0 [info] [GLOBAL] before\n1 [info] [GLOBAL] retry\n", contents);
 
-            const other_path = try std.fs.path.join(std.testing.allocator, &.{ path, "other" });
+            const other_path = try std.fs.path.join(std.testing.allocator, &.{ std.fs.path.dirname(path).?, "other", "tunnel.log" });
             defer std.testing.allocator.free(other_path);
             _ = try logger.append(.{ .timestamp_ms = 2, .level = .info, .message = "other" });
-            try logger.flushDirectory(std.testing.io, other_path);
-            const other = try tmp.dir.readFileAlloc(std.testing.io, "other/partout-0.log", std.testing.allocator, .limited(1024));
+            try logger.flushFile(std.testing.io, other_path);
+            const other = try tmp.dir.readFileAlloc(std.testing.io, "other/tunnel.log", std.testing.allocator, .limited(1024));
             defer std.testing.allocator.free(other);
             try std.testing.expectEqualStrings("2 [info] [GLOBAL] other\n", other);
         }
     }
+}
+
+fn logFilePath(dir: std.Io.Dir) ![:0]u8 {
+    const directory = try dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(directory);
+    return std.testing.allocator.printSentinel("{s}/tunnel.log", .{directory}, 0);
+}
+
+fn expectArchive(dir: std.Io.Dir, expected: []const u8) !void {
+    var count: usize = 0;
+    var iterator = dir.iterate();
+    while (try iterator.next(std.testing.io)) |entry| {
+        if (!std.mem.startsWith(u8, entry.name, "tunnel.log.")) continue;
+        const suffix = entry.name["tunnel.log.".len..];
+        const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return error.InvalidArchiveName;
+        _ = try std.fmt.parseInt(i64, suffix[0..separator], 10);
+        try std.testing.expect(uuid.isValid(suffix[separator + 1 ..]));
+        const contents = try dir.readFileAlloc(std.testing.io, entry.name, std.testing.allocator, .limited(100));
+        defer std.testing.allocator.free(contents);
+        try std.testing.expectEqualStrings(expected, contents);
+        count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 1), count);
+}
+
+test "local logger resumes Swift current file and retains its archive" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    const archive = "tunnel.log.1700000000.12345678-1234-4234-8234-123456789ABC";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = archive, .data = "Swift archive\n" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log", .data = "Swift current\n" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log.notes", .data = "keep" });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_files = 2 });
+    defer logger.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "Zig" });
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings("Swift current\n0 [info] [GLOBAL] Zig\n", contents);
+    const archived = try tmp.dir.readFileAlloc(std.testing.io, archive, std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(archived);
+    try std.testing.expectEqualStrings("Swift archive\n", archived);
+    // A one-file limit removes archives, but never similarly named non-log files.
+    logger.options.max_files = 1;
+    _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "next" });
+    try logger.flushFile(std.testing.io, path);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, archive, .{}));
+    const notes = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log.notes", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(notes);
+    try std.testing.expectEqualStrings("keep", notes);
 }
