@@ -149,6 +149,7 @@ pub fn hasLogger() bool {
     return local_logger != null;
 }
 
+pub const prepareArguments = privacy.prepareArguments;
 pub const sensitive = privacy.sensitive;
 pub const redacted_value = privacy.redacted_value;
 
@@ -170,7 +171,7 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const prepared = privacy.prepareArguments(
+    const prepared = prepareArguments(
         allocator,
         args,
         target.private_data,
