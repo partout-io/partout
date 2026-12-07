@@ -4,12 +4,14 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const build_options = @import("build_options");
 
 const api = @import("api.zig");
 const concurrency = @import("concurrency.zig");
-const util = @import("util.zig");
-const models = @import("logging_models.zig");
+const portable_c = @import("portable_c");
+const privacy = @import("logging_privacy.zig");
+const uuid = @import("uuid.zig");
+
+// MARK: Public types and privacy helpers
 
 /// Log severity values exposed through the C ABI.
 pub const Level = enum(c_int) {
@@ -24,6 +26,23 @@ pub const Level = enum(c_int) {
     /// Protocol traces and detailed diagnostics; never routine counters.
     debug = 4,
 };
+
+/// Logger callback registered by the host application.
+///
+/// Profile UUID and unprefixed message are borrowed zero-terminated strings.
+/// A null profile UUID denotes a global record.
+const Callback = *const fn (
+    ctx: ?*anyopaque,
+    profile_id: ?[*:0]const u8,
+    level: c_int,
+    message: [*:0]const u8,
+) callconv(.c) void;
+
+const prepareArguments = privacy.prepareArguments;
+pub const sensitive = privacy.sensitive;
+pub const redacted_value = privacy.redacted_value;
+
+// MARK: Connection context
 
 /// Immutable identity copied across asynchronous execution boundaries.
 /// A scope is thread-local and must be restored before returning to a caller.
@@ -43,7 +62,7 @@ pub const Context = struct {
     }
 };
 
-pub const Scope = struct {
+const Scope = struct {
     previous: Context,
 
     pub fn leave(self: Scope) void {
@@ -57,53 +76,36 @@ pub fn currentContext() Context {
     return current_context;
 }
 
-const Logger = *const fn (
-    ctx: ?*anyopaque,
-    profile_id: ?[*:0]const u8,
-    level: c_int,
-    message: [*:0]const u8,
-) callconv(.c) void;
+// MARK: Global configuration and lifecycle
 
-/// Logger callback registered by the host application.
-///
-/// Profile UUID and unprefixed message are borrowed zero-terminated strings.
-/// A null profile UUID denotes a global record.
-pub const Callback = ?Logger;
+// FIXME: ###, Switch to Zig persistence later
+const is_persistence_enabled = false;
 
 var mutex: concurrency.Mutex = .{};
-var logs_private_data: bool = false;
-var max_level: Level = .debug;
-var external_logger_ctx: ?*anyopaque = null;
-var external_logger: Callback = null;
-
-/// C ABI entry point used by foreign callers to forward a log message.
-fn partoutLog(
-    level: c_int,
-    message: [*:0]const u8,
-) callconv(.c) void {
-    const target = loggerForLevel(level) orelse return;
-    target.writeCurrent(level, message);
-}
-
-comptime {
-    @export(&partoutLog, .{ .name = "partout_log" });
-}
+var log_dispatch: LogDispatch = .{};
+var local_logger: ?LocalLogger = null;
 
 /// Configures global logging state.
 ///
 /// `private_data` records whether callers permit sensitive values in logs.
-/// Passing a null `logger` disables logging.
+/// The optional callback receives the same processed text as local storage.
+/// Flush before reinitializing; initialization replaces the local queue.
 pub fn init(
     level: Level,
     private_data: bool,
-    logger: Callback,
-    logger_ctx: ?*anyopaque,
+    max_age_seconds: ?u64,
+    callback: ?Callback,
+    callback_ctx: ?*anyopaque,
 ) void {
     mutex.lock();
-    max_level = level;
-    logs_private_data = private_data;
-    external_logger = logger;
-    external_logger_ctx = logger_ctx;
+    if (local_logger) |*previous| previous.deinit();
+    local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level, .max_age_seconds = max_age_seconds }) catch unreachable;
+    log_dispatch = .{
+        .generation = log_dispatch.generation +% 1,
+        .private_data = private_data,
+        .callback = callback,
+        .callback_ctx = callback_ctx,
+    };
     mutex.unlock();
 
     write(.notice, "Partout initialized");
@@ -113,30 +115,26 @@ pub fn init(
 pub fn deinit() void {
     mutex.lock();
     defer mutex.unlock();
-    logs_private_data = false;
-    max_level = .debug;
-    external_logger_ctx = null;
-    external_logger = null;
+    if (local_logger) |*logger| logger.deinit();
+    local_logger = null;
+    log_dispatch = .{ .generation = log_dispatch.generation +% 1 };
 }
 
 /// Reports whether logging sensitive values is currently allowed.
 pub fn logsPrivateData() bool {
     mutex.lock();
     defer mutex.unlock();
-    return logs_private_data;
+    return log_dispatch.private_data;
 }
 
-/// Reports whether a host logger callback is currently installed.
+/// Reports whether an active logging destination is configured.
 pub fn hasLogger() bool {
     mutex.lock();
     defer mutex.unlock();
-    return external_logger != null;
+    return if (is_persistence_enabled) local_logger != null else log_dispatch.callback != null;
 }
 
-/// Marks a value as sensitive so `writef` applies the current privacy policy.
-pub fn sensitive(value: anytype) SensitiveValue(@TypeOf(value)) {
-    return .{ .value = value };
-}
+// MARK: Writing messages
 
 /// Writes a core log message.
 ///
@@ -152,20 +150,20 @@ pub fn write(level: Level, message: [:0]const u8) void {
 /// Adapted arguments use the `{s}` format specifier. Rejected levels
 /// return before allocating or invoking any formatting helpers.
 pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
-    const target = loggerForLevel(@backingInt(level)) orelse return;
+    const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
     const prepared = prepareArguments(
         allocator,
         args,
-        target.private_data,
+        dispatch.private_data,
     ) catch return;
     const message = allocator.printSentinel(fmt, prepared, 0) catch return;
-    target.writeCurrent(@backingInt(level), message.ptr);
+    dispatch.emit(@backingInt(level), message.ptr);
 }
 
-/// Forwards a borrowed C string directly to the configured C logger.
+/// Writes a borrowed C string to local storage and the runtime callback.
 pub fn writeCString(level: Level, message: [*:0]const u8) void {
     partoutLog(@backingInt(level), message);
 }
@@ -173,9 +171,25 @@ pub fn writeCString(level: Level, message: [*:0]const u8) void {
 /// Forwards borrowed strings with explicit identity, without changing thread context.
 /// A null profile ID denotes a global record. Strings live through the callback.
 pub fn writeCStringWithProfile(profile_id: ?[*:0]const u8, level: Level, message: [*:0]const u8) void {
-    const target = loggerForLevel(@backingInt(level)) orelse return;
-    target.write(profile_id, @backingInt(level), message);
+    const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
+    dispatch.emitWithProfile(profile_id, @backingInt(level), message);
 }
+
+pub fn writeAndFailDebug(message: [:0]const u8) void {
+    write(.err, message);
+    if (builtin.mode == .debug) {
+        @panic(message);
+    }
+}
+
+fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
+    writef(.err, fmt, args);
+    if (builtin.mode == .debug) {
+        std.debug.panic(fmt, args);
+    }
+}
+
+// MARK: Profile and duration formatting
 
 /// Logs a profile using the structured layout of the legacy Apple runtime.
 pub fn writeProfile(level: Level, profile: *const api.Profile) void {
@@ -192,7 +206,7 @@ pub fn writeProfile(level: Level, profile: *const api.Profile) void {
 /// The prefix matches the profile logging used by the legacy Apple runtime:
 /// `+` denotes an active module and `-` an inactive one. Module descriptions
 /// follow the configured private-data policy used by `writef`.
-pub fn writeProfileModules(level: Level, profile: *const api.Profile) void {
+fn writeProfileModules(level: Level, profile: *const api.Profile) void {
     write(level, "\tModules:");
     for (profile.modules) |*module| {
         const prefix: [:0]const u8 = if (api.isActiveProfileModule(
@@ -200,63 +214,9 @@ pub fn writeProfileModules(level: Level, profile: *const api.Profile) void {
             api.moduleId(module),
         )) "+" else "-";
         switch (module.*) {
-            .DNS => |*value| writeProfileModule(level, prefix, "DNSModule", value),
-            .HTTPProxy => |*value| writeProfileModule(level, prefix, "HTTPProxyModule", value),
-            .IP => |*value| writeProfileModule(level, prefix, "IPModule", value),
-            .OnDemand => |*value| writeProfileModule(level, prefix, "OnDemandModule", value),
-            .OpenVPN => |*value| writeProfileModule(level, prefix, "OpenVPNModule", value),
-            .WireGuard => |*value| writeProfileModule(level, prefix, "WireGuardModule", value),
+            inline else => |*value, tag| writef(level, "\t\t{s} " ++ @tagName(tag) ++ "Module: {s}", .{ prefix, value }),
         }
     }
-}
-
-pub fn writeAndFailDebug(message: [:0]const u8) void {
-    write(.err, message);
-    if (builtin.mode == .debug) {
-        @panic(message);
-    }
-}
-
-pub fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
-    writef(.err, fmt, args);
-    if (builtin.mode == .debug) {
-        std.debug.panic(fmt, args);
-    }
-}
-
-// Snapshot callback ownership and privacy together, then release the lock before
-// formatting or invoking host code.
-const LogTarget = struct {
-    logger: Logger,
-    logger_ctx: ?*anyopaque,
-    private_data: bool,
-
-    fn write(self: LogTarget, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) void {
-        self.logger(self.logger_ctx, profile_id, level, message);
-    }
-
-    fn writeCurrent(self: LogTarget, level: c_int, message: [*:0]const u8) void {
-        const context = current_context;
-        const profile_id: ?[*:0]const u8 = if (context.profile_id) |*id| id else null;
-        self.write(profile_id, level, message);
-    }
-};
-
-fn loggerForLevel(level: c_int) ?LogTarget {
-    mutex.lock();
-    defer mutex.unlock();
-    if (level > @backingInt(max_level)) return null;
-    const logger = external_logger orelse return null;
-    return .{ .logger = logger, .logger_ctx = external_logger_ctx, .private_data = logs_private_data };
-}
-
-fn writeProfileModule(
-    level: Level,
-    prefix: [:0]const u8,
-    comptime name: [:0]const u8,
-    value: anytype,
-) void {
-    writef(level, "\t\t{s} " ++ name ++ ": {s}", .{ prefix, value });
 }
 
 /// Writes a duration in seconds using a compact `h`, `m`, and `s`
@@ -266,8 +226,8 @@ pub fn logTimeSeconds(
     comptime prefix: []const u8,
     seconds: f64,
 ) void {
-    const ticks: u64 = if (seconds > 0) @intFromFloat(seconds) else 0;
-    logTimeTicks(level, prefix, ticks);
+    const total_seconds: u64 = if (seconds > 0) @intFromFloat(seconds) else 0;
+    writeDuration(level, prefix, total_seconds);
 }
 
 /// Writes a duration in milliseconds using a compact `h`, `m`, and `s`
@@ -277,281 +237,229 @@ pub fn logTimeMs(
     comptime prefix: []const u8,
     milliseconds: u64,
 ) void {
-    logTimeTicks(level, prefix, milliseconds / 1000);
+    writeDuration(level, prefix, milliseconds / 1000);
 }
 
-fn logTimeTicks(
+fn writeDuration(
     level: Level,
     comptime prefix: []const u8,
-    ticks: u64,
+    total_seconds: u64,
 ) void {
-    const hours = ticks / 3600;
-    const minutes = (ticks % 3600) / 60;
-    const seconds = ticks % 60;
-    if (hours > 0 and minutes > 0 and seconds > 0) {
-        writef(level, prefix ++ "{d}h{d}m{d}s", .{ hours, minutes, seconds });
-    } else if (hours > 0 and minutes > 0) {
-        writef(level, prefix ++ "{d}h{d}m", .{ hours, minutes });
-    } else if (hours > 0 and seconds > 0) {
-        writef(level, prefix ++ "{d}h{d}s", .{ hours, seconds });
-    } else if (minutes > 0 and seconds > 0) {
-        writef(level, prefix ++ "{d}m{d}s", .{ minutes, seconds });
-    } else if (hours > 0) {
-        writef(level, prefix ++ "{d}h", .{hours});
-    } else if (minutes > 0) {
-        writef(level, prefix ++ "{d}m", .{minutes});
-    } else {
-        writef(level, prefix ++ "{d}s", .{seconds});
+    const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
+    const hours = total_seconds / 3600;
+    const minutes = (total_seconds % 3600) / 60;
+    const seconds = total_seconds % 60;
+    var buffer: [prefix.len + 32]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    writer.print(prefix, .{}) catch unreachable;
+    if (hours > 0) writer.print("{d}h", .{hours}) catch unreachable;
+    if (minutes > 0) writer.print("{d}m", .{minutes}) catch unreachable;
+    if (seconds > 0 or total_seconds == 0) writer.print("{d}s", .{seconds}) catch unreachable;
+    writer.writeByte(0) catch unreachable;
+    dispatch.emit(@backingInt(level), buffer[0 .. writer.end - 1 :0].ptr);
+}
+
+// MARK: Runtime C ABI
+
+/// C ABI entry point used by foreign callers to forward a log message.
+fn partoutLog(
+    level: c_int,
+    message: [*:0]const u8,
+) callconv(.c) void {
+    const dispatch = dispatchForLevel(level) orelse return;
+    dispatch.emit(level, message);
+}
+
+// The runtime schedules flushing off packet-processing threads and owns the file path.
+fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
+    mutex.lock();
+    defer mutex.unlock();
+    const logger = if (local_logger) |*value| value else return false;
+    if (logger.pending_bytes == 0) return true;
+    var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
+    defer threaded.deinit();
+    logger.flushFile(threaded.io(), std.mem.span(path)) catch return false;
+    return true;
+}
+
+comptime {
+    @export(&partoutLog, .{ .name = "partout_log" });
+    @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
+}
+
+// MARK: Dispatch to local storage and the runtime
+
+fn dispatchForLevel(level: c_int) ?LogDispatch {
+    mutex.lock();
+    defer mutex.unlock();
+    if (!is_persistence_enabled and log_dispatch.callback == null) return null;
+    const logger = if (local_logger) |*value| value else return null;
+    if (level < 0 or level > @backingInt(logger.options.max_level)) return null;
+    return log_dispatch;
+}
+
+// A dispatch is a snapshot of callback ownership and privacy. Formatting and
+// callbacks run without the mutex.
+const LogDispatch = struct {
+    generation: u64 = 0,
+    private_data: bool = false,
+    callback: ?Callback = null,
+    callback_ctx: ?*anyopaque = null,
+
+    fn emit(self: LogDispatch, level: c_int, message: [*:0]const u8) void {
+        const context = current_context;
+        const profile_id: ?[*:0]const u8 = if (context.profile_id) |*id| id else null;
+        self.emitWithProfile(profile_id, level, message);
     }
-}
 
-pub const redacted_value = "<redacted>";
-
-fn SensitiveValue(comptime T: type) type {
-    return struct {
-        value: T,
-
-        pub fn logging_formatter(
-            allocator: std.mem.Allocator,
-            wrapped: @This(),
-        ) ![]const u8 {
-            return formatExplicitSensitive(allocator, wrapped.value);
+    fn emitWithProfile(self: LogDispatch, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) void {
+        if (is_persistence_enabled) store: {
+            mutex.lock();
+            defer mutex.unlock();
+            // Formatting may reinitialize logging; do not enqueue stale private text.
+            if (self.generation != log_dispatch.generation) break :store;
+            const logger = if (local_logger) |*value| value else break :store;
+            var context: Context = .{};
+            if (profile_id) |id| {
+                const value = std.mem.span(id);
+                if (value.len == 36) context = Context.init(value[0..36].*);
+            }
+            _ = logger.append(.{
+                .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+                .level = @fromBackingInt(@intCast(level)),
+                .context = context,
+                .message = std.mem.span(message),
+            }) catch false;
         }
-    };
-}
-
-const ModelAdapter = models.Adapter;
-
-const LogFormat = union(enum) {
-    declared,
-    model: ModelAdapter,
-    optional,
-    array,
-    dictionary,
-    dereference,
+        // Host code can reenter logging. Storage failures must not suppress it.
+        if (self.callback) |callback| callback(self.callback_ctx, profile_id, level, message);
+    }
 };
 
-fn prepareArguments(
+// MARK: Local persistence
+
+/// Independent bounded queue and rotating files. Callers redact messages,
+/// serialize access, and schedule flushing away from packet processing.
+pub const LocalLogger = struct {
     allocator: std.mem.Allocator,
-    args: anytype,
-    private_data: bool,
-) !PreparedArguments(@TypeOf(args)) {
-    const Args = @TypeOf(args);
-    const args_info = @typeInfo(Args).@"struct";
-    var prepared: PreparedArguments(Args) = undefined;
-    inline for (args_info.field_names, args_info.field_types) |name, FieldType| {
-        const value = @field(args, name);
-        @field(prepared, name) = if (comptime logFormat(FieldType) != null)
-            if (!private_data and isSensitive(FieldType))
-                redacted_value
-            else
-                try forLog(allocator, value, private_data)
-        else
-            value;
+    options: Options,
+    pending: std.ArrayList([]u8) = .empty,
+    pending_bytes: usize = 0,
+    path: ?[]u8 = null,
+    file_offset: u64 = 0,
+
+    const Format = struct {
+        const global_profile = "GLOBAL";
+        const record = "{d} [{s}] [{s}] {s}\n";
+        const archive = "{s}.{d}.{s}";
+    };
+
+    pub const Options = struct {
+        max_level: Level = .info,
+        max_pending_bytes: usize = 256 * 1024,
+        max_file_bytes: u64 = 5 * 1024 * 1024,
+        /// Archive age by modification time; null preserves all archives.
+        max_age_seconds: ?u64 = null,
+    };
+
+    pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
+        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0)
+            return error.InvalidOptions;
+        return .{ .allocator = allocator, .options = options };
     }
-    return prepared;
-}
 
-fn PreparedArguments(comptime Args: type) type {
-    const args_info = @typeInfo(Args).@"struct";
-    var names: [args_info.field_names.len][]const u8 = undefined;
-    var types: [args_info.field_names.len]type = undefined;
-    for (args_info.field_names, args_info.field_types, 0..) |name, FieldType, index| {
-        names[index] = name;
-        types[index] = if (logFormat(FieldType) != null)
-            []const u8
-        else
-            runtimeType(FieldType);
+    /// Does not implicitly flush; flush before replacing the logger.
+    pub fn deinit(self: *LocalLogger) void {
+        for (self.pending.items) |text| self.allocator.free(text);
+        self.pending.deinit(self.allocator);
+        if (self.path) |path| self.allocator.free(path);
+        self.* = undefined;
     }
-    if (args_info.is_tuple) return @Tuple(&types);
-    return @Struct(.auto, null, &names, &types, &@splat(.{}));
-}
 
-fn runtimeType(comptime T: type) type {
-    return switch (@typeInfo(T)) {
-        .comptime_int => i128,
-        .comptime_float => f128,
-        else => T,
-    };
-}
-
-fn logFormat(comptime T: type) ?LogFormat {
-    if (std.meta.hasFn(T, "logging_formatter")) return .declared;
-    if (models.adapter(T)) |adapter| return .{ .model = adapter };
-    return switch (@typeInfo(T)) {
-        .optional => |optional| if (logFormat(optional.child) != null)
-            .optional
-        else
-            null,
-        .array => |array| if (isCollectionElement(array.child))
-            .array
-        else
-            null,
-        .pointer => |pointer| switch (pointer.size) {
-            .one => if (logFormat(pointer.child) != null)
-                .dereference
-            else
-                null,
-            .slice => if (isCollectionElement(pointer.child)) .array else null,
-            .many, .c => null,
-        },
-        .@"struct" => if (isDictionary(T)) .dictionary else null,
-        else => null,
-    };
-}
-
-fn isSensitive(comptime T: type) bool {
-    if (models.adapter(T)) |adapter| return adapter != .summary;
-    return switch (@typeInfo(T)) {
-        .optional => |info| isSensitive(info.child),
-        .pointer => |info| if (info.size == .one) isSensitive(info.child) else true,
-        else => true,
-    };
-}
-
-fn forLog(
-    allocator: std.mem.Allocator,
-    value: anytype,
-    private_data: bool,
-) ![]const u8 {
-    const T = @TypeOf(value);
-    const format = comptime logFormat(T) orelse
-        @compileError("unsupported type passed to forLog()");
-    return switch (format) {
-        .declared => T.logging_formatter(allocator, value),
-        .model => |adapter| formatWithAdapter(allocator, value, adapter, private_data),
-        .optional => if (value) |unwrapped|
-            forLog(allocator, unwrapped, private_data)
-        else
-            "null",
-        .array => switch (@typeInfo(T)) {
-            .array => formatArray(allocator, &value),
-            .pointer => formatArray(allocator, value),
-            else => @compileError("array log format requires an array or pointer type"),
-        },
-        .dictionary => formatDictionary(allocator, &value),
-        .dereference => forLog(allocator, value.*, private_data),
-    };
-}
-
-fn formatWithAdapter(
-    allocator: std.mem.Allocator,
-    value: anytype,
-    comptime adapter: ModelAdapter,
-    private_data: bool,
-) ![]const u8 {
-    return switch (adapter) {
-        .raw => value.raw,
-        .raw_alloc => value.rawAlloc(allocator),
-        .pem => value.pem,
-        .hex => value.hexAlloc(allocator),
-        .ip_settings => formatIPSettings(allocator, value),
-        .summary => if (private_data) util.encodeJsonValue(allocator, value) else models.summary(allocator, value),
-        .json => util.encodeJsonValue(allocator, value),
-    };
-}
-
-fn formatExplicitSensitive(
-    allocator: std.mem.Allocator,
-    value: anytype,
-) ![]const u8 {
-    const T = @TypeOf(value);
-    if (comptime logFormat(T) != null) return forLog(allocator, value, true);
-    if (comptime isString(T)) return allocator.dupe(u8, value);
-    return allocator.print("{any}", .{value});
-}
-
-fn formatIPSettings(
-    allocator: std.mem.Allocator,
-    value: api.IPSettings,
-) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    errdefer output.deinit();
-    const writer = &output.writer;
-    try writer.writeAll("addrs ");
-    try writeArray(writer, allocator, value.subnets);
-    try writer.writeAll(", includedRoutes=");
-    try writeArray(writer, allocator, value.included_routes);
-    try writer.writeAll(", excludedRoutes=");
-    try writeArray(writer, allocator, value.excluded_routes);
-    return output.toOwnedSlice();
-}
-
-fn formatArray(
-    allocator: std.mem.Allocator,
-    values: anytype,
-) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    errdefer output.deinit();
-    try writeArray(&output.writer, allocator, values);
-    return output.toOwnedSlice();
-}
-
-fn writeArray(
-    writer: *std.Io.Writer,
-    allocator: std.mem.Allocator,
-    values: anytype,
-) !void {
-    try writer.writeByte('[');
-    for (values, 0..) |value, index| {
-        if (index > 0) try writer.writeAll(", ");
-        try writeDebug(writer, allocator, value);
+    /// Copies accepted messages. Filtered levels return before validation/allocation.
+    pub fn append(self: *LocalLogger, record: struct {
+        timestamp_ms: i64,
+        level: Level,
+        context: Context = .{},
+        message: []const u8,
+    }) !bool {
+        if (@backingInt(record.level) > @backingInt(self.options.max_level)) return false;
+        if (!std.unicode.utf8ValidateSlice(record.message) or
+            std.mem.indexOfScalar(u8, record.message, '\r') != null)
+            return error.InvalidMessage;
+        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..36] else Format.global_profile;
+        const text = try self.allocator.print(Format.record, .{
+            record.timestamp_ms, @tagName(record.level), profile, record.message,
+        });
+        errdefer self.allocator.free(text);
+        if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
+        if (text.len > self.options.max_pending_bytes - self.pending_bytes) return error.PendingFull;
+        try self.pending.append(self.allocator, text);
+        self.pending_bytes += text.len;
+        return true;
     }
-    try writer.writeByte(']');
-}
 
-fn formatDictionary(
-    allocator: std.mem.Allocator,
-    dictionary: anytype,
-) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    errdefer output.deinit();
-    const writer = &output.writer;
-    try writer.writeByte('[');
-    var iterator = dictionary.iterator();
-    var index: usize = 0;
-    while (iterator.next()) |entry| : (index += 1) {
-        if (index > 0) try writer.writeAll(", ");
-        try writeDebug(writer, allocator, entry.key_ptr.*);
-        try writer.writeAll(": ");
-        try writeDebug(writer, allocator, entry.value_ptr.*);
+    /// The file and its archives are exclusively owned by this logger. Successful
+    /// records leave the queue; retries overwrite from the last acknowledged offset.
+    /// This does not guarantee durability across process crashes or power loss.
+    pub fn flushFile(self: *LocalLogger, io: std.Io, path: []const u8) !void {
+        if (self.pending_bytes == 0) return;
+        const dir = try std.Io.Dir.cwd().createDirPathOpen(io, std.fs.path.dirname(path) orelse ".", .{ .open_options = .{ .iterate = true } });
+        defer dir.close(io);
+        const filename = std.fs.path.basename(path);
+        const same_path = if (self.path) |previous| std.mem.eql(u8, previous, path) else false;
+        if (!same_path) {
+            const owned_path = try self.allocator.dupe(u8, path);
+            errdefer self.allocator.free(owned_path);
+            const file = try dir.createFile(io, filename, .{ .truncate = false });
+            defer file.close(io);
+            const file_offset = try file.length(io);
+            if (self.path) |previous| self.allocator.free(previous);
+            self.path = owned_path;
+            self.file_offset = file_offset;
+        }
+        defer self.pruneFiles(io, dir, filename) catch {};
+        var written: usize = 0;
+        defer {
+            std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
+            self.pending.items.len -= written;
+        }
+        for (self.pending.items) |text| {
+            // Oversized records stay intact in a file of their own.
+            if (self.file_offset > 0 and (self.file_offset >= self.options.max_file_bytes or text.len > self.options.max_file_bytes - self.file_offset)) {
+                const archive = try self.allocator.print(Format.archive, .{ filename, portable_c.pp_time_unix_seconds(), try uuid.newId() });
+                defer self.allocator.free(archive);
+                try dir.rename(filename, dir, archive, io);
+                self.file_offset = 0;
+            }
+            const file = try dir.createFile(io, filename, .{ .truncate = false });
+            defer file.close(io);
+            try file.writePositionalAll(io, text, self.file_offset);
+            const end = try std.math.add(u64, self.file_offset, text.len);
+            try file.setLength(io, end);
+            self.file_offset = end;
+            self.pending_bytes -= text.len;
+            self.allocator.free(text);
+            written += 1;
+        }
     }
-    try writer.writeByte(']');
-    return output.toOwnedSlice();
-}
 
-fn writeDebug(
-    writer: *std.Io.Writer,
-    allocator: std.mem.Allocator,
-    value: anytype,
-) !void {
-    if (comptime logFormat(@TypeOf(value)) != null) {
-        try writer.writeAll(try forLog(allocator, value, true));
-    } else if (comptime isString(@TypeOf(value))) {
-        try writer.writeAll(value);
-    } else {
-        try writer.print("{any}", .{value});
+    fn isArchive(name: []const u8, filename: []const u8) bool {
+        if (!std.mem.startsWith(u8, name, filename) or name.len <= filename.len or name[filename.len] != '.') return false;
+        const suffix = name[filename.len + 1 ..];
+        const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return false;
+        _ = std.fmt.parseInt(i64, suffix[0..separator], 10) catch return false;
+        return uuid.isValid(suffix[separator + 1 ..]);
     }
-}
 
-fn isCollectionElement(comptime T: type) bool {
-    return logFormat(T) != null or isString(T);
-}
-
-fn isDictionary(comptime T: type) bool {
-    if (!std.meta.hasFn(T, "iterator") or !@hasDecl(T, "Entry")) return false;
-    return @hasField(T.Entry, "key_ptr") and @hasField(T.Entry, "value_ptr");
-}
-
-fn isString(comptime T: type) bool {
-    return switch (@typeInfo(T)) {
-        .array => |array| array.child == u8,
-        .pointer => |pointer| switch (pointer.size) {
-            .one => @typeInfo(pointer.child) == .array and
-                @typeInfo(pointer.child).array.child == u8,
-            .slice => pointer.child == u8,
-            .many, .c => false,
-        },
-        else => false,
-    };
-}
+    fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
+        const max_age = self.options.max_age_seconds orelse return;
+        const cutoff = std.Io.Clock.real.now(io).nanoseconds - @as(i96, max_age) * std.time.ns_per_s;
+        var iterator = dir.iterate();
+        while (try iterator.next(io)) |entry| {
+            if (entry.kind != .file or !isArchive(entry.name, filename)) continue;
+            const modified = (try dir.statFile(io, entry.name, .{})).mtime.nanoseconds;
+            if (modified < cutoff) dir.deleteFile(io, entry.name) catch {};
+        }
+    }
+};

@@ -24,10 +24,10 @@ std::string Version() {
 
 void Initialize(const InitializationOptions &options) {
     partout_init_args args{};
-    args.log_level = static_cast<int>(options.log_level);
-    args.logs_private_data = options.logs_private_data;
-    args.logger_fn = options.logger_fn;
-    args.logger_ctx = options.logger_ctx;
+    args.logging.level = static_cast<int>(options.log_level);
+    args.logging.private_data = options.logs_private_data;
+    args.logging.fn = options.logger_fn;
+    args.logging.ctx = options.logger_ctx;
     partout_init(&args);
 }
 

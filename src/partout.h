@@ -37,20 +37,49 @@ typedef enum {
     PartoutLogLevelDebug
 } partout_log_level;
 
-/* profile_id is a full UUID, or NULL for global records. message has no context
- * prefix. Both strings are borrowed for the duration of the callback only.
- * ctx is the caller-owned logger_ctx, independent of the record's profile. */
+/* Runtime output callback, invoked synchronously with severity and message.
+ * ctx is logging.ctx. profile_id is a UUID or NULL; no prefix is added to message.
+ * Strings are borrowed until the callback returns. Forward to the output API,
+ * not back to partout_log (which would invoke this callback again). */
 typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, const char *message);
 
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
-    int log_level;
-    bool logs_private_data;
-    partout_logger_cb logger_fn;
-    void *logger_ctx;
+    int level;
+    /* Controls redaction in Zig logging.
+     * FIXME: ### Does not affect runtime messages passed to partout_log;
+     * runtimes format and redact those before calling Zig. */
+    bool private_data;
+    /* Optional archive age in seconds, copied during initialization.
+     * NULL disables pruning; the current file is always preserved. */
+    const uint64_t *max_age_seconds;
+    partout_logger_cb fn;
+    void *ctx;
+} partout_logging_options;
+
+typedef struct {
+    partout_logging_options logging;
 } partout_init_args;
-/* Configures process-wide logging. Keep logger_ctx alive while registered. */
+/* Initializes LocalLogger and registers the optional runtime callback.
+ * Reinitialization discards buffered records; flush first to preserve them.
+ * Keep logging.ctx alive until callbacks using it have finished. */
 void partout_init(const partout_init_args *args);
+
+/* Accepts severity and text already formatted/redacted by the caller.
+ * After logging.level filtering, invokes logging.fn if provided.
+ * Local persistence is not enabled yet.
+ * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
+ * valid until this call returns; this function does not format or redact it. */
+void partout_log(int level, const char *message);
+
+/* Synchronously writes queued records to path, creating parent directories.
+ * Currently a no-op after initialization: global messages are not queued.
+ * Rotation renames it to <path>.<Unix seconds>.<UUID>. The file and its archives
+ * must be exclusive to this process. Archives expire by modification time
+ * according to logging.max_age_seconds configured in partout_init.
+ * Returns false if logging is uninitialized or writing fails; unwritten records
+ * remain queued for retry. This call performs file I/O and blocks log writers. */
+bool partout_log_flush(const char *path);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
  * The caller must free the returned string. NULL means no result was produced. */

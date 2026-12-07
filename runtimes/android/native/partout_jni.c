@@ -52,10 +52,10 @@ Java_io_partout_PartoutWrapper_partoutInit(
     partout_init_args args = { 0 };
     const char *jni_tag = (*env)->GetStringUTFChars(env, tag, NULL);
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
-    args.log_level = PartoutLogLevelDebug;
-    args.logs_private_data = logs_private_data;
-    args.logger_fn = android_logger;
-    args.logger_ctx = (void *)c_tag;
+    args.logging.level = PartoutLogLevelDebug;
+    args.logging.private_data = logs_private_data;
+    args.logging.fn = android_logger;
+    args.logging.ctx = (void *)c_tag;
     partout_init(&args);
     if (jni_tag) (*env)->ReleaseStringUTFChars(env, tag, jni_tag);
     // XXX: The tag must outlive the call, so we agree on leaking

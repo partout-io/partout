@@ -3,9 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
+const partout_c = @import("partout_c");
 
 const api = @import("source").core_api;
 const logging = @import("source").core_logging;
+const uuid = @import("source").core_uuid;
 
 const CapturingLogger = struct {
     var message: [256]u8 = undefined;
@@ -91,22 +93,15 @@ const ReconfiguringValue = struct {
         allocator: std.mem.Allocator,
         _: ReconfiguringValue,
     ) ![]const u8 {
-        logging.init(.debug, false, ReplacementLogger.log, null);
+        logging.init(.debug, false, null, ReplacementLogger.log, null);
         return allocator.dupe(u8, "secret");
     }
 };
 
 test "private data flag round-trips" {
-    logging.init(.debug, true, null, null);
+    logging.init(.debug, true, null, null, null);
     defer logging.deinit();
     try std.testing.expect(logging.logsPrivateData());
-}
-
-test "logging is disabled without callback" {
-    logging.init(.debug, false, null, null);
-    defer logging.deinit();
-    try std.testing.expect(!logging.hasLogger());
-    logging.write(.notice, "ignored");
 }
 
 test "external logger callback receives caller state and profile identity separately" {
@@ -127,7 +122,7 @@ test "external logger callback receives caller state and profile identity separa
     };
 
     var saw_context = false;
-    logging.init(.debug, false, TestLogger.log, &saw_context);
+    logging.init(.debug, false, null, TestLogger.log, &saw_context);
     defer logging.deinit();
 
     const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
@@ -143,7 +138,7 @@ test "external logger callback receives caller state and profile identity separa
 
 test "profile modules log active and inactive prefixes" {
     ProfileLogger.reset();
-    logging.init(.debug, false, ProfileLogger.log, null);
+    logging.init(.debug, false, null, ProfileLogger.log, null);
     defer logging.deinit();
 
     const wireguard_id = api.UUID{
@@ -188,7 +183,7 @@ test "sentinel log messages cross the C callback without copying" {
     };
 
     const message: [:0]const u8 = "borrowed";
-    logging.init(.debug, false, TestLogger.log, null);
+    logging.init(.debug, false, null, TestLogger.log, null);
     defer logging.deinit();
 
     const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
@@ -208,7 +203,7 @@ test "C log messages are forwarded without scanning or copying" {
     };
 
     const message: [:0]const u8 = "borrowed";
-    logging.init(.debug, false, TestLogger.log, null);
+    logging.init(.debug, false, null, TestLogger.log, null);
     defer logging.deinit();
 
     const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
@@ -220,7 +215,7 @@ test "C log messages are forwarded without scanning or copying" {
 
 test "duration helpers log compact time representations" {
     CapturingLogger.reset();
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     defer logging.deinit();
 
     logging.logTimeSeconds(.debug, "Elapsed: ", 3661);
@@ -238,7 +233,7 @@ test "duration helpers log compact time representations" {
 
 test "writef automatically redacts registered argument types" {
     CapturingLogger.reset();
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     defer logging.deinit();
 
     const endpoint = api.Endpoint{
@@ -277,7 +272,7 @@ test "writef automatically redacts registered argument types" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     logging.writef(.notice, "Public: {d}, endpoint: {s}", .{
         42,
         endpoint,
@@ -306,11 +301,11 @@ test "writef automatically redacts registered argument types" {
 
 test "sensitive values use the policy captured by writef" {
     CapturingLogger.reset();
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     defer logging.deinit();
 
     const marked_while_private = logging.sensitive("example.com");
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     logging.writef(.debug, "DNS resolved {s}", .{marked_while_private});
     try std.testing.expectEqualStrings(
         "DNS resolved <redacted>",
@@ -318,7 +313,7 @@ test "sensitive values use the policy captured by writef" {
     );
 
     const marked_while_redacted = logging.sensitive("example.com");
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     logging.writef(.debug, "DNS resolved {s}", .{marked_while_redacted});
     try std.testing.expectEqualStrings(
         "DNS resolved example.com",
@@ -329,7 +324,7 @@ test "sensitive values use the policy captured by writef" {
 test "writef dispatches with the same state used to prepare arguments" {
     CapturingLogger.reset();
     ReplacementLogger.reset();
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     defer logging.deinit();
 
     logging.writef(.debug, "{s}", .{ReconfiguringValue{}});
@@ -344,7 +339,7 @@ test "writef dispatches with the same state used to prepare arguments" {
 
 test "writef infers array and dictionary debug representations" {
     CapturingLogger.reset();
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     defer logging.deinit();
 
     const endpoints = [_]api.Endpoint{
@@ -376,7 +371,7 @@ test "writef infers array and dictionary debug representations" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     logging.writef(.notice, "Array: {s}", .{&endpoints});
     try std.testing.expectEqualStrings(
         "Array: <redacted>",
@@ -386,7 +381,7 @@ test "writef infers array and dictionary debug representations" {
 
 test "writef recognizes generated sensitive models without generated methods" {
     CapturingLogger.reset();
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     defer logging.deinit();
 
     const subnets = [_]api.Subnet{api.Subnet.parseRaw("10.0.0.2/24").?};
@@ -397,7 +392,7 @@ test "writef recognizes generated sensitive models without generated methods" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     logging.writef(.notice, "Settings: {s}", .{settings});
     try std.testing.expectEqualStrings(
         "Settings: <redacted>",
@@ -415,10 +410,10 @@ test "writef recognizes generated sensitive models without generated methods" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     logging.writef(.notice, "Credentials: {s}", .{credentials});
     try std.testing.expect(std.mem.indexOf(u8, CapturingLogger.lastMessage(), "secret") != null);
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     logging.writef(.notice, "Credentials: {s}", .{credentials});
     try std.testing.expectEqualStrings("Credentials: OpenVPNCredentials", CapturingLogger.lastMessage());
 
@@ -432,7 +427,7 @@ test "writef recognizes generated sensitive models without generated methods" {
 }
 
 test "connection context is copied and nested scopes restore their caller" {
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     defer logging.deinit();
     const profile = "11111111-1111-1111-1111-111111111111".*;
     const context = logging.Context.init(profile);
@@ -451,7 +446,7 @@ test "connection context is copied and nested scopes restore their caller" {
 }
 
 test "callback receives full profile UUID separately from unprefixed messages" {
-    logging.init(.debug, false, CapturingLogger.log, null);
+    logging.init(.debug, false, null, CapturingLogger.log, null);
     defer logging.deinit();
     const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
     defer scope.leave();
@@ -487,20 +482,20 @@ test "rejected severity does not invoke a formatter or callback" {
             @panic("rejected formatter was evaluated");
         }
     };
-    logging.init(.info, true, CapturingLogger.log, null);
+    logging.init(.info, true, null, CapturingLogger.log, null);
     defer logging.deinit();
     logging.write(.info, "retained");
     logging.writef(.debug, "{s}", .{Value{}});
     logging.write(.debug, "ignored");
     logging.writeCString(.debug, "ignored");
     try std.testing.expectEqualStrings("retained", CapturingLogger.lastMessage());
-    logging.init(.debug, true, CapturingLogger.log, null);
+    logging.init(.debug, true, null, CapturingLogger.log, null);
     logging.write(.debug, "enabled");
     try std.testing.expectEqualStrings("enabled", CapturingLogger.lastMessage());
 }
 
 test "explicit foreign profile overrides ambient context without changing it" {
-    logging.init(.info, false, CapturingLogger.log, null);
+    logging.init(.info, false, null, CapturingLogger.log, null);
     defer logging.deinit();
     const context = logging.Context.init("11111111-1111-1111-1111-111111111111".*);
     const scope = context.enter();
@@ -512,4 +507,346 @@ test "explicit foreign profile overrides ambient context without changing it" {
     try std.testing.expectEqualDeep(context, logging.currentContext());
     logging.writeCStringWithProfile("22222222-2222-2222-2222-222222222222", .debug, "filtered");
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
+}
+
+test "runtime text is forwarded unchanged without Zig persistence" {
+    const Callback = struct {
+        fn log(ctx: ?*anyopaque, profile: ?[*:0]const u8, level: c_int, message: [*:0]const u8) callconv(.c) void {
+            // Host code must be able to reenter logging without deadlocking.
+            std.testing.expect(logging.hasLogger()) catch unreachable;
+            CapturingLogger.log(ctx, profile, level, message);
+        }
+    };
+    for ([_]bool{ false, true }) |private_data| {
+        var tmp = std.testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        const path = try logFilePath(tmp.dir);
+        defer std.testing.allocator.free(path);
+        var args = std.mem.zeroes(partout_c.partout_init_args);
+        args.logging.level = partout_c.PartoutLogLevelInfo;
+        args.logging.private_data = private_data;
+        args.logging.@"fn" = @ptrCast(&Callback.log);
+        partout_c.partout_init(&args);
+        defer logging.deinit();
+        const message = "caller-formatted secret 🐈\nsecond line";
+        partout_c.partout_log(partout_c.PartoutLogLevelInfo, message);
+        partout_c.partout_log(partout_c.PartoutLogLevelDebug, "filtered");
+        partout_c.partout_log(-1, "invalid");
+        try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
+        try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+        try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "OS only\r");
+        try std.testing.expectEqualStrings("OS only\r", CapturingLogger.lastMessage());
+    }
+}
+
+test "no runtime callback skips formatting and Zig persistence" {
+    const Value = struct {
+        pub fn format(_: @This(), _: *std.Io.Writer) std.Io.Writer.Error!void {
+            @panic("must not format without a runtime callback");
+        }
+    };
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    logging.init(.info, false, null, null, null);
+    defer logging.deinit();
+    try std.testing.expect(!logging.hasLogger());
+    logging.writef(.info, "{f}", .{Value{}});
+    logging.writeCStringWithProfile("11111111-1111-1111-1111-111111111111", .info, "ignored");
+    try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+}
+
+test "duration logging omits zero components and retains zero seconds" {
+    logging.init(.info, false, null, &CapturingLogger.log, null);
+    defer logging.deinit();
+    const cases = .{
+        .{ 0, "elapsed 0s" },      .{ 1, "elapsed 1s" },
+        .{ 60, "elapsed 1m" },     .{ 61, "elapsed 1m1s" },
+        .{ 3600, "elapsed 1h" },   .{ 3601, "elapsed 1h1s" },
+        .{ 3660, "elapsed 1h1m" }, .{ 3661, "elapsed 1h1m1s" },
+    };
+    inline for (cases) |case| {
+        logging.logTimeSeconds(.info, "elapsed ", case[0]);
+        try std.testing.expectEqualStrings(case[1], CapturingLogger.lastMessage());
+    }
+    logging.logTimeSeconds(.info, "elapsed ", -1);
+    try std.testing.expectEqualStrings("elapsed 0s", CapturingLogger.lastMessage());
+    logging.logTimeMs(.info, "elapsed ", 1999);
+    try std.testing.expectEqualStrings("elapsed 1s", CapturingLogger.lastMessage());
+}
+
+test "local logger filters before validating or buffering and copies identity" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    try std.testing.expect(!try logger.append(.{ .timestamp_ms = 0, .level = .debug, .message = "\xff" }));
+    var message = "hello".*;
+    try std.testing.expect(try logger.append(.{
+        .timestamp_ms = 123,
+        .level = .info,
+        .context = .{ .profile_id = "11111111-1111-1111-1111-111111111111".* },
+        .message = &message,
+    }));
+    message[0] = 'X';
+    try std.testing.expectEqualStrings("123 [info] [11111111-1111-1111-1111-111111111111] hello\n", logger.pending.items[0]);
+    try std.testing.expectError(error.InvalidMessage, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "\r\n" }));
+}
+
+test "local logger bounds its queue and reuses capacity after flushing" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 40 });
+    defer logger.deinit();
+    var other = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer other.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "a" });
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "b" });
+    try std.testing.expectError(error.PendingFull, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "c" }));
+    try logger.flushFile(std.testing.io, path);
+    try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "c" });
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings("0 [info] [GLOBAL] a\n0 [info] [GLOBAL] b\n0 [info] [GLOBAL] c\n", contents);
+    try std.testing.expectEqual(@as(usize, 0), other.pending_bytes);
+}
+
+test "local logger uses Swift archive names retains files and resumes" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "unrelated.log", .data = "keep" });
+    const options = logging.LocalLogger.Options{ .max_file_bytes = 22 };
+    var logger = try logging.LocalLogger.init(std.testing.allocator, options);
+    defer logger.deinit();
+    for ([_][]const u8{ "éé", "ab", "oversized" }) |message| {
+        _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = message });
+    }
+    try logger.flushFile(std.testing.io, path);
+    const oversized = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(oversized);
+    try std.testing.expectEqualStrings("0 [info] [GLOBAL] oversized\n", oversized);
+    try expectArchives(tmp.dir, &.{ "0 [info] [GLOBAL] éé\n", "0 [info] [GLOBAL] ab\n" });
+    var resumed = try logging.LocalLogger.init(std.testing.allocator, options);
+    defer resumed.deinit();
+    _ = try resumed.append(.{ .timestamp_ms = 0, .level = .info, .message = "end" });
+    try resumed.flushFile(std.testing.io, path);
+    const last = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(last);
+    try std.testing.expectEqualStrings("0 [info] [GLOBAL] end\n", last);
+    try expectArchives(tmp.dir, &.{ "0 [info] [GLOBAL] éé\n", "0 [info] [GLOBAL] ab\n", "0 [info] [GLOBAL] oversized\n" });
+    const unrelated = try tmp.dir.readFileAlloc(std.testing.io, "unrelated.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(unrelated);
+    try std.testing.expectEqualStrings("keep", unrelated);
+}
+
+test "local logger file failure leaves pending data for retry" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "retry" });
+    if (logger.flushFile(std.testing.io, path)) |_| return error.ExpectedFailure else |_| {}
+    try std.testing.expect(logger.pending_bytes > 0);
+    try tmp.dir.deleteDir(std.testing.io, "tunnel.log");
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings("0 [info] [GLOBAL] retry\n", contents);
+}
+
+test "local logger rejects invalid bounds and oversized records without mutation" {
+    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 0 }));
+    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_file_bytes = 0 }));
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 20 });
+    defer logger.deinit();
+    try std.testing.expectError(error.RecordTooLarge, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "too long" }));
+    try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
+    try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+    try std.testing.expect(try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "" }));
+}
+
+test "partial flush acknowledges only complete records and preserves order" {
+    const Fault = struct {
+        fn setLength(_: ?*anyopaque, file: std.Io.File, length: u64) std.Io.File.SetLengthError!void {
+            if (length > "0 [info] [GLOBAL] one\n".len) return error.InputOutput;
+            try file.setLength(std.testing.io, length);
+        }
+    };
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "one" });
+    _ = try logger.append(.{ .timestamp_ms = 1, .level = .debug, .message = "filtered" });
+    _ = try logger.append(.{ .timestamp_ms = 2, .level = .err, .message = "two" });
+    _ = try logger.append(.{ .timestamp_ms = 3, .level = .info, .message = "three" });
+    var vtable = std.testing.io.vtable.*;
+    vtable.fileSetLength = Fault.setLength;
+    const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
+    try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
+    try std.testing.expectEqual(@as(usize, 2), logger.pending.items.len);
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings("0 [info] [GLOBAL] one\n2 [err] [GLOBAL] two\n3 [info] [GLOBAL] three\n", contents);
+    try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+}
+
+test "directory flush retries partial and unacknowledged writes across calls" {
+    const Fault = struct {
+        fn write(_: ?*anyopaque, file: std.Io.File, header: []const u8, data: []const []const u8, _: usize, offset: u64) std.Io.File.WritePositionalError!usize {
+            const bytes = if (header.len > 0) header else data[0];
+            try file.writePositionalAll(std.testing.io, bytes[0..@min(5, bytes.len)], offset);
+            return error.InputOutput;
+        }
+
+        fn setLength(_: ?*anyopaque, _: std.Io.File, _: u64) std.Io.File.SetLengthError!void {
+            return error.InputOutput;
+        }
+    };
+    for ([_]bool{ false, true }) |partial| {
+        for ([_]bool{ false, true }) |rotate| {
+            var tmp = std.testing.tmpDir(.{ .iterate = true });
+            defer tmp.cleanup();
+            const path = try logFilePath(tmp.dir);
+            defer std.testing.allocator.free(path);
+            if (rotate) {
+                const file = try tmp.dir.createFile(std.testing.io, "tunnel.log", .{});
+                defer file.close(std.testing.io);
+                try file.setLength(std.testing.io, 5 * 1024 * 1024);
+            }
+            var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+            defer logger.deinit();
+            if (!rotate) {
+                _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "before" });
+                try logger.flushFile(std.testing.io, path);
+            }
+            _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "retry" });
+            var vtable = std.testing.io.vtable.*;
+            if (partial) vtable.fileWritePositional = Fault.write else vtable.fileSetLength = Fault.setLength;
+            const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
+            try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
+            try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
+            try std.testing.expect(logger.pending_bytes > 0);
+            try logger.flushFile(std.testing.io, path);
+            try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+            const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
+            defer std.testing.allocator.free(contents);
+            try std.testing.expectEqualStrings(if (rotate) "1 [info] [GLOBAL] retry\n" else "0 [info] [GLOBAL] before\n1 [info] [GLOBAL] retry\n", contents);
+
+            const other_path = try std.fs.path.join(std.testing.allocator, &.{ std.fs.path.dirname(path).?, "other", "tunnel.log" });
+            defer std.testing.allocator.free(other_path);
+            _ = try logger.append(.{ .timestamp_ms = 2, .level = .info, .message = "other" });
+            try logger.flushFile(std.testing.io, other_path);
+            const other = try tmp.dir.readFileAlloc(std.testing.io, "other/tunnel.log", std.testing.allocator, .limited(1024));
+            defer std.testing.allocator.free(other);
+            try std.testing.expectEqualStrings("2 [info] [GLOBAL] other\n", other);
+        }
+    }
+}
+
+fn logFilePath(dir: std.Io.Dir) ![:0]u8 {
+    const directory = try dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(directory);
+    return std.testing.allocator.printSentinel("{s}/tunnel.log", .{directory}, 0);
+}
+
+fn expectArchives(dir: std.Io.Dir, expected: []const []const u8) !void {
+    var count: usize = 0;
+    var iterator = dir.iterate();
+    while (try iterator.next(std.testing.io)) |entry| {
+        if (!std.mem.startsWith(u8, entry.name, "tunnel.log.")) continue;
+        const suffix = entry.name["tunnel.log.".len..];
+        const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return error.InvalidArchiveName;
+        _ = try std.fmt.parseInt(i64, suffix[0..separator], 10);
+        try std.testing.expect(uuid.isValid(suffix[separator + 1 ..]));
+        const contents = try dir.readFileAlloc(std.testing.io, entry.name, std.testing.allocator, .limited(100));
+        defer std.testing.allocator.free(contents);
+        var matches: usize = 0;
+        for (expected) |text| {
+            if (std.mem.eql(u8, text, contents)) matches += 1;
+        }
+        try std.testing.expectEqual(@as(usize, 1), matches);
+        count += 1;
+    }
+    try std.testing.expectEqual(expected.len, count);
+}
+
+test "local logger resumes Swift current file and retains its archive" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    const archive = "tunnel.log.1700000000.12345678-1234-4234-8234-123456789ABC";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = archive, .data = "Swift archive\n" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log", .data = "Swift current\n" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log.notes", .data = "keep" });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "Zig" });
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings("Swift current\n0 [info] [GLOBAL] Zig\n", contents);
+    const archived = try tmp.dir.readFileAlloc(std.testing.io, archive, std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(archived);
+    try std.testing.expectEqualStrings("Swift archive\n", archived);
+    // Age is based on modification time, not the timestamp in the filename.
+    const old = try tmp.dir.openFile(std.testing.io, archive, .{ .mode = .read_write });
+    defer old.close(std.testing.io);
+    try old.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+    const recent = "tunnel.log.1600000000.12345678-1234-4234-8234-123456789ABD";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = recent, .data = "recent" });
+    // With no maximum age even expired archives survive a flush.
+    _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "retained" });
+    try logger.flushFile(std.testing.io, path);
+    _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+    logger.options.max_age_seconds = 3600;
+    _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "next" });
+    try logger.flushFile(std.testing.io, path);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, archive, .{}));
+    _ = try tmp.dir.statFile(std.testing.io, recent, .{});
+    _ = try tmp.dir.statFile(std.testing.io, "tunnel.log", .{});
+    const notes = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log.notes", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(notes);
+    try std.testing.expectEqualStrings("keep", notes);
+}
+
+test "disabled Zig persistence leaves archives untouched for every configured age" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    logging.init(.info, false, null, null, null);
+    defer logging.deinit();
+    const archive = "tunnel.log.1700000000.12345678-1234-4234-8234-123456789ABC";
+    for ([_]?u64{ null, 3600, null, 0 }) |age| {
+        {
+            const file = try tmp.dir.createFile(std.testing.io, archive, .{});
+            defer file.close(std.testing.io);
+            try file.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+        }
+        var seconds = age orelse 0;
+        var args = std.mem.zeroes(partout_c.partout_init_args);
+        args.logging.level = partout_c.PartoutLogLevelInfo;
+        args.logging.max_age_seconds = if (age != null) &seconds else null;
+        partout_c.partout_init(&args);
+        seconds = std.math.maxInt(u64); // The caller retains ownership of this value.
+        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "flush");
+        try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+        _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+        try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+    }
 }

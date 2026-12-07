@@ -295,9 +295,9 @@ void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LU
 int main() {
     int unimplemented_logs = 0;
     partout_init_args logging{};
-    logging.log_level = PartoutLogLevelNotice;
-    logging.logger_ctx = &unimplemented_logs;
-    logging.logger_fn = [](void *context, const char *, int level, const char *message) {
+    logging.logging.level = PartoutLogLevelNotice;
+    logging.logging.ctx = &unimplemented_logs;
+    logging.logging.fn = [](void *context, const char *, int level, const char *message) {
         if (level == PartoutLogLevelError && std::string(message).find(" failed: ") != std::string::npos) {
             last_error = message;
         }
