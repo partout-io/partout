@@ -90,12 +90,13 @@ var local_logger: ?LocalLogger = null;
 pub fn init(
     level: Level,
     private_data: bool,
+    max_age_seconds: ?u64,
     callback: ?Callback,
     callback_ctx: ?*anyopaque,
 ) void {
     mutex.lock();
     if (local_logger) |*previous| previous.deinit();
-    local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level }) catch unreachable;
+    local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level, .max_age_seconds = max_age_seconds }) catch unreachable;
     log_dispatch = .{
         .generation = log_dispatch.generation +% 1,
         .private_data = private_data,

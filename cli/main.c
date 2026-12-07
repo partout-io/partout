@@ -66,9 +66,11 @@ int main(int argc, char **argv)
     }
     const char *filename = argv[1];
     const partout_init_args init_args = {
-        .log_level = PartoutLogLevelDebug,
-        .logs_private_data = true,
-        .logger_fn = log_message
+        .logging = {
+            .level = PartoutLogLevelDebug,
+            .private_data = true,
+            .fn = log_message
+        }
     };
     partout_init(&init_args);
     puts(partout_version());

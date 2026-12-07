@@ -58,10 +58,13 @@ public final class PartoutProviderRuntime: Sendable {
         pp_log(ctx, .runtime, .notice, "Start runtime")
 
         var init_args = partout_init_args(
-            log_level: Int32(ctx.logger.maxLevel.rawValue),
-            logs_private_data: logsPrivateData,
-            logger_fn: logger,
-            logger_ctx: nil
+            logging: partout_logging_options(
+                level: Int32(ctx.logger.maxLevel.rawValue),
+                private_data: logsPrivateData,
+                max_age_seconds: nil,
+                fn: logger,
+                ctx: nil
+            )
         )
         pp_log(ctx, .runtime, .info, "Initialize Partout library")
         partout_init(&init_args)

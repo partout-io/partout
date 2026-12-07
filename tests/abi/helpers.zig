@@ -11,12 +11,16 @@ const api = core.api;
 const partout_c = helpers.partout_c;
 const CompletionCode = partout_c.partout_completion_code;
 const InitArgs = partout_c.partout_init_args;
+const LoggingOptions = partout_c.partout_logging_options;
 
 test "ABI structs stay C-sized" {
-    try std.testing.expect(@offsetOf(InitArgs, "log_level") == 0);
-    try std.testing.expect(@offsetOf(InitArgs, "logs_private_data") == @sizeOf(c_int));
-    try std.testing.expect(@offsetOf(InitArgs, "logger_fn") == std.mem.alignForward(usize, @sizeOf(c_int) + @sizeOf(bool), @alignOf(?*anyopaque)));
-    try std.testing.expect(@offsetOf(InitArgs, "logger_ctx") == @offsetOf(InitArgs, "logger_fn") + @sizeOf(?*anyopaque));
+    try std.testing.expect(@offsetOf(InitArgs, "logging") == 0);
+    try std.testing.expect(@sizeOf(InitArgs) == @sizeOf(LoggingOptions));
+    try std.testing.expect(@offsetOf(LoggingOptions, "level") == 0);
+    try std.testing.expect(@offsetOf(LoggingOptions, "private_data") == @sizeOf(c_int));
+    try std.testing.expect(@offsetOf(LoggingOptions, "max_age_seconds") == std.mem.alignForward(usize, @sizeOf(c_int) + @sizeOf(bool), @alignOf(?*anyopaque)));
+    try std.testing.expect(@offsetOf(LoggingOptions, "fn") == @offsetOf(LoggingOptions, "max_age_seconds") + @sizeOf(?*const u64));
+    try std.testing.expect(@offsetOf(LoggingOptions, "ctx") == @offsetOf(LoggingOptions, "fn") + @sizeOf(?*anyopaque));
     try std.testing.expect(@sizeOf(CompletionCode) == @sizeOf(c_int));
 }
 

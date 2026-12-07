@@ -28,12 +28,12 @@ void WriteMessage(partout_log_level level, const char *format, va_list args) noe
             std::lock_guard lock(logger_mutex);
             sink = core_logger;
         }
-        if (!sink.logger_fn) {
+        if (!sink.logging.fn) {
             OutputDebugStringA(message.data());
             return;
         }
-        if (static_cast<int>(level) <= sink.log_level)
-            sink.logger_fn(sink.logger_ctx, nullptr, level, message.data());
+        if (static_cast<int>(level) <= sink.logging.level)
+            sink.logging.fn(sink.logging.ctx, nullptr, level, message.data());
     } catch (...) {
         // Diagnostics must not propagate exceptions to the caller.
     }
