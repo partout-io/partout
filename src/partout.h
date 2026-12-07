@@ -66,13 +66,14 @@ typedef struct {
 void partout_init(const partout_init_args *args);
 
 /* Accepts severity and text already formatted/redacted by the caller.
- * After logging.level filtering, buffers the record in LocalLogger and invokes
- * logging.fn if provided. A buffering failure does not suppress the callback.
+ * After logging.level filtering, invokes logging.fn if provided.
+ * Local persistence is not enabled yet.
  * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
  * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
 
 /* Synchronously writes queued records to path, creating parent directories.
+ * Currently a no-op after initialization: global messages are not queued.
  * Rotation renames it to <path>.<Unix seconds>.<UUID>. The file and its archives
  * must be exclusive to this process. Archives expire by modification time
  * according to logging.max_age_seconds configured in partout_init.

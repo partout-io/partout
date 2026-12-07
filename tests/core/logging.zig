@@ -509,7 +509,7 @@ test "explicit foreign profile overrides ambient context without changing it" {
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
 }
 
-test "runtime text is persisted and forwarded unchanged after severity filtering" {
+test "runtime text is forwarded unchanged without Zig persistence" {
     const Callback = struct {
         fn log(ctx: ?*anyopaque, profile: ?[*:0]const u8, level: c_int, message: [*:0]const u8) callconv(.c) void {
             // Host code must be able to reenter logging without deadlocking.
@@ -533,35 +533,30 @@ test "runtime text is persisted and forwarded unchanged after severity filtering
         partout_c.partout_log(partout_c.PartoutLogLevelDebug, "filtered");
         partout_c.partout_log(-1, "invalid");
         try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
-        try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "blocked", .data = "" });
-        const blocked = try std.fmt.allocPrintSentinel(std.testing.allocator, "{s}/blocked/log", .{std.fs.path.dirname(path).?}, 0);
-        defer std.testing.allocator.free(blocked);
-        try std.testing.expect(!partout_c.partout_log_flush(blocked.ptr));
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-        const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
-        defer std.testing.allocator.free(contents);
-        try std.testing.expect(std.mem.indexOf(u8, contents, message) != null);
-        try std.testing.expect(std.mem.indexOf(u8, contents, "filtered") == null);
-        try std.testing.expect(std.mem.indexOf(u8, contents, "invalid") == null);
-        // A storage rejection must not silence the callback.
+        try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "OS only\r");
         try std.testing.expectEqualStrings("OS only\r", CapturingLogger.lastMessage());
     }
 }
 
-test "local storage works without a runtime callback" {
+test "no runtime callback skips formatting and Zig persistence" {
+    const Value = struct {
+        pub fn format(_: @This(), _: *std.Io.Writer) std.Io.Writer.Error!void {
+            @panic("must not format without a runtime callback");
+        }
+    };
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     logging.init(.info, false, null, null, null);
     defer logging.deinit();
-    try std.testing.expect(logging.hasLogger());
-    logging.writeCStringWithProfile("11111111-1111-1111-1111-111111111111", .info, "local only");
+    try std.testing.expect(!logging.hasLogger());
+    logging.writef(.info, "{f}", .{Value{}});
+    logging.writeCStringWithProfile("11111111-1111-1111-1111-111111111111", .info, "ignored");
     try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
-    defer std.testing.allocator.free(contents);
-    try std.testing.expect(std.mem.indexOf(u8, contents, "[11111111-1111-1111-1111-111111111111] local only") != null);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
 }
 
 test "duration logging omits zero components and retains zero seconds" {
@@ -829,7 +824,7 @@ test "local logger resumes Swift current file and retains its archive" {
     try std.testing.expectEqualStrings("keep", notes);
 }
 
-test "runtime initialization copies and resets optional archive age" {
+test "disabled Zig persistence leaves archives untouched for every configured age" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
@@ -848,14 +843,10 @@ test "runtime initialization copies and resets optional archive age" {
         args.logging.level = partout_c.PartoutLogLevelInfo;
         args.logging.max_age_seconds = if (age != null) &seconds else null;
         partout_c.partout_init(&args);
-        seconds = std.math.maxInt(u64); // Initialization must copy the pointed value.
+        seconds = std.math.maxInt(u64); // The caller retains ownership of this value.
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "flush");
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-        if (age != null) {
-            try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
-        } else {
-            _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-        }
-        _ = try tmp.dir.statFile(std.testing.io, "tunnel.log", .{});
+        _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+        try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
     }
 }
