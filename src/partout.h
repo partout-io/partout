@@ -46,8 +46,9 @@ typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, 
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
     int log_level;
-    /* FIXME: ### Substantially ineffective when runtimes rely on Zig logging:
-     * runtime messages arrive already formatted/redacted by the caller. */
+    /* Controls redaction in Zig logging.
+     * FIXME: ### Does not affect runtime messages passed to partout_log;
+     * runtimes format and redact those before calling Zig. */
     bool logs_private_data;
     partout_logger_cb logger_fn;
     void *logger_ctx;
