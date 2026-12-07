@@ -30,14 +30,14 @@ pub const Level = enum(c_int) {
 ///
 /// Profile UUID and unprefixed message are borrowed zero-terminated strings.
 /// A null profile UUID denotes a global record.
-pub const Callback = *const fn (
+const Callback = *const fn (
     ctx: ?*anyopaque,
     profile_id: ?[*:0]const u8,
     level: c_int,
     message: [*:0]const u8,
 ) callconv(.c) void;
 
-pub const prepareArguments = privacy.prepareArguments;
+const prepareArguments = privacy.prepareArguments;
 pub const sensitive = privacy.sensitive;
 pub const redacted_value = privacy.redacted_value;
 
@@ -61,7 +61,7 @@ pub const Context = struct {
     }
 };
 
-pub const Scope = struct {
+const Scope = struct {
     previous: Context,
 
     pub fn leave(self: Scope) void {
@@ -177,7 +177,7 @@ pub fn writeAndFailDebug(message: [:0]const u8) void {
     }
 }
 
-pub fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
+fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
     writef(.err, fmt, args);
     if (builtin.mode == .debug) {
         std.debug.panic(fmt, args);
@@ -201,7 +201,7 @@ pub fn writeProfile(level: Level, profile: *const api.Profile) void {
 /// The prefix matches the profile logging used by the legacy Apple runtime:
 /// `+` denotes an active module and `-` an inactive one. Module descriptions
 /// follow the configured private-data policy used by `writef`.
-pub fn writeProfileModules(level: Level, profile: *const api.Profile) void {
+fn writeProfileModules(level: Level, profile: *const api.Profile) void {
     write(level, "\tModules:");
     for (profile.modules) |*module| {
         const prefix: [:0]const u8 = if (api.isActiveProfileModule(
