@@ -627,7 +627,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "unrelated.log", .data = "keep" });
-    const options = logging.LocalLogger.Options{ .max_file_bytes = 22, .max_files = 2 };
+    const options = logging.LocalLogger.Options{ .max_file_bytes = 22 };
     var logger = try logging.LocalLogger.init(std.testing.allocator, options);
     defer logger.deinit();
     for ([_][]const u8{ "éé", "ab", "oversized" }) |message| {
@@ -637,7 +637,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     const oversized = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(oversized);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] oversized\n", oversized);
-    try expectArchive(tmp.dir, "0 [info] [GLOBAL] ab\n");
+    try expectArchives(tmp.dir, &.{ "0 [info] [GLOBAL] éé\n", "0 [info] [GLOBAL] ab\n" });
     var resumed = try logging.LocalLogger.init(std.testing.allocator, options);
     defer resumed.deinit();
     _ = try resumed.append(.{ .timestamp_ms = 0, .level = .info, .message = "end" });
@@ -645,7 +645,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     const last = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(last);
     try std.testing.expectEqualStrings("0 [info] [GLOBAL] end\n", last);
-    try expectArchive(tmp.dir, "0 [info] [GLOBAL] oversized\n");
+    try expectArchives(tmp.dir, &.{ "0 [info] [GLOBAL] éé\n", "0 [info] [GLOBAL] ab\n", "0 [info] [GLOBAL] oversized\n" });
     const unrelated = try tmp.dir.readFileAlloc(std.testing.io, "unrelated.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(unrelated);
     try std.testing.expectEqualStrings("keep", unrelated);
@@ -672,7 +672,6 @@ test "local logger file failure leaves pending data for retry" {
 test "local logger rejects invalid bounds and oversized records without mutation" {
     try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 0 }));
     try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_file_bytes = 0 }));
-    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_files = 0 }));
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 20 });
     defer logger.deinit();
     try std.testing.expectError(error.RecordTooLarge, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "too long" }));
@@ -769,7 +768,7 @@ fn logFilePath(dir: std.Io.Dir) ![:0]u8 {
     return std.testing.allocator.printSentinel("{s}/tunnel.log", .{directory}, 0);
 }
 
-fn expectArchive(dir: std.Io.Dir, expected: []const u8) !void {
+fn expectArchives(dir: std.Io.Dir, expected: []const []const u8) !void {
     var count: usize = 0;
     var iterator = dir.iterate();
     while (try iterator.next(std.testing.io)) |entry| {
@@ -780,10 +779,14 @@ fn expectArchive(dir: std.Io.Dir, expected: []const u8) !void {
         try std.testing.expect(uuid.isValid(suffix[separator + 1 ..]));
         const contents = try dir.readFileAlloc(std.testing.io, entry.name, std.testing.allocator, .limited(100));
         defer std.testing.allocator.free(contents);
-        try std.testing.expectEqualStrings(expected, contents);
+        var matches: usize = 0;
+        for (expected) |text| {
+            if (std.mem.eql(u8, text, contents)) matches += 1;
+        }
+        try std.testing.expectEqual(@as(usize, 1), matches);
         count += 1;
     }
-    try std.testing.expectEqual(@as(usize, 1), count);
+    try std.testing.expectEqual(expected.len, count);
 }
 
 test "local logger resumes Swift current file and retains its archive" {
@@ -795,7 +798,7 @@ test "local logger resumes Swift current file and retains its archive" {
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = archive, .data = "Swift archive\n" });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log", .data = "Swift current\n" });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log.notes", .data = "keep" });
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_files = 2 });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
     _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "Zig" });
     try logger.flushFile(std.testing.io, path);
@@ -805,11 +808,22 @@ test "local logger resumes Swift current file and retains its archive" {
     const archived = try tmp.dir.readFileAlloc(std.testing.io, archive, std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(archived);
     try std.testing.expectEqualStrings("Swift archive\n", archived);
-    // A one-file limit removes archives, but never similarly named non-log files.
-    logger.options.max_files = 1;
+    // Age is based on modification time, not the timestamp in the filename.
+    const old = try tmp.dir.openFile(std.testing.io, archive, .{ .mode = .read_write });
+    defer old.close(std.testing.io);
+    try old.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+    const recent = "tunnel.log.1600000000.12345678-1234-4234-8234-123456789ABD";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = recent, .data = "recent" });
+    // With no maximum age even expired archives survive a flush.
+    _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "retained" });
+    try logger.flushFile(std.testing.io, path);
+    _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+    logger.options.max_age_seconds = 3600;
     _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "next" });
     try logger.flushFile(std.testing.io, path);
     try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, archive, .{}));
+    _ = try tmp.dir.statFile(std.testing.io, recent, .{});
+    _ = try tmp.dir.statFile(std.testing.io, "tunnel.log", .{});
     const notes = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log.notes", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(notes);
     try std.testing.expectEqualStrings("keep", notes);

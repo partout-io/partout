@@ -353,11 +353,12 @@ pub const LocalLogger = struct {
         max_level: Level = .info,
         max_pending_bytes: usize = 256 * 1024,
         max_file_bytes: u64 = 5 * 1024 * 1024,
-        max_files: u64 = 3,
+        /// Archive age by modification time; null preserves all archives.
+        max_age_seconds: ?u64 = null,
     };
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
-        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0 or options.max_files == 0)
+        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0)
             return error.InvalidOptions;
         return .{ .allocator = allocator, .options = options };
     }
@@ -412,7 +413,7 @@ pub const LocalLogger = struct {
             self.path = owned_path;
             self.file_offset = file_offset;
         }
-        try self.pruneFiles(io, dir, filename);
+        defer self.pruneFiles(io, dir, filename) catch {};
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
@@ -425,7 +426,6 @@ pub const LocalLogger = struct {
                 defer self.allocator.free(archive);
                 try dir.rename(filename, dir, archive, io);
                 self.file_offset = 0;
-                try self.pruneFiles(io, dir, filename);
             }
             const file = try dir.createFile(io, filename, .{ .truncate = false });
             defer file.close(io);
@@ -448,26 +448,13 @@ pub const LocalLogger = struct {
     }
 
     fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
-        // Keep the current file plus the newest archives, including Swift archives.
-        while (true) {
-            var count: u64 = 0;
-            var oldest: ?[]u8 = null;
-            defer if (oldest) |name| self.allocator.free(name);
-            var oldest_time: i96 = std.math.maxInt(i96);
-            var iterator = dir.iterate();
-            while (try iterator.next(io)) |entry| {
-                if (entry.kind != .file or !isArchive(entry.name, filename)) continue;
-                count += 1;
-                const modified = (try dir.statFile(io, entry.name, .{})).mtime.nanoseconds;
-                if (oldest == null or modified < oldest_time) {
-                    const name = try self.allocator.dupe(u8, entry.name);
-                    if (oldest) |previous| self.allocator.free(previous);
-                    oldest = name;
-                    oldest_time = modified;
-                }
-            }
-            if (count < self.options.max_files) return;
-            if (oldest) |name| try dir.deleteFile(io, name);
+        const max_age = self.options.max_age_seconds orelse return;
+        const cutoff = std.Io.Clock.real.now(io).nanoseconds - @as(i96, max_age) * std.time.ns_per_s;
+        var iterator = dir.iterate();
+        while (try iterator.next(io)) |entry| {
+            if (entry.kind != .file or !isArchive(entry.name, filename)) continue;
+            const modified = (try dir.statFile(io, entry.name, .{})).mtime.nanoseconds;
+            if (modified < cutoff) dir.deleteFile(io, entry.name) catch {};
         }
     }
 };
