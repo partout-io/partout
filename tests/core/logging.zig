@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
+const partout_c = @import("partout_c");
 
 const api = @import("source").core_api;
 const logging = @import("source").core_logging;
@@ -100,13 +101,6 @@ test "private data flag round-trips" {
     logging.init(.debug, true, null, null);
     defer logging.deinit();
     try std.testing.expect(logging.logsPrivateData());
-}
-
-test "logging is disabled without callback" {
-    logging.init(.debug, false, null, null);
-    defer logging.deinit();
-    try std.testing.expect(!logging.hasLogger());
-    logging.write(.notice, "ignored");
 }
 
 test "external logger callback receives caller state and profile identity separately" {
@@ -512,4 +506,59 @@ test "explicit foreign profile overrides ambient context without changing it" {
     try std.testing.expectEqualDeep(context, logging.currentContext());
     logging.writeCStringWithProfile("22222222-2222-2222-2222-222222222222", .debug, "filtered");
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
+}
+
+test "runtime text is persisted and forwarded unchanged after severity filtering" {
+    const Callback = struct {
+        fn log(ctx: ?*anyopaque, profile: ?[*:0]const u8, level: c_int, message: [*:0]const u8) callconv(.c) void {
+            // Host code must be able to reenter logging without deadlocking.
+            std.testing.expect(logging.hasLogger()) catch unreachable;
+            CapturingLogger.log(ctx, profile, level, message);
+        }
+    };
+    for ([_]bool{ false, true }) |private_data| {
+        var tmp = std.testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+        defer std.testing.allocator.free(path);
+        var args = std.mem.zeroes(partout_c.partout_init_args);
+        args.log_level = partout_c.PartoutLogLevelInfo;
+        args.logs_private_data = private_data;
+        args.logger_fn = @ptrCast(&Callback.log);
+        partout_c.partout_init(&args);
+        defer logging.deinit();
+        const message = "caller-formatted secret 🐈\nsecond line";
+        partout_c.partout_log(partout_c.PartoutLogLevelInfo, message);
+        partout_c.partout_log(partout_c.PartoutLogLevelDebug, "filtered");
+        partout_c.partout_log(-1, "invalid");
+        try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
+        try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "blocked", .data = "" });
+        const blocked = try std.fmt.allocPrintSentinel(std.testing.allocator, "{s}/blocked", .{path}, 0);
+        defer std.testing.allocator.free(blocked);
+        try std.testing.expect(!partout_c.partout_log_flush(blocked.ptr));
+        try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+        const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(1024));
+        defer std.testing.allocator.free(contents);
+        try std.testing.expect(std.mem.indexOf(u8, contents, message) != null);
+        try std.testing.expect(std.mem.indexOf(u8, contents, "filtered") == null);
+        try std.testing.expect(std.mem.indexOf(u8, contents, "invalid") == null);
+        // A storage rejection must not silence the callback.
+        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "OS only\r");
+        try std.testing.expectEqualStrings("OS only\r", CapturingLogger.lastMessage());
+    }
+}
+
+test "local storage works without a runtime callback" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(path);
+    logging.init(.info, false, null, null);
+    defer logging.deinit();
+    try std.testing.expect(logging.hasLogger());
+    logging.writeCStringWithProfile("11111111-1111-1111-1111-111111111111", .info, "local only");
+    try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "partout-0.log", std.testing.allocator, .limited(1024));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expect(std.mem.indexOf(u8, contents, "[11111111-1111-1111-1111-111111111111] local only") != null);
 }

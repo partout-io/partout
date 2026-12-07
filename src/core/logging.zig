@@ -9,6 +9,8 @@ const build_options = @import("build_options");
 const api = @import("api.zig");
 const concurrency = @import("concurrency.zig");
 const util = @import("util.zig");
+const local = @import("logging_local.zig");
+const portable_c = @import("portable_c");
 const models = @import("logging_models.zig");
 
 /// Log severity values exposed through the C ABI.
@@ -75,6 +77,8 @@ var logs_private_data: bool = false;
 var max_level: Level = .debug;
 var external_logger_ctx: ?*anyopaque = null;
 var external_logger: Callback = null;
+var local_logger: ?local.LocalLogger = null;
+var generation: u64 = 0;
 
 /// C ABI entry point used by foreign callers to forward a log message.
 fn partoutLog(
@@ -85,14 +89,32 @@ fn partoutLog(
     target.writeCurrent(level, message);
 }
 
+// The runtime schedules flushing off packet-processing threads and owns the path.
+fn partoutLogFlush(directory: [*:0]const u8) callconv(.c) bool {
+    mutex.lock();
+    defer mutex.unlock();
+    const logger = if (local_logger) |*value| value else return false;
+    if (logger.pending_bytes == 0) return true;
+    var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const dir = std.Io.Dir.cwd().createDirPathOpen(io, std.mem.span(directory), .{ .open_options = .{ .iterate = true } }) catch return false;
+    defer dir.close(io);
+    var store = local.FileStore.init(dir, io, 5 * 1024 * 1024, 3) catch return false;
+    logger.flush(store.sink()) catch return false;
+    return true;
+}
+
 comptime {
     @export(&partoutLog, .{ .name = "partout_log" });
+    @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
 }
 
 /// Configures global logging state.
 ///
 /// `private_data` records whether callers permit sensitive values in logs.
-/// Passing a null `logger` disables logging.
+/// The optional callback receives the same processed text as local storage.
+/// Flush before reinitializing; initialization replaces the local queues.
 pub fn init(
     level: Level,
     private_data: bool,
@@ -100,6 +122,9 @@ pub fn init(
     logger_ctx: ?*anyopaque,
 ) void {
     mutex.lock();
+    if (local_logger) |*previous| previous.deinit();
+    local_logger = local.LocalLogger.init(std.heap.c_allocator, .{ .max_level = level }) catch unreachable;
+    generation +%= 1;
     max_level = level;
     logs_private_data = private_data;
     external_logger = logger;
@@ -113,6 +138,9 @@ pub fn init(
 pub fn deinit() void {
     mutex.lock();
     defer mutex.unlock();
+    if (local_logger) |*logger| logger.deinit();
+    local_logger = null;
+    generation +%= 1;
     logs_private_data = false;
     max_level = .debug;
     external_logger_ctx = null;
@@ -126,11 +154,11 @@ pub fn logsPrivateData() bool {
     return logs_private_data;
 }
 
-/// Reports whether a host logger callback is currently installed.
+/// Reports whether logging is initialized.
 pub fn hasLogger() bool {
     mutex.lock();
     defer mutex.unlock();
-    return external_logger != null;
+    return local_logger != null;
 }
 
 /// Marks a value as sensitive so `writef` applies the current privacy policy.
@@ -227,12 +255,32 @@ pub fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
 // Snapshot callback ownership and privacy together, then release the lock before
 // formatting or invoking host code.
 const LogTarget = struct {
-    logger: Logger,
+    logger: Callback,
+    generation: u64,
     logger_ctx: ?*anyopaque,
     private_data: bool,
 
     fn write(self: LogTarget, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) void {
-        self.logger(self.logger_ctx, profile_id, level, message);
+        store: {
+            mutex.lock();
+            defer mutex.unlock();
+            // Formatting may reinitialize logging; do not enqueue stale private text.
+            if (self.generation != generation) break :store;
+            const logger = if (local_logger) |*value| value else break :store;
+            var context: Context = .{};
+            if (profile_id) |id| {
+                const value = std.mem.span(id);
+                if (value.len == 36) context = Context.init(value[0..36].*);
+            }
+            _ = logger.append(.{
+                .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+                .level = @fromBackingInt(@intCast(level)),
+                .context = context,
+                .message = std.mem.span(message),
+            }) catch false;
+        }
+        // Host code can reenter logging. Storage failures must not suppress it.
+        if (self.logger) |callback| callback(self.logger_ctx, profile_id, level, message);
     }
 
     fn writeCurrent(self: LogTarget, level: c_int, message: [*:0]const u8) void {
@@ -245,9 +293,8 @@ const LogTarget = struct {
 fn loggerForLevel(level: c_int) ?LogTarget {
     mutex.lock();
     defer mutex.unlock();
-    if (level > @backingInt(max_level)) return null;
-    const logger = external_logger orelse return null;
-    return .{ .logger = logger, .logger_ctx = external_logger_ctx, .private_data = logs_private_data };
+    if (level < 0 or level > @backingInt(max_level) or local_logger == null) return null;
+    return .{ .logger = external_logger, .logger_ctx = external_logger_ctx, .private_data = logs_private_data, .generation = generation };
 }
 
 fn writeProfileModule(

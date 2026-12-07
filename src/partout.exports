@@ -10,6 +10,7 @@
 partout_version
 partout_init
 partout_log
+partout_log_flush
 
 # Profile and module import/export
 partout_import_profile

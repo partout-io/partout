@@ -32,7 +32,7 @@ typedef enum {
 
 /* This callback forwards to the logger from partout_init(). */
 // extern bool partout_log_enabled(void);
-extern void partout_log(pp_log_level level, const char *message);
+extern void partout_log(int level, const char *message);
 
 static inline
 void pp_clog(pp_log_level level, const char *message) {

@@ -39,7 +39,8 @@ typedef enum {
 
 /* profile_id is a full UUID, or NULL for global records. message has no context
  * prefix. Both strings are borrowed for the duration of the callback only.
- * ctx is the caller-owned logger_ctx, independent of the record's profile. */
+ * ctx is the caller-owned logger_ctx, independent of the record's profile.
+ * Output only: text is already processed. Do not send it back to partout_log. */
 typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, const char *message);
 
 typedef struct {
@@ -51,6 +52,17 @@ typedef struct {
 } partout_init_args;
 /* Configures process-wide logging. Keep logger_ctx alive while registered. */
 void partout_init(const partout_init_args *args);
+
+/* Enqueues caller-formatted/redacted text and forwards it to logger_fn.
+ * Uses log_level for filtering. Invalid severities are ignored.
+ * The message is borrowed for this call; logs_private_data does not alter it. */
+void partout_log(int level, const char *message);
+
+/* Flush pending records to a dedicated directory owned by this process.
+ * Creates it as needed; keeps three 5 MiB files (oversized records stay intact).
+ * Call off packet threads and before reinitialization. False means failure;
+ * unacknowledged records remain queued for retry. Flushing does not clear history. */
+bool partout_log_flush(const char *directory);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
  * The caller must free the returned string. NULL means no result was produced. */
