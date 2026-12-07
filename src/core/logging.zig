@@ -4,14 +4,11 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const build_options = @import("build_options");
 
 const api = @import("api.zig");
 const concurrency = @import("concurrency.zig");
-const util = @import("util.zig");
-const local = @import("logging_local.zig");
 const portable_c = @import("portable_c");
-const models = @import("logging_models.zig");
+const privacy = @import("logging_privacy.zig");
 
 /// Log severity values exposed through the C ABI.
 pub const Level = enum(c_int) {
@@ -59,25 +56,23 @@ pub fn currentContext() Context {
     return current_context;
 }
 
-const Logger = *const fn (
+/// Logger callback registered by the host application.
+///
+/// Profile UUID and unprefixed message are borrowed zero-terminated strings.
+/// A null profile UUID denotes a global record.
+pub const Callback = *const fn (
     ctx: ?*anyopaque,
     profile_id: ?[*:0]const u8,
     level: c_int,
     message: [*:0]const u8,
 ) callconv(.c) void;
 
-/// Logger callback registered by the host application.
-///
-/// Profile UUID and unprefixed message are borrowed zero-terminated strings.
-/// A null profile UUID denotes a global record.
-pub const Callback = ?Logger;
-
 var mutex: concurrency.Mutex = .{};
 var logs_private_data: bool = false;
 var max_level: Level = .debug;
 var external_logger_ctx: ?*anyopaque = null;
-var external_logger: Callback = null;
-var local_logger: ?local.LocalLogger = null;
+var external_logger: ?Callback = null;
+var local_logger: ?LocalLogger = null;
 var generation: u64 = 0;
 
 /// C ABI entry point used by foreign callers to forward a log message.
@@ -100,7 +95,7 @@ fn partoutLogFlush(directory: [*:0]const u8) callconv(.c) bool {
     const io = threaded.io();
     const dir = std.Io.Dir.cwd().createDirPathOpen(io, std.mem.span(directory), .{ .open_options = .{ .iterate = true } }) catch return false;
     defer dir.close(io);
-    var store = local.FileStore.init(dir, io, 5 * 1024 * 1024, 3) catch return false;
+    var store = FileStore.init(dir, io, 5 * 1024 * 1024, 3) catch return false;
     logger.flush(store.sink()) catch return false;
     return true;
 }
@@ -118,12 +113,12 @@ comptime {
 pub fn init(
     level: Level,
     private_data: bool,
-    logger: Callback,
+    logger: ?Callback,
     logger_ctx: ?*anyopaque,
 ) void {
     mutex.lock();
     if (local_logger) |*previous| previous.deinit();
-    local_logger = local.LocalLogger.init(std.heap.c_allocator, .{ .max_level = level }) catch unreachable;
+    local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level }) catch unreachable;
     generation +%= 1;
     max_level = level;
     logs_private_data = private_data;
@@ -161,10 +156,8 @@ pub fn hasLogger() bool {
     return local_logger != null;
 }
 
-/// Marks a value as sensitive so `writef` applies the current privacy policy.
-pub fn sensitive(value: anytype) SensitiveValue(@TypeOf(value)) {
-    return .{ .value = value };
-}
+pub const sensitive = privacy.sensitive;
+pub const redacted_value = privacy.redacted_value;
 
 /// Writes a core log message.
 ///
@@ -184,7 +177,7 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const prepared = prepareArguments(
+    const prepared = privacy.prepareArguments(
         allocator,
         args,
         target.private_data,
@@ -255,7 +248,7 @@ pub fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
 // Snapshot callback ownership and privacy together, then release the lock before
 // formatting or invoking host code.
 const LogTarget = struct {
-    logger: Callback,
+    logger: ?Callback,
     generation: u64,
     logger_ctx: ?*anyopaque,
     private_data: bool,
@@ -352,253 +345,207 @@ fn logTimeTicks(
     }
 }
 
-pub const redacted_value = "<redacted>";
+//#region Local logger
 
-fn SensitiveValue(comptime T: type) type {
-    return struct {
-        value: T,
-
-        pub fn logging_formatter(
-            allocator: std.mem.Allocator,
-            wrapped: @This(),
-        ) ![]const u8 {
-            return formatExplicitSensitive(allocator, wrapped.value);
-        }
-    };
-}
-
-const ModelAdapter = models.Adapter;
-
-const LogFormat = union(enum) {
-    declared,
-    model: ModelAdapter,
-    optional,
-    array,
-    dictionary,
-    dereference,
+pub const Options = struct {
+    max_level: Level = .info,
+    max_history_bytes: usize = 256 * 1024,
+    max_pending_bytes: usize = 256 * 1024,
 };
 
-fn prepareArguments(
+/// Borrowed input; append copies the message and connection identity.
+/// timestamp_ms is Unix time supplied by the caller, also making tests deterministic.
+pub const Record = struct {
+    timestamp_ms: i64,
+    level: Level,
+    context: Context = .{},
+    message: []const u8,
+};
+
+/// Storage acknowledges complete records only. On failure it must be safe to
+/// retry the same bytes. This permits filesystem and fault-injecting test sinks.
+pub const Sink = struct {
+    context: *anyopaque,
+    write: *const fn (*anyopaque, []const u8) anyerror!void,
+};
+
+/// Independent storage: callers redact input, serialize access, and schedule
+/// flushing away from packet processing. No global callback is installed here.
+pub const LocalLogger = struct {
     allocator: std.mem.Allocator,
-    args: anytype,
-    private_data: bool,
-) !PreparedArguments(@TypeOf(args)) {
-    const Args = @TypeOf(args);
-    const args_info = @typeInfo(Args).@"struct";
-    var prepared: PreparedArguments(Args) = undefined;
-    inline for (args_info.field_names, args_info.field_types) |name, FieldType| {
-        const value = @field(args, name);
-        @field(prepared, name) = if (comptime logFormat(FieldType) != null)
-            if (!private_data and isSensitive(FieldType))
-                redacted_value
-            else
-                try forLog(allocator, value, private_data)
-        else
-            value;
+    options: Options,
+    history: std.ArrayList(Entry) = .empty,
+    pending: std.ArrayList(Entry) = .empty,
+    history_bytes: usize = 0,
+    pending_bytes: usize = 0,
+
+    const Entry = struct { level: Level, text: []const u8 };
+
+    pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
+        if (options.max_history_bytes == 0 or options.max_pending_bytes == 0)
+            return error.InvalidOptions;
+        return .{ .allocator = allocator, .options = options };
     }
-    return prepared;
-}
 
-fn PreparedArguments(comptime Args: type) type {
-    const args_info = @typeInfo(Args).@"struct";
-    var names: [args_info.field_names.len][]const u8 = undefined;
-    var types: [args_info.field_names.len]type = undefined;
-    for (args_info.field_names, args_info.field_types, 0..) |name, FieldType, index| {
-        names[index] = name;
-        types[index] = if (logFormat(FieldType) != null)
-            []const u8
-        else
-            runtimeType(FieldType);
+    /// Does not implicitly flush: callers must handle persistence errors first.
+    pub fn deinit(self: *LocalLogger) void {
+        for (self.history.items) |entry| self.allocator.free(entry.text);
+        for (self.pending.items) |entry| self.allocator.free(entry.text);
+        self.history.deinit(self.allocator);
+        self.pending.deinit(self.allocator);
+        self.* = undefined;
     }
-    if (args_info.is_tuple) return @Tuple(&types);
-    return @Struct(.auto, null, &names, &types, &@splat(.{}));
-}
 
-fn runtimeType(comptime T: type) type {
-    return switch (@typeInfo(T)) {
-        .comptime_int => i128,
-        .comptime_float => f128,
-        else => T,
-    };
-}
-
-fn logFormat(comptime T: type) ?LogFormat {
-    if (std.meta.hasFn(T, "logging_formatter")) return .declared;
-    if (models.adapter(T)) |adapter| return .{ .model = adapter };
-    return switch (@typeInfo(T)) {
-        .optional => |optional| if (logFormat(optional.child) != null)
-            .optional
-        else
-            null,
-        .array => |array| if (isCollectionElement(array.child))
-            .array
-        else
-            null,
-        .pointer => |pointer| switch (pointer.size) {
-            .one => if (logFormat(pointer.child) != null)
-                .dereference
-            else
-                null,
-            .slice => if (isCollectionElement(pointer.child)) .array else null,
-            .many, .c => null,
-        },
-        .@"struct" => if (isDictionary(T)) .dictionary else null,
-        else => null,
-    };
-}
-
-fn isSensitive(comptime T: type) bool {
-    if (models.adapter(T)) |adapter| return adapter != .summary;
-    return switch (@typeInfo(T)) {
-        .optional => |info| isSensitive(info.child),
-        .pointer => |info| if (info.size == .one) isSensitive(info.child) else true,
-        else => true,
-    };
-}
-
-fn forLog(
-    allocator: std.mem.Allocator,
-    value: anytype,
-    private_data: bool,
-) ![]const u8 {
-    const T = @TypeOf(value);
-    const format = comptime logFormat(T) orelse
-        @compileError("unsupported type passed to forLog()");
-    return switch (format) {
-        .declared => T.logging_formatter(allocator, value),
-        .model => |adapter| formatWithAdapter(allocator, value, adapter, private_data),
-        .optional => if (value) |unwrapped|
-            forLog(allocator, unwrapped, private_data)
-        else
-            "null",
-        .array => switch (@typeInfo(T)) {
-            .array => formatArray(allocator, &value),
-            .pointer => formatArray(allocator, value),
-            else => @compileError("array log format requires an array or pointer type"),
-        },
-        .dictionary => formatDictionary(allocator, &value),
-        .dereference => forLog(allocator, value.*, private_data),
-    };
-}
-
-fn formatWithAdapter(
-    allocator: std.mem.Allocator,
-    value: anytype,
-    comptime adapter: ModelAdapter,
-    private_data: bool,
-) ![]const u8 {
-    return switch (adapter) {
-        .raw => value.raw,
-        .raw_alloc => value.rawAlloc(allocator),
-        .pem => value.pem,
-        .hex => value.hexAlloc(allocator),
-        .ip_settings => formatIPSettings(allocator, value),
-        .summary => if (private_data) util.encodeJsonValue(allocator, value) else models.summary(allocator, value),
-        .json => util.encodeJsonValue(allocator, value),
-    };
-}
-
-fn formatExplicitSensitive(
-    allocator: std.mem.Allocator,
-    value: anytype,
-) ![]const u8 {
-    const T = @TypeOf(value);
-    if (comptime logFormat(T) != null) return forLog(allocator, value, true);
-    if (comptime isString(T)) return allocator.dupe(u8, value);
-    return allocator.print("{any}", .{value});
-}
-
-fn formatIPSettings(
-    allocator: std.mem.Allocator,
-    value: api.IPSettings,
-) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    errdefer output.deinit();
-    const writer = &output.writer;
-    try writer.writeAll("addrs ");
-    try writeArray(writer, allocator, value.subnets);
-    try writer.writeAll(", includedRoutes=");
-    try writeArray(writer, allocator, value.included_routes);
-    try writer.writeAll(", excludedRoutes=");
-    try writeArray(writer, allocator, value.excluded_routes);
-    return output.toOwnedSlice();
-}
-
-fn formatArray(
-    allocator: std.mem.Allocator,
-    values: anytype,
-) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    errdefer output.deinit();
-    try writeArray(&output.writer, allocator, values);
-    return output.toOwnedSlice();
-}
-
-fn writeArray(
-    writer: *std.Io.Writer,
-    allocator: std.mem.Allocator,
-    values: anytype,
-) !void {
-    try writer.writeByte('[');
-    for (values, 0..) |value, index| {
-        if (index > 0) try writer.writeAll(", ");
-        try writeDebug(writer, allocator, value);
+    /// Returns false for filtered severity. Capacity failures are explicit and
+    /// leave both queues unchanged; pending messages are never silently dropped.
+    /// Input must be UTF-8 with LF line endings and already privacy-filtered.
+    pub fn append(self: *LocalLogger, record: Record) !bool {
+        if (@backingInt(record.level) > @backingInt(self.options.max_level)) return false;
+        if (!std.unicode.utf8ValidateSlice(record.message) or
+            std.mem.indexOfScalar(u8, record.message, '\r') != null)
+            return error.InvalidMessage;
+        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..36] else "GLOBAL";
+        const text = try self.allocator.print("{d} [{s}] [{s}] {s}\n", .{
+            record.timestamp_ms, @tagName(record.level), profile, record.message,
+        });
+        errdefer self.allocator.free(text);
+        if (text.len > self.options.max_history_bytes or text.len > self.options.max_pending_bytes)
+            return error.RecordTooLarge;
+        if (text.len > self.options.max_pending_bytes - self.pending_bytes)
+            return error.PendingFull;
+        const copy = try self.allocator.dupe(u8, text);
+        errdefer self.allocator.free(copy);
+        try self.history.ensureUnusedCapacity(self.allocator, 1);
+        try self.pending.ensureUnusedCapacity(self.allocator, 1);
+        while (self.history_bytes > self.options.max_history_bytes - text.len) {
+            const old = self.history.orderedRemove(0);
+            self.history_bytes -= old.text.len;
+            self.allocator.free(old.text);
+        }
+        self.history.appendAssumeCapacity(.{ .level = record.level, .text = text });
+        self.pending.appendAssumeCapacity(.{ .level = record.level, .text = copy });
+        self.history_bytes += text.len;
+        self.pending_bytes += text.len;
+        return true;
     }
-    try writer.writeByte(']');
-}
 
-fn formatDictionary(
-    allocator: std.mem.Allocator,
-    dictionary: anytype,
-) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(allocator);
-    errdefer output.deinit();
-    const writer = &output.writer;
-    try writer.writeByte('[');
-    var iterator = dictionary.iterator();
-    var index: usize = 0;
-    while (iterator.next()) |entry| : (index += 1) {
-        if (index > 0) try writer.writeAll(", ");
-        try writeDebug(writer, allocator, entry.key_ptr.*);
-        try writer.writeAll(": ");
-        try writeDebug(writer, allocator, entry.value_ptr.*);
+    /// Lowering verbosity removes disallowed records from both memory queues.
+    /// Already persisted records are unaffected; raising it cannot recover drops.
+    pub fn setMaxLevel(self: *LocalLogger, level: Level) void {
+        self.options.max_level = level;
+        self.filter(&self.history, &self.history_bytes, level);
+        self.filter(&self.pending, &self.pending_bytes, level);
     }
-    try writer.writeByte(']');
-    return output.toOwnedSlice();
-}
 
-fn writeDebug(
-    writer: *std.Io.Writer,
-    allocator: std.mem.Allocator,
-    value: anytype,
-) !void {
-    if (comptime logFormat(@TypeOf(value)) != null) {
-        try writer.writeAll(try forLog(allocator, value, true));
-    } else if (comptime isString(@TypeOf(value))) {
-        try writer.writeAll(value);
-    } else {
-        try writer.print("{any}", .{value});
+    fn filter(self: *LocalLogger, entries: *std.ArrayList(Entry), bytes: *usize, level: Level) void {
+        var index: usize = 0;
+        while (index < entries.items.len) {
+            if (@backingInt(entries.items[index].level) <= @backingInt(level)) {
+                index += 1;
+                continue;
+            }
+            const entry = entries.orderedRemove(index);
+            bytes.* -= entry.text.len;
+            self.allocator.free(entry.text);
+        }
     }
-}
 
-fn isCollectionElement(comptime T: type) bool {
-    return logFormat(T) != null or isString(T);
-}
+    /// Caller owns the returned UTF-8 text. Flush and rotation never clear history.
+    pub fn snapshot(self: *const LocalLogger, allocator: std.mem.Allocator) ![]u8 {
+        const result = try allocator.alloc(u8, self.history_bytes);
+        var offset: usize = 0;
+        for (self.history.items) |entry| {
+            @memcpy(result[offset..][0..entry.text.len], entry.text);
+            offset += entry.text.len;
+        }
+        return result;
+    }
 
-fn isDictionary(comptime T: type) bool {
-    if (!std.meta.hasFn(T, "iterator") or !@hasDecl(T, "Entry")) return false;
-    return @hasField(T.Entry, "key_ptr") and @hasField(T.Entry, "value_ptr");
-}
+    /// Successful records are removed immediately; a failed record and all
+    /// subsequent records remain pending. This is not a power-loss durability API.
+    pub fn flush(self: *LocalLogger, sink: Sink) !void {
+        while (self.pending.items.len > 0) {
+            const entry = self.pending.items[0];
+            try sink.write(sink.context, entry.text);
+            _ = self.pending.orderedRemove(0);
+            self.pending_bytes -= entry.text.len;
+            self.allocator.free(entry.text);
+        }
+    }
+};
 
-fn isString(comptime T: type) bool {
-    return switch (@typeInfo(T)) {
-        .array => |array| array.child == u8,
-        .pointer => |pointer| switch (pointer.size) {
-            .one => @typeInfo(pointer.child) == .array and
-                @typeInfo(pointer.child).array.child == u8,
-            .slice => pointer.child == u8,
-            .many, .c => false,
-        },
-        else => false,
-    };
-}
+/// Files named partout-<sequence>.log in a dedicated directory. Retention is
+/// bounded by file count (including current), not wall-clock age. Restart opens
+/// the highest sequence. Unrelated files are untouched. Directory and Io are
+/// borrowed and must outlive the store; directory needs iteration permission.
+pub const FileStore = struct {
+    dir: std.Io.Dir,
+    io: std.Io,
+    max_file_bytes: u64,
+    max_files: u64,
+    sequence: u64 = 0,
+    offset: u64 = 0,
+
+    pub fn init(dir: std.Io.Dir, io: std.Io, max_file_bytes: u64, max_files: u64) !FileStore {
+        if (max_file_bytes == 0 or max_files == 0) return error.InvalidOptions;
+        var self = FileStore{ .dir = dir, .io = io, .max_file_bytes = max_file_bytes, .max_files = max_files };
+        var iterator = dir.iterate();
+        while (try iterator.next(io)) |entry| {
+            if (entry.kind != .file) continue;
+            if (parseSequence(entry.name)) |sequence| self.sequence = @max(self.sequence, sequence);
+        }
+        var buffer: [64]u8 = undefined;
+        const name = try self.filename(&buffer);
+        const file = try dir.createFile(io, name, .{ .truncate = false });
+        defer file.close(io);
+        self.offset = try file.length(io);
+        try self.prune();
+        return self;
+    }
+
+    pub fn sink(self: *FileStore) Sink {
+        return .{ .context = self, .write = FileStore.write };
+    }
+
+    fn filename(self: *const FileStore, buffer: []u8) ![]const u8 {
+        return std.fmt.bufPrint(buffer, "partout-{d}.log", .{self.sequence});
+    }
+
+    fn parseSequence(name: []const u8) ?u64 {
+        if (!std.mem.startsWith(u8, name, "partout-") or !std.mem.endsWith(u8, name, ".log")) return null;
+        const digits = name[8 .. name.len - 4];
+        if (digits.len == 0 or (digits.len > 1 and digits[0] == '0')) return null;
+        for (digits) |digit| if (digit < '0' or digit > '9') return null;
+        return std.fmt.parseInt(u64, digits, 10) catch null;
+    }
+
+    fn prune(self: *FileStore) !void {
+        var iterator = self.dir.iterate();
+        while (try iterator.next(self.io)) |entry| {
+            if (entry.kind != .file) continue;
+            const sequence = parseSequence(entry.name) orelse continue;
+            if (sequence < self.sequence and self.sequence - sequence >= self.max_files)
+                try self.dir.deleteFile(self.io, entry.name);
+        }
+    }
+
+    fn write(context: *anyopaque, bytes: []const u8) !void {
+        const self: *FileStore = @ptrCast(@alignCast(context));
+        // Oversized records stay intact in a file of their own.
+        if (self.offset > 0 and (self.offset >= self.max_file_bytes or bytes.len > self.max_file_bytes - self.offset)) {
+            self.sequence = try std.math.add(u64, self.sequence, 1);
+            self.offset = 0;
+        }
+        try self.prune();
+        var buffer: [64]u8 = undefined;
+        const file = try self.dir.createFile(self.io, try self.filename(&buffer), .{ .truncate = false });
+        defer file.close(self.io);
+        // Retry overwrites any partial write at the last acknowledged offset.
+        try file.writePositionalAll(self.io, bytes, self.offset);
+        const end = try std.math.add(u64, self.offset, bytes.len);
+        try file.setLength(self.io, end);
+        self.offset = end;
+    }
+};
+
+//#endregion

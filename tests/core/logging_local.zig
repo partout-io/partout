@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
-const local = @import("source").core_logging_local;
+const local = @import("source").core_logging;
 const testing = std.testing;
 const allocator = testing.allocator;
 
