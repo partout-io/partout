@@ -37,31 +37,37 @@ typedef enum {
     PartoutLogLevelDebug
 } partout_log_level;
 
-/* profile_id is a full UUID, or NULL for global records. message has no context
- * prefix. Both strings are borrowed for the duration of the callback only.
- * ctx is the caller-owned logger_ctx, independent of the record's profile.
- * Output only: text is already processed. Do not send it back to partout_log. */
+/* Runtime output callback, invoked synchronously with severity and message.
+ * ctx is logger_ctx. profile_id is a UUID or NULL; no prefix is added to message.
+ * Strings are borrowed until the callback returns. Forward to the output API,
+ * not back to partout_log (which would invoke this callback again). */
 typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, const char *message);
 
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
     int log_level;
+    /* FIXME: ### Substantially ineffective when runtimes rely on Zig logging:
+     * runtime messages arrive already formatted/redacted by the caller. */
     bool logs_private_data;
     partout_logger_cb logger_fn;
     void *logger_ctx;
 } partout_init_args;
-/* Configures process-wide logging. Keep logger_ctx alive while registered. */
+/* Initializes LocalLogger and registers the optional runtime callback.
+ * Reinitialization discards buffered records; flush first to preserve them.
+ * Keep logger_ctx alive until callbacks using it have finished. */
 void partout_init(const partout_init_args *args);
 
-/* Enqueues caller-formatted/redacted text and forwards it to logger_fn.
- * Uses log_level for filtering. Invalid severities are ignored.
- * The message is borrowed for this call; logs_private_data does not alter it. */
+/* Accepts severity and text already formatted/redacted by the caller.
+ * After log_level filtering, buffers the record in LocalLogger and invokes
+ * logger_fn if provided. A buffering failure does not suppress the callback.
+ * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
+ * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
 
-/* Flush pending records to a dedicated directory owned by this process.
- * Creates it as needed; keeps three 5 MiB files (oversized records stay intact).
- * Call off packet threads and before reinitialization. False means failure;
- * unacknowledged records remain queued for retry. Flushing does not clear history. */
+/* Synchronously writes queued records to rotating log files in directory,
+ * creating the directory when needed. Use a directory exclusive to this process.
+ * Returns false if logging is uninitialized or writing fails; unwritten records
+ * remain queued for retry. This call performs file I/O and blocks log writers. */
 bool partout_log_flush(const char *directory);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
