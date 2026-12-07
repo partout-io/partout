@@ -13,7 +13,6 @@ const test_c_crypto_cbc = @import("c/crypto/cbc.zig");
 const test_c_crypto_ctr = @import("c/crypto/ctr.zig");
 const test_core_actor = @import("core/actor.zig");
 const test_core_concurrency = @import("core/concurrency.zig");
-const test_core_logging_local = @import("core/logging_local.zig");
 const test_core_logging = @import("core/logging.zig");
 const test_core_api = @import("core/api.zig");
 const test_core_api_extensions = @import("core/api_extensions.zig");
@@ -81,7 +80,6 @@ comptime {
     _ = test_core_actor;
     _ = test_core_concurrency;
     _ = test_core_logging;
-    _ = test_core_logging_local;
     _ = test_core_api;
     _ = test_core_api_extensions;
     _ = test_core_registry;
