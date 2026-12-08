@@ -48,9 +48,8 @@ public enum LoggingFiles {
             guard includingCurrent || logURL.standardizedFileURL != url.standardizedFileURL else { // Skip current log
                 return
             }
-            if minDate == nil || date < minDate! {
-                try? FileManager.default.removeItem(at: logURL)
-            }
+            if let minDate, date >= minDate { return }
+            try? FileManager.default.removeItem(at: logURL)
         }
     }
 }
