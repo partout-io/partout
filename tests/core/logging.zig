@@ -581,17 +581,12 @@ test "duration logging omits zero components and retains zero seconds" {
 test "local logger filters before validating or buffering and copies identity" {
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
-    try std.testing.expect(!try logger.append(.{ .timestamp_ms = 0, .level = .debug, .message = "\xff" }));
+    try std.testing.expect(!try logger.append(.{ .level = @backingInt(logging.Level.debug), .message = "\xff", .timestamp_ms = 0 }));
     var message = "hello".*;
-    try std.testing.expect(try logger.append(.{
-        .timestamp_ms = 123,
-        .level = .info,
-        .profile_id = "11111111-1111-1111-1111-111111111111".*,
-        .message = &message,
-    }));
+    try std.testing.expect(try logger.append(.{ .context = .{ .profile_id = "11111111-1111-1111-1111-111111111111".* }, .level = @backingInt(logging.Level.info), .message = &message, .timestamp_ms = 123 }));
     message[0] = 'X';
     try std.testing.expectEqualStrings("123 [info] [11111111-1111-1111-1111-111111111111] hello\n", logger.pending.items[0]);
-    try std.testing.expectError(error.InvalidMessage, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "\r\n" }));
+    try std.testing.expectError(error.InvalidMessage, logger.append(.{ .level = @backingInt(logging.Level.info), .message = "\r\n", .timestamp_ms = 0 }));
 }
 
 test "local logger bounds its queue and reuses capacity after flushing" {
@@ -603,12 +598,12 @@ test "local logger bounds its queue and reuses capacity after flushing" {
     defer logger.deinit();
     var other = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer other.deinit();
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "a" });
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "b" });
-    try std.testing.expectError(error.PendingFull, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "c" }));
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "a", .timestamp_ms = 0 });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "b", .timestamp_ms = 0 });
+    try std.testing.expectError(error.PendingFull, logger.append(.{ .level = @backingInt(logging.Level.info), .message = "c", .timestamp_ms = 0 }));
     try logger.flushFile(std.testing.io, path);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "c" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "c", .timestamp_ms = 0 });
     try logger.flushFile(std.testing.io, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
@@ -626,7 +621,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     var logger = try logging.LocalLogger.init(std.testing.allocator, options);
     defer logger.deinit();
     for ([_][]const u8{ "éé", "ab", "oversized" }) |message| {
-        _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = message });
+        _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = message, .timestamp_ms = 0 });
     }
     try logger.flushFile(std.testing.io, path);
     const oversized = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
@@ -635,7 +630,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     try expectArchives(tmp.dir, &.{ "0 [info] [GLOBAL] éé\n", "0 [info] [GLOBAL] ab\n" });
     var resumed = try logging.LocalLogger.init(std.testing.allocator, options);
     defer resumed.deinit();
-    _ = try resumed.append(.{ .timestamp_ms = 0, .level = .info, .message = "end" });
+    _ = try resumed.append(.{ .level = @backingInt(logging.Level.info), .message = "end", .timestamp_ms = 0 });
     try resumed.flushFile(std.testing.io, path);
     const last = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(last);
@@ -654,7 +649,7 @@ test "local logger file failure leaves pending data for retry" {
     try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "retry" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "retry", .timestamp_ms = 0 });
     if (logger.flushFile(std.testing.io, path)) |_| return error.ExpectedFailure else |_| {}
     try std.testing.expect(logger.pending_bytes > 0);
     try tmp.dir.deleteDir(std.testing.io, "tunnel.log");
@@ -669,10 +664,10 @@ test "local logger rejects invalid bounds and oversized records without mutation
     try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_file_bytes = 0 }));
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 20 });
     defer logger.deinit();
-    try std.testing.expectError(error.RecordTooLarge, logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "too long" }));
+    try std.testing.expectError(error.RecordTooLarge, logger.append(.{ .level = @backingInt(logging.Level.info), .message = "too long", .timestamp_ms = 0 }));
     try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
-    try std.testing.expect(try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "" }));
+    try std.testing.expect(try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "", .timestamp_ms = 0 }));
 }
 
 test "partial flush acknowledges only complete records and preserves order" {
@@ -688,10 +683,10 @@ test "partial flush acknowledges only complete records and preserves order" {
     defer std.testing.allocator.free(path);
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "one" });
-    _ = try logger.append(.{ .timestamp_ms = 1, .level = .debug, .message = "filtered" });
-    _ = try logger.append(.{ .timestamp_ms = 2, .level = .err, .message = "two" });
-    _ = try logger.append(.{ .timestamp_ms = 3, .level = .info, .message = "three" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "one", .timestamp_ms = 0 });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.debug), .message = "filtered", .timestamp_ms = 1 });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.err), .message = "two", .timestamp_ms = 2 });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "three", .timestamp_ms = 3 });
     var vtable = std.testing.io.vtable.*;
     vtable.fileSetLength = Fault.setLength;
     const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
@@ -730,10 +725,10 @@ test "directory flush retries partial and unacknowledged writes across calls" {
             var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
             defer logger.deinit();
             if (!rotate) {
-                _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "before" });
+                _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "before", .timestamp_ms = 0 });
                 try logger.flushFile(std.testing.io, path);
             }
-            _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "retry" });
+            _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "retry", .timestamp_ms = 1 });
             var vtable = std.testing.io.vtable.*;
             if (partial) vtable.fileWritePositional = Fault.write else vtable.fileSetLength = Fault.setLength;
             const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
@@ -748,7 +743,7 @@ test "directory flush retries partial and unacknowledged writes across calls" {
 
             const other_path = try std.fs.path.join(std.testing.allocator, &.{ std.fs.path.dirname(path).?, "other", "tunnel.log" });
             defer std.testing.allocator.free(other_path);
-            _ = try logger.append(.{ .timestamp_ms = 2, .level = .info, .message = "other" });
+            _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "other", .timestamp_ms = 2 });
             try logger.flushFile(std.testing.io, other_path);
             const other = try tmp.dir.readFileAlloc(std.testing.io, "other/tunnel.log", std.testing.allocator, .limited(1024));
             defer std.testing.allocator.free(other);
@@ -795,7 +790,7 @@ test "local logger resumes Swift current file and retains its archive" {
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log.notes", .data = "keep" });
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
     defer logger.deinit();
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "Zig" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "Zig", .timestamp_ms = 0 });
     try logger.flushFile(std.testing.io, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
@@ -810,11 +805,11 @@ test "local logger resumes Swift current file and retains its archive" {
     const recent = "tunnel.log.1600000000.12345678-1234-4234-8234-123456789ABD";
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = recent, .data = "recent" });
     // With no maximum age even expired archives survive a flush.
-    _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "retained" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "retained", .timestamp_ms = 1 });
     try logger.flushFile(std.testing.io, path);
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
     logger.options.max_age_seconds = 3600;
-    _ = try logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "next" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "next", .timestamp_ms = 1 });
     try logger.flushFile(std.testing.io, path);
     try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, archive, .{}));
     _ = try tmp.dir.statFile(std.testing.io, recent, .{});
@@ -858,10 +853,10 @@ test "live history survives flush and filters by time severity and retention" {
     defer std.testing.allocator.free(path);
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_level = .debug, .max_history_lines = 3, .max_age_seconds = 2 });
     defer logger.deinit();
-    _ = try logger.append(.{ .timestamp_ms = 1000, .level = .info, .message = "old" });
-    _ = try logger.append(.{ .timestamp_ms = 2000, .level = .debug, .message = "debug" });
-    _ = try logger.append(.{ .timestamp_ms = 3000, .level = .info, .message = "hello\nworld", .profile_id = "11111111-1111-1111-1111-111111111111".* });
-    _ = try logger.append(.{ .timestamp_ms = 3001, .level = .err, .message = "latest" });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "old", .timestamp_ms = 1000 });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.debug), .message = "debug", .timestamp_ms = 2000 });
+    _ = try logger.append(.{ .context = .{ .profile_id = "11111111-1111-1111-1111-111111111111".* }, .level = @backingInt(logging.Level.info), .message = "hello\nworld", .timestamp_ms = 3000 });
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.err), .message = "latest", .timestamp_ms = 3001 });
     try logger.flushFile(std.testing.io, path);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
     const json = try logger.liveJSON(std.testing.allocator, 3000, .info, 3001);
@@ -891,8 +886,8 @@ test "live history survives flush and filters by time severity and retention" {
 test "live history bounds bytes and continues when pending queue is full" {
     var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 24, .max_history_bytes = 5 });
     defer logger.deinit();
-    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "first" });
-    try std.testing.expectError(error.PendingFull, logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "last" }));
+    _ = try logger.append(.{ .level = @backingInt(logging.Level.info), .message = "first", .timestamp_ms = 0 });
+    try std.testing.expectError(error.PendingFull, logger.append(.{ .level = @backingInt(logging.Level.info), .message = "last", .timestamp_ms = 1 }));
     const json = try logger.liveJSON(std.testing.allocator, 0, .info, 1);
     defer std.testing.allocator.free(json);
     try std.testing.expect(std.mem.indexOf(u8, json, "last") != null);
@@ -918,4 +913,11 @@ test "log context scope preserves an empty context" {
     try std.testing.expect(logging.currentContext() == null);
     inner.leave();
     try std.testing.expectEqualDeep(captured, logging.currentContext());
+}
+
+test "local logger rejects invalid record severity" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    try std.testing.expectError(error.InvalidLevel, logger.append(.{ .level = -1 }));
+    try std.testing.expectError(error.InvalidLevel, logger.append(.{ .level = 5 }));
 }

@@ -334,10 +334,10 @@ const LogDispatch = struct {
                 if (value.len == uuid.string_length) record_profile_id = value[0..uuid.string_length].*;
             }
             _ = logger.append(.{
-                .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-                .level = @fromBackingInt(@intCast(level)),
-                .profile_id = record_profile_id,
+                .context = if (record_profile_id) |id| .{ .profile_id = id } else null,
+                .level = level,
                 .message = std.mem.span(message),
+                .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
             }) catch false;
         }
         // Host code can reenter logging. Storage failures must not suppress it.
@@ -392,33 +392,30 @@ pub const LocalLogger = struct {
     }
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
-    pub fn append(self: *LocalLogger, record: struct {
-        timestamp_ms: i64,
-        level: Level,
-        profile_id: ?api.UUID = null,
-        message: []const u8,
-    }) !bool {
-        if (@backingInt(record.level) > @backingInt(self.options.max_level)) return false;
+    pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
+        if (record.level < 0 or record.level > @backingInt(Level.debug)) return error.InvalidLevel;
+        if (record.level > @backingInt(self.options.max_level)) return false;
+        const level: Level = @fromBackingInt(record.level);
         if (!std.unicode.utf8ValidateSlice(record.message) or
             std.mem.indexOfScalar(u8, record.message, '\r') != null)
             return error.InvalidMessage;
-        const profile: []const u8 = if (record.profile_id) |*id| id[0..uuid.string_length] else Format.global_profile;
+        const profile: []const u8 = blk: {
+            const context = record.context orelse break :blk Format.global_profile;
+            const id = if (context.profile_id) |*id| id else break :blk Format.global_profile;
+            break :blk id;
+        };
         const text = try self.allocator.print(Format.record, .{
-            record.timestamp_ms, @tagName(record.level), profile, record.message,
+            record.timestamp_ms, @tagName(level), profile, record.message,
         });
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
         if (record.message.len <= self.options.max_history_bytes) {
-            const message = try self.allocator.dupe(u8, record.message);
-            errdefer self.allocator.free(message);
-            try self.history.append(self.allocator, .{
-                .context = if (record.profile_id) |id| .{ .profile_id = id } else null,
-                .level = @backingInt(record.level),
-                .message = message,
-                .timestamp_ms = record.timestamp_ms,
-            });
-            self.history_bytes += message.len;
+            var line = record;
+            line.message = try self.allocator.dupe(u8, record.message);
+            errdefer self.allocator.free(line.message);
+            try self.history.append(self.allocator, line);
+            self.history_bytes += line.message.len;
             self.trimHistory(record.timestamp_ms);
         }
         if (text.len > self.options.max_pending_bytes - self.pending_bytes) return error.PendingFull;
