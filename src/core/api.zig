@@ -41,7 +41,6 @@ pub const IPSocketType = gen.IPSocketType;
 pub const JsonErrorInfo = gen.JsonErrorInfo;
 pub const JSONValue = gen.JSONValue;
 pub const LogLine = gen.LogLine;
-pub const LogLineContext = gen.LogLineContext;
 pub const ModuleImportContext = gen.ModuleImportContext;
 pub const ModuleImportContextOpenVPN = gen.ModuleImportContextOpenVPN;
 pub const ModuleImportContextWireGuard = gen.ModuleImportContextWireGuard;

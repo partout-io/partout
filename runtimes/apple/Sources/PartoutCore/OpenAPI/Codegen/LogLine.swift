@@ -8,17 +8,17 @@
 /** A runtime-redacted live log record. */
 public struct LogLine: Sendable, Codable, Hashable {
 
-    /** Identity associated with this record. */
-    public var context: LogLineContext
     /** Severity from 0 (fault) through 4 (debug). */
     public var level: Int
     public var message: String
+    /** Profile identity, omitted for global records. */
+    public var profileId: UniqueID?
     public var timestampMs: Int64
 
-    public init(context: LogLineContext, level: Int, message: String, timestampMs: Int64) {
-        self.context = context
+    public init(level: Int, message: String, profileId: UniqueID? = nil, timestampMs: Int64) {
         self.level = level
         self.message = message
+        self.profileId = profileId
         self.timestampMs = timestampMs
     }
 }

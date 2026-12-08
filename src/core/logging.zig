@@ -46,24 +46,24 @@ pub const redacted_value = privacy.redacted_value;
 // MARK: Connection context
 
 /// Sets thread-local identity until the returned scope is left.
-pub fn enter(context: api.LogLineContext) Scope {
-    const previous = current_context;
-    current_context = context;
+pub fn enter(profile_id: ?api.UUID) Scope {
+    const previous = current_profile_id;
+    current_profile_id = profile_id;
     return .{ .previous = previous };
 }
 
 const Scope = struct {
-    previous: api.LogLineContext,
+    previous: ?api.UUID,
 
     pub fn leave(self: Scope) void {
-        current_context = self.previous;
+        current_profile_id = self.previous;
     }
 };
 
-threadlocal var current_context: api.LogLineContext = .{};
+threadlocal var current_profile_id: ?api.UUID = null;
 
-pub fn currentContext() api.LogLineContext {
-    return current_context;
+pub fn currentProfileId() ?api.UUID {
+    return current_profile_id;
 }
 
 // MARK: Global configuration and lifecycle
@@ -307,9 +307,8 @@ const LogDispatch = struct {
     callback_ctx: ?*anyopaque = null,
 
     fn emit(self: LogDispatch, level: c_int, message: [*:0]const u8) void {
-        const context = current_context;
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
-        const profile_id: ?[*:0]const u8 = if (context.profile_id) |id| blk: {
+        const profile_id: ?[*:0]const u8 = if (current_profile_id) |id| blk: {
             @memcpy(&terminated_id, &id);
             break :blk &terminated_id;
         } else null;
@@ -323,15 +322,15 @@ const LogDispatch = struct {
             // Formatting may reinitialize logging; do not enqueue stale private text.
             if (self.generation != log_dispatch.generation) break :store;
             const logger = if (local_logger) |*value| value else break :store;
-            var context: api.LogLineContext = .{};
+            var record_profile_id: ?api.UUID = null;
             if (profile_id) |id| {
                 const value = std.mem.span(id);
-                if (value.len == uuid.string_length) context.profile_id = value[0..uuid.string_length].*;
+                if (value.len == uuid.string_length) record_profile_id = value[0..uuid.string_length].*;
             }
             _ = logger.append(.{
                 .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
                 .level = @fromBackingInt(@intCast(level)),
-                .context = context,
+                .profile_id = record_profile_id,
                 .message = std.mem.span(message),
             }) catch false;
         }
@@ -390,14 +389,14 @@ pub const LocalLogger = struct {
     pub fn append(self: *LocalLogger, record: struct {
         timestamp_ms: i64,
         level: Level,
-        context: api.LogLineContext = .{},
+        profile_id: ?api.UUID = null,
         message: []const u8,
     }) !bool {
         if (@backingInt(record.level) > @backingInt(self.options.max_level)) return false;
         if (!std.unicode.utf8ValidateSlice(record.message) or
             std.mem.indexOfScalar(u8, record.message, '\r') != null)
             return error.InvalidMessage;
-        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..uuid.string_length] else Format.global_profile;
+        const profile: []const u8 = if (record.profile_id) |*id| id[0..uuid.string_length] else Format.global_profile;
         const text = try self.allocator.print(Format.record, .{
             record.timestamp_ms, @tagName(record.level), profile, record.message,
         });
@@ -410,7 +409,7 @@ pub const LocalLogger = struct {
             try self.history.append(self.allocator, .{
                 .timestamp_ms = record.timestamp_ms,
                 .level = @backingInt(record.level),
-                .context = record.context,
+                .profile_id = record.profile_id,
                 .message = message,
             });
             self.history_bytes += message.len;

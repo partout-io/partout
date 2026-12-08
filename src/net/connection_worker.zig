@@ -60,7 +60,7 @@ pub const ConnectionWorker = struct {
     else
         core.actor.Actor(Self, null, Work, error{}, execute);
 
-    log_context: api.LogLineContext,
+    log_profile_id: ?api.UUID,
     allocator: std.mem.Allocator,
     resolver: sandbox.DNSResolver,
     factory: sandbox.SocketFactory,
@@ -79,7 +79,7 @@ pub const ConnectionWorker = struct {
         const self = try allocator.create(Self);
         errdefer allocator.destroy(self);
         self.* = .{
-            .log_context = log.currentContext(),
+            .log_profile_id = log.currentProfileId(),
             .allocator = allocator,
             .resolver = resolver,
             .factory = factory,
@@ -134,7 +134,7 @@ pub const ConnectionWorker = struct {
     }
 
     fn execute(self: *Self, comptime Result: type, work: Work) error{}!Result {
-        const log_scope = log.enter(self.log_context);
+        const log_scope = log.enter(self.log_profile_id);
         defer log_scope.leave();
         const remote = if (self.closed.load(.acquire)) error.Closed else self.prepareLink(work.request);
         self.callback.call(self.callback.context, work.completion_context, .{

@@ -1052,9 +1052,9 @@ pub const IPSocketType = enum {
 pub const JSONValue = RawJsonValue;
 
 pub const LogLine = struct {
-    context: LogLineContext = .{},
     level: i32 = 0,
     message: []const u8 = "",
+    profile_id: ?uuid.UUID = null,
     timestamp_ms: i64 = 0,
 
     pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogLine {
@@ -1077,9 +1077,9 @@ pub const LogLine = struct {
         const object = objectValue(value) orelse return error.InvalidModel;
         var result = LogLine{};
         errdefer result.deinit(allocator);
-        result.context = try parseJsonField(LogLineContext, allocator, object, "context", error_info);
         result.level = try parseJsonField(i32, allocator, object, "level", error_info);
         result.message = try parseJsonField([]const u8, allocator, object, "message", error_info);
+        result.profile_id = try parseOptionalJsonField(uuid.UUID, allocator, object, "profileId", error_info);
         result.timestamp_ms = try parseJsonField(i64, allocator, object, "timestampMs", error_info);
         return result;
     }
@@ -1091,69 +1091,24 @@ pub const LogLine = struct {
     }
 
     pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
-        deinitJson(LogLineContext, allocator, &self.context);
         deinitJson(i32, allocator, &self.level);
         deinitJson([]const u8, allocator, &self.message);
+        if (self.profile_id) |*value| deinitJson(uuid.UUID, allocator, value);
         deinitJson(i64, allocator, &self.timestamp_ms);
     }
 
     pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
         try jw.beginObject();
-        try jw.objectField("context");
-        try writeJson(jw, self.context);
         try jw.objectField("level");
         try writeJson(jw, self.level);
         try jw.objectField("message");
         try writeJson(jw, self.message);
-        try jw.objectField("timestampMs");
-        try writeJson(jw, self.timestamp_ms);
-        try jw.endObject();
-    }
-};
-
-pub const LogLineContext = struct {
-    profile_id: ?uuid.UUID = null,
-
-    pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogLineContext {
-        return parseWithErrorInfo(allocator, text, null);
-    }
-
-    pub fn parseWithErrorInfo(allocator: std.mem.Allocator, text: []const u8, error_info: ?*JsonErrorInfo) DecodeError!LogLineContext {
-        resetJsonErrorInfo(error_info);
-        var parsed = try util.parseJsonValue(allocator, text);
-        defer parsed.deinit();
-        return parseValueWithErrorInfo(allocator, parsed.value, error_info);
-    }
-
-    pub fn parseValue(allocator: std.mem.Allocator, value: std.json.Value) DecodeError!LogLineContext {
-        return parseValueWithErrorInfo(allocator, value, null);
-    }
-
-    pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogLineContext {
-        resetJsonErrorInfo(error_info);
-        const object = objectValue(value) orelse return error.InvalidModel;
-        var result = LogLineContext{};
-        errdefer result.deinit(allocator);
-        result.profile_id = try parseOptionalJsonField(uuid.UUID, allocator, object, "profileId", error_info);
-        return result;
-    }
-
-    pub fn clone(self: @This(), allocator: std.mem.Allocator) DecodeError!@This() {
-        const encoded = try util.encodeJsonValue(allocator, self);
-        defer allocator.free(encoded);
-        return parse(allocator, encoded);
-    }
-
-    pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
-        if (self.profile_id) |*value| deinitJson(uuid.UUID, allocator, value);
-    }
-
-    pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
-        try jw.beginObject();
         if (self.profile_id) |value| {
             try jw.objectField("profileId");
             try writeJson(jw, value);
         }
+        try jw.objectField("timestampMs");
+        try writeJson(jw, self.timestamp_ms);
         try jw.endObject();
     }
 };
