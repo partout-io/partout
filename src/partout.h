@@ -46,14 +46,18 @@ typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, 
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
     int level;
-    /* Controls redaction in Zig logging.
+    /* Controls redaction of sensitive data.
      * FIXME: ### Does not affect runtime messages passed to partout_log;
-     * runtimes format and redact those before calling Zig. */
+     * runtimes format and redact those before calling the ABI. */
     bool private_data;
+    /* Zero uses the defaults: 5 MiB per file, 1000 history lines, 256 KiB history. */
+    uint64_t max_file_bytes;
+    size_t max_history_lines;
+    size_t max_history_bytes;
     /* Optional archive age in seconds, copied during initialization.
      * NULL disables pruning; the current file is always preserved. */
     const uint64_t *max_age_seconds;
-    partout_logger_cb fn;
+    partout_logger_cb callback;
     void *ctx;
 } partout_logging_options;
 
@@ -66,13 +70,33 @@ typedef struct {
 void partout_init(const partout_init_args *args);
 
 /* Accepts severity and text already formatted/redacted by the caller.
- * After logging.level filtering, invokes logging.fn if provided.
+ * After logging.level filtering, invokes logging.callback if provided.
  * Local persistence is not enabled yet.
  * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
  * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
 
-/* Synchronously writes queued records to path, creating parent directories.
+/* Updates filtering and Zig redaction without replacing the callback or logger.
+ * Level changes and enabling private_data preserve buffered records and history.
+ * Disabling private_data clears both and truncates the active file, if a path
+ * was established by a flush; archives are preserved. Runtime redaction settings
+ * must be updated separately. In-flight formatting cannot repopulate persistence
+ * with records from before the update; callbacks already in flight may finish.
+ * Returns false for invalid levels or an uninitialized logger, without changes.
+ * If truncation fails, returns false but applies the settings and clears memory;
+ * the caller must treat this as a terminal reset failure. No retry is performed.
+ * This call may perform file I/O and blocks log writers. */
+bool partout_log_update(int level, bool private_data);
+
+/* Filesystem contract: the runtime supplies the current file path. Archives
+ * reside in the same directory as <filename>.<Unix seconds>.<UUID>.
+ * Use filesystem modification time for display ordering and retention age.
+ * Runtimes may list files and delete archives through filesystem APIs; tolerate
+ * archives disappearing during rotation/pruning. Do not delete, truncate or
+ * replace the current file while the logger is active: it retains a write
+ * offset. Privacy-off updates coordinate active-file truncation internally.
+ *
+ * Synchronously writes queued records to path, creating parent directories.
  * Currently a no-op after initialization: global messages are not queued.
  * Rotation renames it to <path>.<Unix seconds>.<UUID>. The file and its archives
  * must be exclusive to this process. Archives expire by modification time
@@ -80,6 +104,12 @@ void partout_log(int level, const char *message);
  * Returns false if logging is uninitialized or writing fails; unwritten records
  * remain queued for retry. This call performs file I/O and blocks log writers. */
 bool partout_log_flush(const char *path);
+
+/* Allocated JSON arrays; free() the result. NULL indicates failure (or an
+ * uninitialized live logger). Strings are UTF-8. Live records are chronological:
+ * LogLine objects (OpenAPI); context is omitted for global records. since_ms is inclusive
+ * Unix milliseconds; max_level is a PartoutLogLevel. History survives flushing. */
+char *partout_log_live(int64_t since_ms, int max_level);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
  * The caller must free the returned string. NULL means no result was produced. */

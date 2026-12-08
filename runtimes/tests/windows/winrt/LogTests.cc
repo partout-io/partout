@@ -28,7 +28,7 @@ void Fail(void *, const char *, int, const char *) {
 int main() {
     partout_init_args args{};
     args.logging.level = PartoutLogLevelDebug;
-    args.logging.fn = Receive;
+    args.logging.callback = Receive;
     args.logging.ctx = &received;
     Partout::Log::SetLogger(&args);
     Partout::Log::Write(PartoutLogLevelNotice, "%s %d", "packet", 42);
@@ -43,10 +43,10 @@ int main() {
     Partout::Log::Write(PartoutLogLevelError, nullptr);
     assert(received == 3);
 
-    args.logging.fn = Fail;
+    args.logging.callback = Fail;
     Partout::Log::SetLogger(&args);
     Partout::Log::Write(PartoutLogLevelError, "Sink exceptions must not escape");
-    args.logging.fn = Receive;
+    args.logging.callback = Receive;
     Partout::Log::SetLogger(&args);
     Partout::Log::Write(PartoutLogLevelInfo, "Delivery resumes after a sink failure");
     assert(received == 4 && message == "Delivery resumes after a sink failure");

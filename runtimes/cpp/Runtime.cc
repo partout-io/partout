@@ -26,7 +26,7 @@ void Initialize(const InitializationOptions &options) {
     partout_init_args args{};
     args.logging.level = static_cast<int>(options.log_level);
     args.logging.private_data = options.logs_private_data;
-    args.logging.fn = options.logger_fn;
+    args.logging.callback = options.logger_fn;
     args.logging.ctx = options.logger_ctx;
     partout_init(&args);
 }

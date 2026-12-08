@@ -69,7 +69,7 @@ int main(int argc, char **argv)
         .logging = {
             .level = PartoutLogLevelDebug,
             .private_data = true,
-            .fn = log_message
+            .callback = log_message
         }
     };
     partout_init(&init_args);

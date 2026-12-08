@@ -1051,6 +1051,115 @@ pub const IPSocketType = enum {
 
 pub const JSONValue = RawJsonValue;
 
+pub const LogContext = struct {
+    profile_id: ?uuid.UUID = null,
+
+    pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogContext {
+        return parseWithErrorInfo(allocator, text, null);
+    }
+
+    pub fn parseWithErrorInfo(allocator: std.mem.Allocator, text: []const u8, error_info: ?*JsonErrorInfo) DecodeError!LogContext {
+        resetJsonErrorInfo(error_info);
+        var parsed = try util.parseJsonValue(allocator, text);
+        defer parsed.deinit();
+        return parseValueWithErrorInfo(allocator, parsed.value, error_info);
+    }
+
+    pub fn parseValue(allocator: std.mem.Allocator, value: std.json.Value) DecodeError!LogContext {
+        return parseValueWithErrorInfo(allocator, value, null);
+    }
+
+    pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogContext {
+        resetJsonErrorInfo(error_info);
+        const object = objectValue(value) orelse return error.InvalidModel;
+        var result = LogContext{};
+        errdefer result.deinit(allocator);
+        result.profile_id = try parseOptionalJsonField(uuid.UUID, allocator, object, "profileId", error_info);
+        return result;
+    }
+
+    pub fn clone(self: @This(), allocator: std.mem.Allocator) DecodeError!@This() {
+        const encoded = try util.encodeJsonValue(allocator, self);
+        defer allocator.free(encoded);
+        return parse(allocator, encoded);
+    }
+
+    pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
+        if (self.profile_id) |*value| deinitJson(uuid.UUID, allocator, value);
+    }
+
+    pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
+        try jw.beginObject();
+        if (self.profile_id) |value| {
+            try jw.objectField("profileId");
+            try writeJson(jw, value);
+        }
+        try jw.endObject();
+    }
+};
+
+pub const LogLine = struct {
+    context: ?LogContext = null,
+    level: i32 = 0,
+    message: []const u8 = "",
+    timestamp_ms: i64 = 0,
+
+    pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogLine {
+        return parseWithErrorInfo(allocator, text, null);
+    }
+
+    pub fn parseWithErrorInfo(allocator: std.mem.Allocator, text: []const u8, error_info: ?*JsonErrorInfo) DecodeError!LogLine {
+        resetJsonErrorInfo(error_info);
+        var parsed = try util.parseJsonValue(allocator, text);
+        defer parsed.deinit();
+        return parseValueWithErrorInfo(allocator, parsed.value, error_info);
+    }
+
+    pub fn parseValue(allocator: std.mem.Allocator, value: std.json.Value) DecodeError!LogLine {
+        return parseValueWithErrorInfo(allocator, value, null);
+    }
+
+    pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogLine {
+        resetJsonErrorInfo(error_info);
+        const object = objectValue(value) orelse return error.InvalidModel;
+        var result = LogLine{};
+        errdefer result.deinit(allocator);
+        result.context = try parseOptionalJsonField(LogContext, allocator, object, "context", error_info);
+        result.level = try parseJsonField(i32, allocator, object, "level", error_info);
+        result.message = try parseJsonField([]const u8, allocator, object, "message", error_info);
+        result.timestamp_ms = try parseJsonField(i64, allocator, object, "timestampMs", error_info);
+        return result;
+    }
+
+    pub fn clone(self: @This(), allocator: std.mem.Allocator) DecodeError!@This() {
+        const encoded = try util.encodeJsonValue(allocator, self);
+        defer allocator.free(encoded);
+        return parse(allocator, encoded);
+    }
+
+    pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
+        if (self.context) |*value| deinitJson(LogContext, allocator, value);
+        deinitJson(i32, allocator, &self.level);
+        deinitJson([]const u8, allocator, &self.message);
+        deinitJson(i64, allocator, &self.timestamp_ms);
+    }
+
+    pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
+        try jw.beginObject();
+        if (self.context) |value| {
+            try jw.objectField("context");
+            try writeJson(jw, value);
+        }
+        try jw.objectField("level");
+        try writeJson(jw, self.level);
+        try jw.objectField("message");
+        try writeJson(jw, self.message);
+        try jw.objectField("timestampMs");
+        try writeJson(jw, self.timestamp_ms);
+        try jw.endObject();
+    }
+};
+
 pub const ModuleType = enum {
     Custom,
     DNS,

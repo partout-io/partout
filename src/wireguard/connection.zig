@@ -131,7 +131,7 @@ const WireGuardConnection = struct {
 
     fn onIOFailure(raw: *anyopaque) void {
         const self: *WireGuardConnection = @ptrCast(@alignCast(raw));
-        const log_scope = log.Context.init(self.adapter.profile.id).enter();
+        const log_scope = log.enter(self.adapter.profile.id);
         defer log_scope.leave();
         log.write(.err, "WireGuard native I/O failed");
         self.events.emit(.{ .failed = .{
