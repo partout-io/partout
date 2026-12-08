@@ -72,7 +72,15 @@ void partout_init(const partout_init_args *args);
  * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
 
-/* Synchronously writes queued records to path, creating parent directories.
+/* Filesystem contract: the runtime supplies the current file path. Archives
+ * reside in the same directory as <filename>.<Unix seconds>.<UUID>.
+ * Use filesystem modification time for display ordering and retention age.
+ * Runtimes may list files and delete archives through filesystem APIs; tolerate
+ * archives disappearing during rotation/pruning. Do not delete, truncate or
+ * replace the current file while its Zig logger is active: it retains a write
+ * offset. Active-file deletion requires coordinated reset (not exposed yet).
+ *
+ * Synchronously writes queued records to path, creating parent directories.
  * Currently a no-op after initialization: global messages are not queued.
  * Rotation renames it to <path>.<Unix seconds>.<UUID>. The file and its archives
  * must be exclusive to this process. Archives expire by modification time
@@ -80,6 +88,12 @@ void partout_log(int level, const char *message);
  * Returns false if logging is uninitialized or writing fails; unwritten records
  * remain queued for retry. This call performs file I/O and blocks log writers. */
 bool partout_log_flush(const char *path);
+
+/* Allocated JSON arrays; free() the result. NULL indicates failure (or an
+ * uninitialized live logger). Strings are UTF-8. Live records are chronological:
+ * [{timestamp_ms, level, profile_id: string|null, message}]. since_ms is inclusive
+ * Unix milliseconds; max_level is a PartoutLogLevel. History survives flushing. */
+char *partout_log_live(int64_t since_ms, int max_level);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.
  * The caller must free the returned string. NULL means no result was produced. */

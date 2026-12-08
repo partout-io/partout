@@ -10,6 +10,7 @@ const concurrency = @import("concurrency.zig");
 const portable_c = @import("portable_c");
 const privacy = @import("logging_privacy.zig");
 const uuid = @import("uuid.zig");
+const util = @import("util.zig");
 
 // MARK: Public types and privacy helpers
 
@@ -282,9 +283,19 @@ fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     return true;
 }
 
+fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
+    mutex.lock();
+    defer mutex.unlock();
+    const level = std.enums.fromInt(Level, max_level) orelse return null;
+    const logger = if (local_logger) |*value| value else return null;
+    const now_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000;
+    return (logger.liveJSON(std.heap.c_allocator, since_ms, level, now_ms) catch return null).ptr;
+}
+
 comptime {
     @export(&partoutLog, .{ .name = "partout_log" });
     @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
+    @export(&partoutLogLive, .{ .name = "partout_log_live" });
 }
 
 // MARK: Dispatch to local storage and the runtime
@@ -345,8 +356,17 @@ pub const LocalLogger = struct {
     options: Options,
     pending: std.ArrayList([]u8) = .empty,
     pending_bytes: usize = 0,
+    history: std.ArrayList(HistoryLine) = .empty,
+    history_bytes: usize = 0,
     path: ?[]u8 = null,
     file_offset: u64 = 0,
+
+    const HistoryLine = struct {
+        timestamp_ms: i64,
+        level: Level,
+        context: Context,
+        message: []u8,
+    };
 
     const Format = struct {
         const global_profile = "GLOBAL";
@@ -358,12 +378,14 @@ pub const LocalLogger = struct {
         max_level: Level = .info,
         max_pending_bytes: usize = 256 * 1024,
         max_file_bytes: u64 = 5 * 1024 * 1024,
+        max_history_lines: usize = 1000,
+        max_history_bytes: usize = 256 * 1024,
         /// Archive age by modification time; null preserves all archives.
         max_age_seconds: ?u64 = null,
     };
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
-        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0)
+        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0 or options.max_history_lines == 0 or options.max_history_bytes == 0)
             return error.InvalidOptions;
         return .{ .allocator = allocator, .options = options };
     }
@@ -372,6 +394,8 @@ pub const LocalLogger = struct {
     pub fn deinit(self: *LocalLogger) void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.deinit(self.allocator);
+        for (self.history.items) |line| self.allocator.free(line.message);
+        self.history.deinit(self.allocator);
         if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
     }
@@ -393,10 +417,51 @@ pub const LocalLogger = struct {
         });
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
+        // Live history continues even when persistence is backed up.
+        if (record.message.len <= self.options.max_history_bytes) {
+            const message = try self.allocator.dupe(u8, record.message);
+            errdefer self.allocator.free(message);
+            try self.history.append(self.allocator, .{ .timestamp_ms = record.timestamp_ms, .level = record.level, .context = record.context, .message = message });
+            self.history_bytes += message.len;
+            self.trimHistory(record.timestamp_ms);
+        }
         if (text.len > self.options.max_pending_bytes - self.pending_bytes) return error.PendingFull;
         try self.pending.append(self.allocator, text);
         self.pending_bytes += text.len;
         return true;
+    }
+
+    fn trimHistory(self: *LocalLogger, now_ms: i64) void {
+        var kept: usize = 0;
+        for (self.history.items) |line| {
+            const expired = if (self.options.max_age_seconds) |age| @as(i128, line.timestamp_ms) < @as(i128, now_ms) - @as(i128, age) * 1000 else false;
+            if (expired) {
+                self.history_bytes -= line.message.len;
+                self.allocator.free(line.message);
+            } else {
+                self.history.items[kept] = line;
+                kept += 1;
+            }
+        }
+        self.history.items.len = kept;
+        while (self.history.items.len > self.options.max_history_lines or self.history_bytes > self.options.max_history_bytes) {
+            const line = self.history.orderedRemove(0);
+            self.history_bytes -= line.message.len;
+            self.allocator.free(line.message);
+        }
+    }
+
+    /// Allocated JSON array of chronological records, independent of pending writes.
+    pub fn liveJSON(self: *LocalLogger, allocator: std.mem.Allocator, since_ms: i64, max_level: Level, now_ms: i64) ![:0]u8 {
+        self.trimHistory(now_ms);
+        const Line = struct { timestamp_ms: i64, level: c_int, profile_id: ?[]const u8, message: []const u8 };
+        var lines: std.ArrayList(Line) = .empty;
+        defer lines.deinit(allocator);
+        for (self.history.items) |*line| {
+            if (line.timestamp_ms < since_ms or @backingInt(line.level) > @backingInt(max_level)) continue;
+            try lines.append(allocator, .{ .timestamp_ms = line.timestamp_ms, .level = @backingInt(line.level), .profile_id = if (line.context.profile_id) |*id| id[0..36] else null, .message = line.message });
+        }
+        return util.encodeJsonValueZ(allocator, lines.items);
     }
 
     /// The file and its archives are exclusively owned by this logger. Successful

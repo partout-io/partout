@@ -850,3 +850,51 @@ test "disabled Zig persistence leaves archives untouched for every configured ag
         try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
     }
 }
+
+test "live history survives flush and filters by time severity and retention" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_level = .debug, .max_history_lines = 3, .max_age_seconds = 2 });
+    defer logger.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 1000, .level = .info, .message = "old" });
+    _ = try logger.append(.{ .timestamp_ms = 2000, .level = .debug, .message = "debug" });
+    _ = try logger.append(.{ .timestamp_ms = 3000, .level = .info, .message = "hello\nworld", .context = logging.Context.init("11111111-1111-1111-1111-111111111111".*) });
+    _ = try logger.append(.{ .timestamp_ms = 3001, .level = .err, .message = "latest" });
+    try logger.flushFile(std.testing.io, path);
+    try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+    const json = try logger.liveJSON(std.testing.allocator, 3000, .info, 3001);
+    defer std.testing.allocator.free(json);
+    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
+    defer parsed.deinit();
+    const lines = parsed.value.array.items;
+    try std.testing.expectEqual(@as(usize, 2), lines.len);
+    try std.testing.expectEqualStrings("hello\nworld", lines[0].object.get("message").?.string);
+    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", lines[0].object.get("profile_id").?.string);
+    try std.testing.expectEqual(@as(i64, 1), lines[1].object.get("level").?.integer);
+    const expired = try logger.liveJSON(std.testing.allocator, 0, .debug, 6000);
+    defer std.testing.allocator.free(expired);
+    try std.testing.expectEqualStrings("[]", expired);
+}
+
+test "live history bounds bytes and continues when pending queue is full" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 24, .max_history_bytes = 5 });
+    defer logger.deinit();
+    _ = try logger.append(.{ .timestamp_ms = 0, .level = .info, .message = "first" });
+    try std.testing.expectError(error.PendingFull, logger.append(.{ .timestamp_ms = 1, .level = .info, .message = "last" }));
+    const json = try logger.liveJSON(std.testing.allocator, 0, .info, 1);
+    defer std.testing.allocator.free(json);
+    try std.testing.expect(std.mem.indexOf(u8, json, "last") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "first") == null);
+}
+
+test "runtime live log ABI returns owned JSON" {
+    logging.init(.info, false, null, null, null);
+    defer logging.deinit();
+    const live = partout_c.partout_log_live(0, partout_c.PartoutLogLevelInfo);
+    try std.testing.expect(live != null);
+    defer std.heap.c_allocator.free(std.mem.span(live));
+    try std.testing.expectEqualStrings("[]", std.mem.span(live));
+    try std.testing.expect(partout_c.partout_log_live(0, -1) == null);
+}
