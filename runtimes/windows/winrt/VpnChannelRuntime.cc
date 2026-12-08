@@ -154,7 +154,7 @@ VpnChannelRuntime::Impl::Impl(
     }
     init_args.logging.level = static_cast<int>(initialization.log_level);
     init_args.logging.private_data = initialization.logs_private_data;
-    init_args.logging.fn = initialization.logger_fn;
+    init_args.logging.callback = initialization.logger_fn;
     init_args.logging.ctx = initialization.logger_ctx;
     options.starts_immediately = daemon_options.starts_immediately;
     options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
@@ -370,9 +370,9 @@ void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view mes
         channel.LogDiagnosticMessage(hstring{message});
     } catch (...) {}
     try {
-        if (init_args.logging.fn) {
+        if (init_args.logging.callback) {
             const auto text = to_string(hstring{message});
-            init_args.logging.fn(init_args.logging.ctx, nullptr, level, text.c_str());
+            init_args.logging.callback(init_args.logging.ctx, nullptr, level, text.c_str());
         }
     } catch (...) {}
 }

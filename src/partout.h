@@ -57,7 +57,7 @@ typedef struct {
     /* Optional archive age in seconds, copied during initialization.
      * NULL disables pruning; the current file is always preserved. */
     const uint64_t *max_age_seconds;
-    partout_logger_cb fn;
+    partout_logger_cb callback;
     void *ctx;
 } partout_logging_options;
 
@@ -70,7 +70,7 @@ typedef struct {
 void partout_init(const partout_init_args *args);
 
 /* Accepts severity and text already formatted/redacted by the caller.
- * After logging.level filtering, invokes logging.fn if provided.
+ * After logging.level filtering, invokes logging.callback if provided.
  * Local persistence is not enabled yet.
  * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
  * valid until this call returns; this function does not format or redact it. */

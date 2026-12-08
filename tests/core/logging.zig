@@ -525,7 +525,7 @@ test "runtime text is forwarded unchanged without Zig persistence" {
         var args = std.mem.zeroes(partout_c.partout_init_args);
         args.logging.level = partout_c.PartoutLogLevelInfo;
         args.logging.private_data = private_data;
-        args.logging.@"fn" = @ptrCast(&Callback.log);
+        args.logging.callback = @ptrCast(&Callback.log);
         partout_c.partout_init(&args);
         defer logging.deinit();
         const message = "caller-formatted secret 🐈\nsecond line";

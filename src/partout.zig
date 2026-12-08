@@ -81,7 +81,7 @@ pub export fn partout_init(args_pointer: ?*const partout_c.partout_init_args) ca
     if (args.logging.max_file_bytes != 0) options.max_file_bytes = args.logging.max_file_bytes;
     if (args.logging.max_history_lines != 0) options.max_history_lines = args.logging.max_history_lines;
     if (args.logging.max_history_bytes != 0) options.max_history_bytes = args.logging.max_history_bytes;
-    log.init(options, args.logging.private_data, args.logging.@"fn", args.logging.ctx);
+    log.init(options, args.logging.private_data, args.logging.callback, args.logging.ctx);
 }
 
 pub export fn partout_import_profile(

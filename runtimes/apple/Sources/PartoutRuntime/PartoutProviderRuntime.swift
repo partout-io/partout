@@ -65,7 +65,7 @@ public final class PartoutProviderRuntime: Sendable {
                 max_history_lines: 0,
                 max_history_bytes: 0,
                 max_age_seconds: nil,
-                fn: logger,
+                callback: logger,
                 ctx: nil
             )
         )

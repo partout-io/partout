@@ -54,7 +54,7 @@ Java_io_partout_PartoutWrapper_partoutInit(
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
     args.logging.level = PartoutLogLevelDebug;
     args.logging.private_data = logs_private_data;
-    args.logging.fn = android_logger;
+    args.logging.callback = android_logger;
     args.logging.ctx = (void *)c_tag;
     partout_init(&args);
     if (jni_tag) (*env)->ReleaseStringUTFChars(env, tag, jni_tag);
