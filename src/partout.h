@@ -46,9 +46,9 @@ typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, 
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
     int level;
-    /* Controls redaction in Zig logging.
+    /* Controls redaction of sensitive data.
      * FIXME: ### Does not affect runtime messages passed to partout_log;
-     * runtimes format and redact those before calling Zig. */
+     * runtimes format and redact those before calling the ABI. */
     bool private_data;
     /* Optional archive age in seconds, copied during initialization.
      * NULL disables pruning; the current file is always preserved. */
@@ -77,7 +77,7 @@ void partout_log(int level, const char *message);
  * Use filesystem modification time for display ordering and retention age.
  * Runtimes may list files and delete archives through filesystem APIs; tolerate
  * archives disappearing during rotation/pruning. Do not delete, truncate or
- * replace the current file while its Zig logger is active: it retains a write
+ * replace the current file while the logger is active: it retains a write
  * offset. Active-file deletion requires coordinated reset (not exposed yet).
  *
  * Synchronously writes queued records to path, creating parent directories.
