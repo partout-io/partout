@@ -38,7 +38,9 @@ public final class PartoutLogger: PartoutLoggerProtocol, Sendable {
 
     private let destinations: [LoggerCategory: LoggerDestination]
 
-    private let localLogger: LocalLogger?
+    private let backend: (any LoggingBackend)?
+
+    private let localMapper: @Sendable (DebugLog.Line) -> String
 
     public let maxLevel: DebugLog.Level
 
@@ -59,7 +61,8 @@ public final class PartoutLogger: PartoutLoggerProtocol, Sendable {
 
     fileprivate init(
         destinations: [LoggerCategory: LoggerDestination],
-        localLogger: LocalLogger?,
+        backend: (any LoggingBackend)?,
+        localMapper: @escaping @Sendable (DebugLog.Line) -> String,
         maxLevel: DebugLog.Level,
         logsAddresses: Bool,
         logsModules: Bool,
@@ -68,7 +71,8 @@ public final class PartoutLogger: PartoutLoggerProtocol, Sendable {
         willPrint: @escaping PrintFunction
     ) {
         self.destinations = destinations
-        self.localLogger = localLogger
+        self.backend = backend
+        self.localMapper = localMapper
         self.maxLevel = maxLevel
         self.logsAddresses = logsAddresses
         self.logsModules = logsModules
@@ -103,22 +107,20 @@ extension PartoutLogger {
 }
 
 extension PartoutLogger {
-    /// Replaces the writer atomically while preserving allowed history and pending writes.
+    /// Changes filtering without replacing native history or pending writes.
     public static func setMaxLevel(_ level: DebugLog.Level) {
         queue.sync {
             guard globalLogger.maxLevel != level else { return }
-            let replacement = globalLogger.withMaxLevel(level)
-            if let previous = globalLogger.localLogger {
-                replacement.localLogger?.restart(from: previous)
-            }
-            globalLogger = replacement
+            globalLogger = globalLogger.withMaxLevel(level)
+            globalLogger.configureBackend()
         }
     }
 
     func withMaxLevel(_ level: DebugLog.Level) -> PartoutLogger {
         PartoutLogger(
             destinations: destinations,
-            localLogger: localLogger?.withMaxLevel(level),
+            backend: backend,
+            localMapper: localMapper,
             maxLevel: level,
             logsAddresses: logsAddresses,
             logsModules: logsModules,
@@ -128,52 +130,48 @@ extension PartoutLogger {
         )
     }
 
-    /// Registers a new ``PartoutLogger`` globally.
-    public static func register(_ logger: PartoutLogger, preservingLog: Bool = true) {
+    public static func register(_ logger: PartoutLogger) {
         queue.sync {
-            NSLog("Partout: Set global logger")
-            if let pastLocalLogger = globalLogger.localLogger, pastLocalLogger !== logger.localLogger {
-                if preservingLog, let localLogger = logger.localLogger {
-                    localLogger.restart(from: pastLocalLogger)
-                } else {
-                    pastLocalLogger.stop()
-                }
-            }
             globalLogger = logger
+            logger.configureBackend()
+        }
+    }
+
+    private func configureBackend() {
+        do {
+            try backend?.configure(level: maxLevel, privateData: logsAddresses || logsModules || logsRawBytes)
+        } catch {
+            NSLog("Partout: Unable to configure logging: \(error)")
         }
     }
 }
 
-// MARK: - LocalLogger
+// MARK: - Persistence
 
 extension PartoutLogger {
     public var hasLocalLogger: Bool {
-        localLogger != nil
+        backend != nil
     }
 
     public var localLoggerURL: URL? {
-        localLogger?.url
+        backend?.url
     }
 
     public func appendLog(_ level: DebugLog.Level, message: String) {
         guard level <= maxLevel else { return }
-        localLogger?.append(level, message: message)
+        backend?.append(level, message: message)
     }
 
     public func currentLogLines(sinceLast: TimeInterval, maxLevel: DebugLog.Level) -> [DebugLog.Line] {
-        localLogger?.currentLines(sinceLast: sinceLast, maxLevel: maxLevel) ?? []
+        backend?.currentLines(sinceLast: sinceLast, maxLevel: maxLevel) ?? []
     }
 
     public func currentLog(sinceLast: TimeInterval, maxLevel: DebugLog.Level) -> [String] {
-        localLogger?.currentLog(sinceLast: sinceLast, maxLevel: maxLevel) ?? []
+        currentLogLines(sinceLast: sinceLast, maxLevel: maxLevel).map(localMapper)
     }
 
     public func flushLog() {
-        localLogger?.save()
-    }
-
-    public func resetLog() throws {
-        try localLogger?.reset()
+        backend?.save()
     }
 }
 
@@ -185,7 +183,9 @@ extension PartoutLogger {
     public struct Builder: PartoutLoggerProtocol, Sendable {
         private var destinations: [LoggerCategory: LoggerDestination] = [:]
 
-        public var localLogger: LocalLogger?
+        public var backend: (any LoggingBackend)?
+
+        public var localMapper: @Sendable (DebugLog.Line) -> String = { $0.message }
 
         public var maxLevel: DebugLog.Level = .debug
 
@@ -208,19 +208,11 @@ extension PartoutLogger {
             }
         }
 
-        /// Enables the local logger in addition to OSLog. Only use for troubleshooting.
-        public mutating func setLocalLogger(
-            url: URL,
-            options: LocalLogger.Options,
-            mapper: @escaping @Sendable (DebugLog.Line) -> String
-        ) {
-            localLogger = LocalLogger(url: url, options: options, mapper: mapper)
-        }
-
         public func build() -> PartoutLogger {
             PartoutLogger(
                 destinations: destinations,
-                localLogger: localLogger,
+                backend: backend,
+                localMapper: localMapper,
                 maxLevel: maxLevel,
                 logsAddresses: logsAddresses,
                 logsModules: logsModules,

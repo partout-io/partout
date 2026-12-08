@@ -16,7 +16,6 @@ public final class PartoutProviderRuntime: Sendable {
     private let minDataCountDelta: Int64?
     private let cryptoBackend: CryptoBackend?
     private let featureFlags: Set<DaemonFeatureFlag>
-    private let logger: partout_logger_cb?
 
     public init(
         provider: NEPacketTunnelProvider,
@@ -27,8 +26,7 @@ public final class PartoutProviderRuntime: Sendable {
         cacheDir: String? = nil,
         minDataCountDelta: Int64? = nil,
         cryptoBackend: CryptoBackend? = nil,
-        featureFlags: Set<DaemonFeatureFlag> = [],
-        logger: partout_logger_cb?
+        featureFlags: Set<DaemonFeatureFlag> = []
     ) throws {
         ctx = PartoutLoggerContext(profile.id)
         self.profile = profile
@@ -47,7 +45,6 @@ public final class PartoutProviderRuntime: Sendable {
         self.minDataCountDelta = minDataCountDelta
         self.cryptoBackend = cryptoBackend
         self.featureFlags = featureFlags
-        self.logger = logger
     }
 
     deinit {
@@ -57,20 +54,9 @@ public final class PartoutProviderRuntime: Sendable {
     public func startTunnel() async throws {
         pp_log(ctx, .runtime, .notice, "Start runtime")
 
-        var init_args = partout_init_args(
-            logging: partout_logging_options(
-                level: Int32(ctx.logger.maxLevel.rawValue),
-                private_data: logsPrivateData,
-                max_file_bytes: 0,
-                max_history_lines: 0,
-                max_history_bytes: 0,
-                max_age_seconds: nil,
-                callback: logger,
-                ctx: nil
-            )
-        )
-        pp_log(ctx, .runtime, .info, "Initialize Partout library")
-        partout_init(&init_args)
+        guard partout_log_update(Int32(ctx.logger.maxLevel.rawValue), logsPrivateData) else {
+            throw PartoutError(.ioFailure)
+        }
 
         let profileJSON = try JSONEncoder.shared().encodeJSON(profile.asTaggedProfile)
         let loggedProfileJSON = profileJSON.debugDescription(withSensitiveData: logsPrivateData)

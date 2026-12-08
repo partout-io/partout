@@ -72,8 +72,7 @@ pub fn currentContext() ?api.LogContext {
 
 // MARK: Global configuration and lifecycle
 
-// FIXME: ###, Switch to Zig persistence later
-const is_persistence_enabled = false;
+const is_persistence_enabled = true;
 
 var mutex: concurrency.Mutex = .{};
 var log_dispatch: LogDispatch = .{};
@@ -280,7 +279,6 @@ fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return false;
-    if (logger.pending_bytes == 0) return true;
     var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
     defer threaded.deinit();
     logger.flushFile(threaded.io(), std.mem.span(path)) catch return false;
@@ -443,7 +441,12 @@ pub const LocalLogger = struct {
             self.history_bytes += line.message.len;
             self.trimHistory(record.timestamp_ms);
         }
-        if (text.len > self.options.max_pending_bytes - self.pending_bytes) return error.PendingFull;
+        if (text.len > self.options.max_pending_bytes - self.pending_bytes) {
+            const path = self.path orelse return error.PendingFull;
+            var threaded = std.Io.Threaded.init(self.allocator, .{});
+            defer threaded.deinit();
+            try self.flushFile(threaded.io(), path);
+        }
         try self.pending.append(self.allocator, text);
         self.pending_bytes += text.len;
         return true;
@@ -488,7 +491,6 @@ pub const LocalLogger = struct {
     /// records leave the queue; retries overwrite from the last acknowledged offset.
     /// This does not guarantee durability across process crashes or power loss.
     pub fn flushFile(self: *LocalLogger, io: std.Io, path: []const u8) !void {
-        if (self.pending_bytes == 0) return;
         const dir = try std.Io.Dir.cwd().createDirPathOpen(io, std.fs.path.dirname(path) orelse ".", .{ .open_options = .{ .iterate = true } });
         defer dir.close(io);
         const filename = std.fs.path.basename(path);
@@ -503,6 +505,12 @@ pub const LocalLogger = struct {
             self.path = owned_path;
             self.file_offset = file_offset;
         }
+        // Diagnostics may delete or truncate the current file between flushes.
+        const size = if (dir.statFile(io, filename, .{})) |stat| stat.size else |err| switch (err) {
+            error.FileNotFound => 0,
+            else => return err,
+        };
+        self.file_offset = @min(self.file_offset, size);
         defer self.pruneFiles(io, dir, filename) catch {};
         var written: usize = 0;
         defer {

@@ -71,7 +71,8 @@ void partout_init(const partout_init_args *args);
 
 /* Accepts severity and text already formatted/redacted by the caller.
  * After logging.level filtering, invokes logging.callback if provided.
- * Local persistence is not enabled yet.
+ * Accepted messages are also queued for local persistence. A full queue is
+ * flushed synchronously if a file path has been established.
  * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
  * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
@@ -92,12 +93,12 @@ bool partout_log_update(int level, bool private_data);
  * reside in the same directory as <filename>.<Unix seconds>.<UUID>.
  * Use filesystem modification time for display ordering and retention age.
  * Runtimes may list files and delete archives through filesystem APIs; tolerate
- * archives disappearing during rotation/pruning. Do not delete, truncate or
- * replace the current file while the logger is active: it retains a write
- * offset. Privacy-off updates coordinate active-file truncation internally.
+ * archives disappearing during rotation/pruning. Deleting or truncating the
+ * current file is detected on the next flush; buffered records remain queued.
+ * Use privacy-off updates to also discard buffered private records.
  *
- * Synchronously writes queued records to path, creating parent directories.
- * Currently a no-op after initialization: global messages are not queued.
+ * Establishes the active path even with an empty queue, creating its file and
+ * parent directories. Synchronously writes any queued records.
  * Rotation renames it to <path>.<Unix seconds>.<UUID>. The file and its archives
  * must be exclusive to this process. Archives expire by modification time
  * according to logging.max_age_seconds configured in partout_init.

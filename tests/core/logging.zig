@@ -509,7 +509,7 @@ test "explicit foreign profile overrides ambient context without changing it" {
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
 }
 
-test "runtime text is forwarded unchanged without Zig persistence" {
+test "runtime text is persisted and forwarded unchanged" {
     const Callback = struct {
         fn log(ctx: ?*anyopaque, profile: ?[*:0]const u8, level: c_int, message: [*:0]const u8) callconv(.c) void {
             // Host code must be able to reenter logging without deadlocking.
@@ -534,29 +534,20 @@ test "runtime text is forwarded unchanged without Zig persistence" {
         partout_c.partout_log(-1, "invalid");
         try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-        try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+        const text = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
+        defer std.testing.allocator.free(text);
+        try std.testing.expect(std.mem.indexOf(u8, text, message) != null);
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "OS only\r");
         try std.testing.expectEqualStrings("OS only\r", CapturingLogger.lastMessage());
     }
 }
 
-test "no runtime callback skips formatting and Zig persistence" {
-    const Value = struct {
-        pub fn format(_: @This(), _: *std.Io.Writer) std.Io.Writer.Error!void {
-            @panic("must not format without a runtime callback");
-        }
-    };
-    var tmp = std.testing.tmpDir(.{ .iterate = true });
-    defer tmp.cleanup();
-    const path = try logFilePath(tmp.dir);
-    defer std.testing.allocator.free(path);
+test "native persistence does not require a runtime callback" {
     logging.init(.{ .max_level = .info }, false, null, null);
     defer logging.deinit();
-    try std.testing.expect(!logging.hasLogger());
-    logging.writef(.info, "{f}", .{Value{}});
-    logging.writeCStringWithProfile("11111111-1111-1111-1111-111111111111", .info, "ignored");
-    try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+    try std.testing.expect(logging.hasLogger());
+    logging.writef(.info, "{s}", .{"native only"});
+    try expectLiveMessages(&.{ "Partout initialized", "native only" });
 }
 
 test "duration logging omits zero components and retains zero seconds" {
@@ -819,7 +810,7 @@ test "local logger resumes Swift current file and retains its archive" {
     try std.testing.expectEqualStrings("keep", notes);
 }
 
-test "disabled Zig persistence leaves archives untouched for every configured age" {
+test "native persistence prunes archives using copied retention options" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
@@ -841,8 +832,12 @@ test "disabled Zig persistence leaves archives untouched for every configured ag
         seconds = std.math.maxInt(u64); // The caller retains ownership of this value.
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "flush");
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-        _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-        try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+        if (age != null) {
+            try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
+        } else {
+            _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+        }
+        _ = try tmp.dir.statFile(std.testing.io, "tunnel.log", .{});
     }
 }
 
@@ -900,7 +895,7 @@ test "runtime live log ABI returns owned JSON" {
     const live = partout_c.partout_log_live(0, partout_c.PartoutLogLevelInfo);
     try std.testing.expect(live != null);
     defer std.heap.c_allocator.free(std.mem.span(live));
-    try std.testing.expectEqualStrings("[]", std.mem.span(live));
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(live), "Partout initialized") != null);
     try std.testing.expect(partout_c.partout_log_live(0, -1) == null);
 }
 
@@ -937,8 +932,6 @@ test "runtime logging limits override defaults through init" {
         args.logging.max_history_bytes = case.history_bytes;
         partout_c.partout_init(&args);
         defer logging.deinit();
-        // Run this integration test once native persistence is enabled.
-        if (!logging.hasLogger()) return error.SkipZigTest;
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "aa");
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "bb");
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, "cc");
@@ -1044,7 +1037,6 @@ fn expectLiveMessages(expected: []const []const u8) !void {
 test "runtime updates preserve history and invalidate formatting across privacy reset" {
     logging.init(.{ .max_level = .debug }, false, null, null);
     defer logging.deinit();
-    if (!logging.hasLogger()) return error.SkipZigTest;
     logging.write(.debug, "debug history");
     try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
     try expectLiveMessages(&.{ "Partout initialized", "debug history" });
@@ -1074,4 +1066,27 @@ test "runtime updates preserve history and invalidate formatting across privacy 
     try std.testing.expect(!partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
     try std.testing.expect(!logging.logsPrivateData());
     try expectLiveMessages(&.{});
+}
+
+test "native logger resumes after diagnostics deletes or truncates the current file" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_file_bytes = 25 });
+    defer logger.deinit();
+    for ([_]bool{ true, false }) |delete| {
+        _ = try logger.append(.{ .level = 3, .message = "long previous record" });
+        try logger.flushFile(std.testing.io, path);
+        if (delete) {
+            try tmp.dir.deleteFile(std.testing.io, "tunnel.log");
+        } else {
+            try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log", .data = "" });
+        }
+        _ = try logger.append(.{ .level = 3, .message = "new" });
+        try logger.flushFile(std.testing.io, path);
+        const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+        defer std.testing.allocator.free(contents);
+        try std.testing.expectEqualStrings("0 [info] [GLOBAL] new\n", contents);
+    }
 }
