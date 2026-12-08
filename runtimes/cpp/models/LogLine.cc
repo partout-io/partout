@@ -48,7 +48,7 @@ bool LogLine::operator==(const LogLine& other) const
 {
     return
 
-    level == other.level && message == other.message && profileId == other.profileId && timestampMs == other.timestampMs;
+    context == other.context && level == other.level && message == other.message && timestampMs == other.timestampMs;
 }
 
 bool LogLine::operator!=(const LogLine& other) const
@@ -59,12 +59,12 @@ bool LogLine::operator!=(const LogLine& other) const
 void to_json(nlohmann::json& j, const LogLine& o)
 {
     j = nlohmann::json::object();
+    if (o.context.has_value())
+        j["context"] = o.context.value();
 
         j["level"] = o.level;
 
         j["message"] = o.message;
-    if (o.profileId.has_value())
-        j["profileId"] = o.profileId.value();
 
         j["timestampMs"] = o.timestampMs;
 
@@ -74,15 +74,16 @@ void from_json(const nlohmann::json& j, LogLine& o)
 {
     if (!j.is_object()) throw std::invalid_argument("Expected LogLine object");
     LogLine parsed{};
+
+    if (j.find("context") != j.end() && !j.at("context").is_null()) {
+        Partout::Models::LogContext temporary_context;
+        ReadJsonValue(j.at("context"), temporary_context);
+        parsed.context = std::move(temporary_context);
+    }
     ReadJsonValue(j.at("level"), parsed.level);
 
     ReadJsonValue(j.at("message"), parsed.message);
 
-    if (j.find("profileId") != j.end() && !j.at("profileId").is_null()) {
-        std::string temporary_profileId;
-        ReadJsonValue(j.at("profileId"), temporary_profileId);
-        parsed.profileId = std::move(temporary_profileId);
-    }
     ReadJsonValue(j.at("timestampMs"), parsed.timestampMs);
 
     o = std::move(parsed);

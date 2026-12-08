@@ -283,18 +283,26 @@ components:
       type: integer
     JSONValue:
       type: object
+    LogContext:
+      description: Identity associated with a log record.
+      additionalProperties: false
+      properties:
+        profileId:
+          description: Optional profile identity.
+          $ref: "#/components/schemas/UniqueID"
+      type: object
     LogLine:
       description: A runtime-redacted live log record.
       additionalProperties: false
       properties:
+        context:
+          description: Optional identity associated with this record.
+          $ref: "#/components/schemas/LogContext"
         level:
           type: integer
           description: Severity from 0 (fault) through 4 (debug).
         message:
           type: string
-        profileId:
-          description: Profile identity, omitted for global records.
-          $ref: "#/components/schemas/UniqueID"
         timestampMs:
           $ref: "#/components/schemas/Int64"
       required:

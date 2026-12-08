@@ -19,6 +19,7 @@
 #define LogLine_H_
 
 #include <partout/models/Helpers.h>
+#include <partout/models/LogContext.h>
 #include <string>
 #include <optional>
 
@@ -28,9 +29,9 @@ namespace Partout::Models
 struct  LogLine
 {
 
+    std::optional<Partout::Models::LogContext> context;
     int32_t level;
     std::string message;
-    std::optional<std::string> profileId;
     int64_t timestampMs;
 
     PARTOUT_API bool operator==(const LogLine& other) const;

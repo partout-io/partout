@@ -23,6 +23,7 @@
 
 package io.partout.models
 
+import io.partout.models.LogContext
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -34,7 +35,7 @@ import kotlinx.serialization.Contextual
  * @param level Severity from 0 (fault) through 4 (debug).
  * @param message 
  * @param timestampMs 
- * @param profileId Profile identity, omitted for global records.
+ * @param context Optional identity associated with this record.
  */
 @Serializable
 
@@ -50,9 +51,9 @@ data class LogLine (
     @SerialName(value = "timestampMs")
     val timestampMs: kotlin.Long,
 
-    /* Profile identity, omitted for global records. */
-    @SerialName(value = "profileId")
-    val profileId: kotlin.String? = null
+    /* Optional identity associated with this record. */
+    @SerialName(value = "context")
+    val context: LogContext? = null
 
 ) {
 
