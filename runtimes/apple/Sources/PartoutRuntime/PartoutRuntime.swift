@@ -21,21 +21,17 @@ public final class PartoutRuntime: Sendable {
 
     public init() {}
 
-    /// Queries Zig history, independent of flushed files. Empty while Zig persistence is disabled.
     public func liveLog(since: Date, maxLevel: DebugLog.Level) throws -> [LogLine] {
         let milliseconds = since.timeIntervalSince1970 * 1000
         guard milliseconds.isFinite,
               milliseconds >= Double(Int64.min), milliseconds < Double(Int64.max) else {
             throw PartoutError(.invalidValue)
         }
-        return try decodeLogJSON(partout_log_live(Int64(milliseconds), Int32(maxLevel.rawValue)))
-    }
-
-    private func decodeLogJSON<T: Decodable>(_ pointer: UnsafeMutablePointer<CChar>?) throws -> T {
-        guard let pointer else { throw PartoutError(.decoding) }
+        guard let pointer = partout_log_live(Int64(milliseconds), Int32(maxLevel.rawValue)) else {
+            throw PartoutError(.decoding)
+        }
         defer { free(pointer) }
-        let decoder = JSONDecoder()
-        return try decoder.decode(T.self, from: Data(String(cString: pointer).utf8))
+        return try JSONDecoder().decode([LogLine].self, from: Data(String(cString: pointer).utf8))
     }
 
     public func importProfile(from url: URL, context: ModuleImportContext? = nil) throws -> Profile {
