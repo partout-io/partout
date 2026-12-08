@@ -420,9 +420,7 @@ pub const LocalLogger = struct {
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
         const level = std.enums.fromInt(Level, record.level) orelse return error.InvalidLevel;
         if (record.level > @backingInt(self.options.max_level)) return false;
-        if (!std.unicode.utf8ValidateSlice(record.message) or
-            std.mem.indexOfScalar(u8, record.message, '\r') != null)
-            return error.InvalidMessage;
+        if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
         var profile: []const u8 = Format.global_profile;
         if (record.context) |*context| {
             if (context.profile_id) |*id| profile = id;

@@ -528,7 +528,7 @@ test "runtime text is persisted and forwarded unchanged" {
         args.logging.callback = @ptrCast(&Callback.log);
         partout_c.partout_init(&args);
         defer logging.deinit();
-        const message = "caller-formatted secret 🐈\nsecond line";
+        const message = "caller-formatted secret 🐈\r\nsecond line";
         partout_c.partout_log(partout_c.PartoutLogLevelInfo, message);
         partout_c.partout_log(partout_c.PartoutLogLevelDebug, "filtered");
         partout_c.partout_log(-1, "invalid");
@@ -537,8 +537,7 @@ test "runtime text is persisted and forwarded unchanged" {
         const text = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
         defer std.testing.allocator.free(text);
         try std.testing.expect(std.mem.indexOf(u8, text, message) != null);
-        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "OS only\r");
-        try std.testing.expectEqualStrings("OS only\r", CapturingLogger.lastMessage());
+        try expectLiveMessages(&.{ "Partout initialized", message });
     }
 }
 
@@ -577,7 +576,7 @@ test "local logger filters before validating or buffering and copies identity" {
     try std.testing.expect(try logger.append(.{ .context = .{ .profile_id = "11111111-1111-1111-1111-111111111111".* }, .level = @backingInt(logging.Level.info), .message = &message, .timestamp_ms = 123 }));
     message[0] = 'X';
     try std.testing.expectEqualStrings("123 [info] [11111111-1111-1111-1111-111111111111] hello\n", logger.pending.items[0]);
-    try std.testing.expectError(error.InvalidMessage, logger.append(.{ .level = @backingInt(logging.Level.info), .message = "\r\n", .timestamp_ms = 0 }));
+    try std.testing.expectError(error.InvalidMessage, logger.append(.{ .level = @backingInt(logging.Level.info), .message = "\xff", .timestamp_ms = 0 }));
 }
 
 test "local logger bounds its queue and reuses capacity after flushing" {
