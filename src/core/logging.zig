@@ -293,7 +293,8 @@ fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
     const level = std.enums.fromInt(Level, max_level) orelse return null;
     const logger = if (local_logger) |*value| value else return null;
     const now_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000;
-    return (logger.liveJSON(std.heap.c_allocator, since_ms, level, now_ms) catch return null).ptr;
+    const json = logger.liveJSON(std.heap.c_allocator, since_ms, level, now_ms) catch return null;
+    return json.ptr;
 }
 
 comptime {
