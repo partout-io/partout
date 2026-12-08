@@ -154,7 +154,12 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
         dispatch.private_data,
     ) catch return;
     const message = allocator.printSentinel(fmt, prepared, 0) catch return;
-    dispatch.emit(@backingInt(level), message.ptr);
+    dispatch.emit(.{
+        .context = currentContext(),
+        .level = @backingInt(level),
+        .message = message,
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+    });
 }
 
 /// Writes a borrowed C string to local storage and the runtime callback.
@@ -166,7 +171,17 @@ pub fn writeCString(level: Level, message: [*:0]const u8) void {
 /// A null profile ID denotes a global record. Strings live through the callback.
 pub fn writeCStringWithProfile(profile_id: ?[*:0]const u8, level: Level, message: [*:0]const u8) void {
     const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
-    dispatch.emitWithProfile(profile_id, @backingInt(level), message);
+    var context: ?api.LogContext = null;
+    if (profile_id) |id| {
+        const value = std.mem.span(id);
+        if (value.len == uuid.string_length) context = .{ .profile_id = value[0..uuid.string_length].* };
+    }
+    dispatch.emit(.{
+        .context = context,
+        .level = @backingInt(level),
+        .message = std.mem.span(message),
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+    });
 }
 
 pub fn writeAndFailDebug(message: [:0]const u8) void {
@@ -250,7 +265,12 @@ fn writeDuration(
     if (minutes > 0) writer.print("{d}m", .{minutes}) catch unreachable;
     if (seconds > 0 or total_seconds == 0) writer.print("{d}s", .{seconds}) catch unreachable;
     writer.writeByte(0) catch unreachable;
-    dispatch.emit(@backingInt(level), buffer[0 .. writer.end - 1 :0].ptr);
+    dispatch.emit(.{
+        .context = currentContext(),
+        .level = @backingInt(level),
+        .message = buffer[0 .. writer.end - 1 :0],
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+    });
 }
 
 // MARK: Runtime C ABI
@@ -261,7 +281,12 @@ fn partoutLog(
     message: [*:0]const u8,
 ) callconv(.c) void {
     const dispatch = dispatchForLevel(level) orelse return;
-    dispatch.emit(level, message);
+    dispatch.emit(.{
+        .context = currentContext(),
+        .level = level,
+        .message = std.mem.span(message),
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+    });
 }
 
 // The runtime schedules flushing off packet-processing threads and owns the file path.
@@ -310,38 +335,26 @@ const LogDispatch = struct {
     callback: ?Callback = null,
     callback_ctx: ?*anyopaque = null,
 
-    fn emit(self: LogDispatch, level: c_int, message: [*:0]const u8) void {
-        var terminated_id: [uuid.string_length:0]u8 = @splat(0);
-        const profile_id: ?[*:0]const u8 = blk: {
-            const context = currentContext() orelse break :blk null;
-            const id = context.profile_id orelse break :blk null;
-            @memcpy(&terminated_id, &id);
-            break :blk &terminated_id;
-        };
-        self.emitWithProfile(profile_id, level, message);
-    }
-
-    fn emitWithProfile(self: LogDispatch, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) void {
+    /// The borrowed message must have a trailing NUL for the C callback.
+    fn emit(self: LogDispatch, record: api.LogLine) void {
         if (is_persistence_enabled) store: {
             mutex.lock();
             defer mutex.unlock();
             // Formatting may reinitialize logging; do not enqueue stale private text.
             if (self.generation != log_dispatch.generation) break :store;
             const logger = if (local_logger) |*value| value else break :store;
-            var record_profile_id: ?api.UUID = null;
-            if (profile_id) |id| {
-                const value = std.mem.span(id);
-                if (value.len == uuid.string_length) record_profile_id = value[0..uuid.string_length].*;
-            }
-            _ = logger.append(.{
-                .context = if (record_profile_id) |id| .{ .profile_id = id } else null,
-                .level = level,
-                .message = std.mem.span(message),
-                .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-            }) catch false;
+            _ = logger.append(record) catch false;
         }
         // Host code can reenter logging. Storage failures must not suppress it.
-        if (self.callback) |callback| callback(self.callback_ctx, profile_id, level, message);
+        const callback = self.callback orelse return;
+        var terminated_id: [uuid.string_length:0]u8 = @splat(0);
+        const profile_id: ?[*:0]const u8 = blk: {
+            const context = record.context orelse break :blk null;
+            const id = context.profile_id orelse break :blk null;
+            @memcpy(&terminated_id, &id);
+            break :blk &terminated_id;
+        };
+        callback(self.callback_ctx, profile_id, record.level, record.message.ptr[0..record.message.len :0].ptr);
     }
 };
 
@@ -400,7 +413,7 @@ pub const LocalLogger = struct {
             std.mem.indexOfScalar(u8, record.message, '\r') != null)
             return error.InvalidMessage;
         const profile: []const u8 = blk: {
-            const context = record.context orelse break :blk Format.global_profile;
+            const context = if (record.context) |*context| context else break :blk Format.global_profile;
             const id = if (context.profile_id) |*id| id else break :blk Format.global_profile;
             break :blk id;
         };
