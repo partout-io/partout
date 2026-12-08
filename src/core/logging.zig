@@ -407,10 +407,10 @@ pub const LocalLogger = struct {
             const message = try self.allocator.dupe(u8, record.message);
             errdefer self.allocator.free(message);
             try self.history.append(self.allocator, .{
-                .timestamp_ms = record.timestamp_ms,
                 .level = @backingInt(record.level),
-                .profile_id = record.profile_id,
                 .message = message,
+                .profile_id = record.profile_id,
+                .timestamp_ms = record.timestamp_ms,
             });
             self.history_bytes += message.len;
             self.trimHistory(record.timestamp_ms);
