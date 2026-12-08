@@ -13,7 +13,8 @@ const Error = error{
 };
 
 /// Canonical ASCII UUID string: `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
-pub const UUID = [36]u8;
+pub const string_length = 36;
+pub const UUID = [string_length]u8;
 /// All-zero UUID sentinel used where a schema id is not available.
 pub const zero_id: UUID = literal("00000000-0000-0000-0000-000000000000");
 
@@ -46,7 +47,7 @@ pub fn parse(raw: []const u8) ?UUID {
 
 /// Checks canonical UUID spelling without enforcing a specific version.
 pub fn isValid(raw: []const u8) bool {
-    if (raw.len != 36) return false;
+    if (raw.len != string_length) return false;
     if (raw[8] != '-' or raw[13] != '-' or raw[18] != '-' or raw[23] != '-') return false;
     for (raw, 0..) |char, index| {
         switch (index) {
@@ -86,7 +87,7 @@ fn encode(bytes: [16]u8) UUID {
 }
 
 fn literal(comptime raw: []const u8) UUID {
-    if (raw.len != 36) @compileError("UUID literals must be 36 bytes");
+    if (raw.len != string_length) @compileError("UUID literals must be 36 bytes");
     var out: UUID = undefined;
     @memcpy(out[0..], raw);
     return out;

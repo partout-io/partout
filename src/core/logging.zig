@@ -48,10 +48,10 @@ pub const redacted_value = privacy.redacted_value;
 /// Immutable identity copied across asynchronous execution boundaries.
 /// A scope is thread-local and must be restored before returning to a caller.
 pub const Context = struct {
-    profile_id: ?[36:0]u8 = null,
+    profile_id: ?[uuid.string_length:0]u8 = null,
 
     pub fn init(profile_id: api.UUID) Context {
-        var id: [36:0]u8 = @splat(0);
+        var id: [uuid.string_length:0]u8 = @splat(0);
         @memcpy(&id, &profile_id);
         return .{ .profile_id = id };
     }
@@ -333,7 +333,7 @@ const LogDispatch = struct {
             var context: Context = .{};
             if (profile_id) |id| {
                 const value = std.mem.span(id);
-                if (value.len == 36) context = Context.init(value[0..36].*);
+                if (value.len == uuid.string_length) context = Context.init(value[0..uuid.string_length].*);
             }
             _ = logger.append(.{
                 .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
@@ -404,7 +404,7 @@ pub const LocalLogger = struct {
         if (!std.unicode.utf8ValidateSlice(record.message) or
             std.mem.indexOfScalar(u8, record.message, '\r') != null)
             return error.InvalidMessage;
-        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..36] else Format.global_profile;
+        const profile: []const u8 = if (record.context.profile_id) |*id| id[0..uuid.string_length] else Format.global_profile;
         const text = try self.allocator.print(Format.record, .{
             record.timestamp_ms, @tagName(record.level), profile, record.message,
         });
@@ -417,7 +417,7 @@ pub const LocalLogger = struct {
             try self.history.append(self.allocator, .{
                 .timestamp_ms = record.timestamp_ms,
                 .level = @backingInt(record.level),
-                .profile_id = if (record.context.profile_id) |id| id[0..36].* else null,
+                .profile_id = if (record.context.profile_id) |id| id[0..uuid.string_length].* else null,
                 .message = message,
             });
             self.history_bytes += message.len;
