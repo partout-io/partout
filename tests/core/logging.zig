@@ -440,9 +440,9 @@ test "connection context is copied and nested scopes restore their caller" {
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
     try std.testing.expect(CapturingLogger.profile_id == null);
     inner.leave();
-    try std.testing.expectEqualDeep(profile_id, logging.currentProfileId());
+    try std.testing.expectEqualDeep(profile_id, (logging.currentContext() orelse return error.TestUnexpectedResult).profile_id);
     outer.leave();
-    try std.testing.expectEqualDeep(@as(?api.UUID, null), logging.currentProfileId());
+    try std.testing.expectEqualDeep(@as(?api.LogContext, null), logging.currentContext());
 }
 
 test "callback receives full profile UUID separately from unprefixed messages" {
@@ -466,14 +466,14 @@ test "connection context does not leak into another thread" {
     var isolated = false;
     const worker = try std.Thread.spawn(.{}, struct {
         fn run(result: *bool) void {
-            result.* = logging.currentProfileId() == null;
+            result.* = logging.currentContext() == null;
             const scope = logging.enter("22222222-2222-2222-2222-222222222222".*);
             defer scope.leave();
         }
     }.run, .{&isolated});
     worker.join();
     try std.testing.expect(isolated);
-    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", &logging.currentProfileId().?);
+    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", &(logging.currentContext() orelse return error.TestUnexpectedResult).profile_id.?);
 }
 
 test "rejected severity does not invoke a formatter or callback" {
@@ -504,7 +504,7 @@ test "explicit foreign profile overrides ambient context without changing it" {
     try std.testing.expectEqualStrings("22222222-2222-2222-2222-222222222222", &(CapturingLogger.profile_id orelse return error.TestUnexpectedResult));
     logging.writeCStringWithProfile(null, .info, "global");
     try std.testing.expect(CapturingLogger.profile_id == null);
-    try std.testing.expectEqualDeep(profile_id, logging.currentProfileId());
+    try std.testing.expectEqualDeep(profile_id, (logging.currentContext() orelse return error.TestUnexpectedResult).profile_id);
     logging.writeCStringWithProfile("22222222-2222-2222-2222-222222222222", .debug, "filtered");
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
 }
@@ -907,4 +907,15 @@ test "runtime live log ABI returns owned JSON" {
     defer std.heap.c_allocator.free(std.mem.span(live));
     try std.testing.expectEqualStrings("[]", std.mem.span(live));
     try std.testing.expect(partout_c.partout_log_live(0, -1) == null);
+}
+
+test "log context scope preserves an empty context" {
+    const scope = logging.enterContext(.{});
+    defer scope.leave();
+    const captured = logging.currentContext();
+    try std.testing.expect(captured != null);
+    const inner = logging.enter(null);
+    try std.testing.expect(logging.currentContext() == null);
+    inner.leave();
+    try std.testing.expectEqualDeep(captured, logging.currentContext());
 }

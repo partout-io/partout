@@ -47,23 +47,27 @@ pub const redacted_value = privacy.redacted_value;
 
 /// Sets thread-local identity until the returned scope is left.
 pub fn enter(profile_id: ?api.UUID) Scope {
-    const previous = current_profile_id;
-    current_profile_id = profile_id;
+    return enterContext(if (profile_id) |id| .{ .profile_id = id } else null);
+}
+
+pub fn enterContext(context: ?api.LogContext) Scope {
+    const previous = current_context;
+    current_context = context;
     return .{ .previous = previous };
 }
 
 const Scope = struct {
-    previous: ?api.UUID,
+    previous: ?api.LogContext,
 
     pub fn leave(self: Scope) void {
-        current_profile_id = self.previous;
+        current_context = self.previous;
     }
 };
 
-threadlocal var current_profile_id: ?api.UUID = null;
+threadlocal var current_context: ?api.LogContext = null;
 
-pub fn currentProfileId() ?api.UUID {
-    return current_profile_id;
+pub fn currentContext() ?api.LogContext {
+    return current_context;
 }
 
 // MARK: Global configuration and lifecycle
@@ -308,10 +312,12 @@ const LogDispatch = struct {
 
     fn emit(self: LogDispatch, level: c_int, message: [*:0]const u8) void {
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
-        const profile_id: ?[*:0]const u8 = if (current_profile_id) |id| blk: {
+        const profile_id: ?[*:0]const u8 = blk: {
+            const context = currentContext() orelse break :blk null;
+            const id = context.profile_id orelse break :blk null;
             @memcpy(&terminated_id, &id);
             break :blk &terminated_id;
-        } else null;
+        };
         self.emitWithProfile(profile_id, level, message);
     }
 
