@@ -310,7 +310,7 @@ fn currentLogLine(level: c_int, message: [:0]const u8) api.LogLine {
         .context = currentContext(),
         .level = level,
         .message = message,
-        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+        .timestamp_ms = if (is_persistence_enabled) @as(i64, portable_c.pp_time_unix_seconds()) * 1000 else 0,
     };
 }
 
