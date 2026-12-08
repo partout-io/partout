@@ -115,7 +115,7 @@ pub const Daemon = struct {
         original_profile: *const api.Profile,
         context: Context,
     ) Error!*Daemon {
-        const log_scope = logContext(original_profile).enter();
+        const log_scope = log.enter(logContext(original_profile));
         defer log_scope.leave();
         log.write(.notice, "Using daemon");
         var profile = try original_profile.clone(allocator);
@@ -149,7 +149,7 @@ pub const Daemon = struct {
     }
 
     pub fn destroy(self: *Daemon) void {
-        const log_scope = logContext(&self.profile).enter();
+        const log_scope = log.enter(logContext(&self.profile));
         defer log_scope.leave();
         log.write(.debug, "Deinit daemon");
         if (self.state != .initial and self.state != .stopped)
@@ -172,7 +172,7 @@ pub const Daemon = struct {
     }
 
     pub fn start(self: *const Daemon) Error!void {
-        const log_scope = logContext(&self.profile).enter();
+        const log_scope = log.enter(logContext(&self.profile));
         defer log_scope.leave();
         return switch (self.implementation) {
             .settings => |settings| settings.start(),
@@ -181,7 +181,7 @@ pub const Daemon = struct {
     }
 
     pub fn hold(self: *const Daemon) void {
-        const log_scope = logContext(&self.profile).enter();
+        const log_scope = log.enter(logContext(&self.profile));
         defer log_scope.leave();
         switch (self.implementation) {
             .settings => |settings| settings.hold(),
@@ -190,7 +190,7 @@ pub const Daemon = struct {
     }
 
     pub fn stop(self: *const Daemon) void {
-        const log_scope = logContext(&self.profile).enter();
+        const log_scope = log.enter(logContext(&self.profile));
         defer log_scope.leave();
         switch (self.implementation) {
             .settings => |settings| settings.stop(),
@@ -614,7 +614,7 @@ const ConnectionDaemon = struct {
     // the platform and would otherwise deadlock with that lock held.
     fn onReachability(ctx: ?*anyopaque, reachability: io.ReachabilityInfo) void {
         const self: *ConnectionDaemon = @ptrCast(@alignCast(ctx.?));
-        const log_scope = logContext(&self.daemon.profile).enter();
+        const log_scope = log.enter(logContext(&self.daemon.profile));
         defer log_scope.leave();
         self.schedule(.{ .onReachability = reachability }) catch |err| {
             log.writef(.err, "Unable to enqueue reachability: {s}", .{@errorName(err)});
@@ -625,7 +625,7 @@ const ConnectionDaemon = struct {
     // whose locks must be released before calling back into the controller.
     fn onBetterPath(ctx: ?*anyopaque) void {
         const self: *ConnectionDaemon = @ptrCast(@alignCast(ctx.?));
-        const log_scope = logContext(&self.daemon.profile).enter();
+        const log_scope = log.enter(logContext(&self.daemon.profile));
         defer log_scope.leave();
         self.schedule(.onBetterPath) catch |err| {
             log.writef(.err, "Unable to enqueue better path: {s}", .{@errorName(err)});
@@ -1092,7 +1092,7 @@ const ConnectionDaemon = struct {
 
     // Establish context once for the actor, including its packet and timer callbacks.
     fn run(self: *ConnectionDaemon) void {
-        const log_scope = logContext(&self.daemon.profile).enter();
+        const log_scope = log.enter(logContext(&self.daemon.profile));
         defer log_scope.leave();
         self.jobs_mutex.lock();
         var running = self.is_running;
@@ -1580,8 +1580,8 @@ const ConnectionDaemon = struct {
 
 //#region Error mapping
 
-fn logContext(profile: *const api.Profile) log.Context {
-    return log.Context.init(profile.id);
+fn logContext(profile: *const api.Profile) api.LogLineContext {
+    return api.LogLineContext{ .profile_id = profile.id };
 }
 
 fn partoutCodeForDaemonStartError(err: StartError) api.PartoutErrorCode {

@@ -23,6 +23,7 @@
 
 package io.partout.models
 
+import io.partout.models.LogLineContext
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -31,14 +32,18 @@ import kotlinx.serialization.Contextual
 /**
  * A runtime-redacted live log record.
  *
+ * @param context Identity associated with this record.
  * @param level Severity from 0 (fault) through 4 (debug).
  * @param message 
  * @param timestampMs 
- * @param profileId 
  */
 @Serializable
 
 data class LogLine (
+
+    /* Identity associated with this record. */
+    @SerialName(value = "context")
+    val context: LogLineContext,
 
     /* Severity from 0 (fault) through 4 (debug). */
     @SerialName(value = "level")
@@ -48,10 +53,7 @@ data class LogLine (
     val message: kotlin.String,
 
     @SerialName(value = "timestampMs")
-    val timestampMs: kotlin.Long,
-
-    @SerialName(value = "profileId")
-    val profileId: kotlin.String? = null
+    val timestampMs: kotlin.Long
 
 ) {
 

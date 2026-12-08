@@ -125,7 +125,7 @@ test "external logger callback receives caller state and profile identity separa
     logging.init(.debug, false, null, TestLogger.log, &saw_context);
     defer logging.deinit();
 
-    const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
+    const scope = logging.enter(.{ .profile_id = "abcdef12-1111-1111-1111-111111111111".* });
     defer scope.leave();
     logging.write(.notice, "hello");
 
@@ -186,7 +186,7 @@ test "sentinel log messages cross the C callback without copying" {
     logging.init(.debug, false, null, TestLogger.log, null);
     defer logging.deinit();
 
-    const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
+    const scope = logging.enter(.{ .profile_id = "abcdef12-1111-1111-1111-111111111111".* });
     defer scope.leave();
     logging.write(.notice, message);
 
@@ -206,7 +206,7 @@ test "C log messages are forwarded without scanning or copying" {
     logging.init(.debug, false, null, TestLogger.log, null);
     defer logging.deinit();
 
-    const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
+    const scope = logging.enter(.{ .profile_id = "abcdef12-1111-1111-1111-111111111111".* });
     defer scope.leave();
     logging.writeCString(.notice, message.ptr);
 
@@ -430,25 +430,25 @@ test "connection context is copied and nested scopes restore their caller" {
     logging.init(.debug, false, null, CapturingLogger.log, null);
     defer logging.deinit();
     const profile = "11111111-1111-1111-1111-111111111111".*;
-    const context = logging.Context.init(profile);
-    const outer = context.enter();
+    const context = api.LogLineContext{ .profile_id = profile };
+    const outer = logging.enter(context);
     logging.write(.info, "connected");
     try std.testing.expectEqualStrings("connected", CapturingLogger.lastMessage());
     try std.testing.expectEqualStrings(&profile, &(CapturingLogger.profile_id orelse return error.TestUnexpectedResult));
-    const inner = (logging.Context{}).enter();
+    const inner = logging.enter(.{});
     logging.write(.info, "global");
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
     try std.testing.expect(CapturingLogger.profile_id == null);
     inner.leave();
     try std.testing.expectEqualDeep(context, logging.currentContext());
     outer.leave();
-    try std.testing.expectEqualDeep(logging.Context{}, logging.currentContext());
+    try std.testing.expectEqualDeep(api.LogLineContext{}, logging.currentContext());
 }
 
 test "callback receives full profile UUID separately from unprefixed messages" {
     logging.init(.debug, false, null, CapturingLogger.log, null);
     defer logging.deinit();
-    const scope = logging.Context.init("abcdef12-1111-1111-1111-111111111111".*).enter();
+    const scope = logging.enter(.{ .profile_id = "abcdef12-1111-1111-1111-111111111111".* });
     defer scope.leave();
     logging.write(.info, "connected");
     try std.testing.expectEqualStrings("connected", CapturingLogger.lastMessage());
@@ -461,13 +461,13 @@ test "callback receives full profile UUID separately from unprefixed messages" {
 }
 
 test "connection context does not leak into another thread" {
-    const outer = logging.Context.init("11111111-1111-1111-1111-111111111111".*).enter();
+    const outer = logging.enter(.{ .profile_id = "11111111-1111-1111-1111-111111111111".* });
     defer outer.leave();
     var isolated = false;
     const worker = try std.Thread.spawn(.{}, struct {
         fn run(result: *bool) void {
             result.* = logging.currentContext().profile_id == null;
-            const scope = logging.Context.init("22222222-2222-2222-2222-222222222222".*).enter();
+            const scope = logging.enter(.{ .profile_id = "22222222-2222-2222-2222-222222222222".* });
             defer scope.leave();
         }
     }.run, .{&isolated});
@@ -497,8 +497,8 @@ test "rejected severity does not invoke a formatter or callback" {
 test "explicit foreign profile overrides ambient context without changing it" {
     logging.init(.info, false, null, CapturingLogger.log, null);
     defer logging.deinit();
-    const context = logging.Context.init("11111111-1111-1111-1111-111111111111".*);
-    const scope = context.enter();
+    const context = api.LogLineContext{ .profile_id = "11111111-1111-1111-1111-111111111111".* };
+    const scope = logging.enter(context);
     defer scope.leave();
     logging.writeCStringWithProfile("22222222-2222-2222-2222-222222222222", .info, "foreign");
     try std.testing.expectEqualStrings("22222222-2222-2222-2222-222222222222", &(CapturingLogger.profile_id orelse return error.TestUnexpectedResult));
@@ -860,7 +860,7 @@ test "live history survives flush and filters by time severity and retention" {
     defer logger.deinit();
     _ = try logger.append(.{ .timestamp_ms = 1000, .level = .info, .message = "old" });
     _ = try logger.append(.{ .timestamp_ms = 2000, .level = .debug, .message = "debug" });
-    _ = try logger.append(.{ .timestamp_ms = 3000, .level = .info, .message = "hello\nworld", .context = logging.Context.init("11111111-1111-1111-1111-111111111111".*) });
+    _ = try logger.append(.{ .timestamp_ms = 3000, .level = .info, .message = "hello\nworld", .context = api.LogLineContext{ .profile_id = "11111111-1111-1111-1111-111111111111".* } });
     _ = try logger.append(.{ .timestamp_ms = 3001, .level = .err, .message = "latest" });
     try logger.flushFile(std.testing.io, path);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
@@ -874,7 +874,7 @@ test "live history survives flush and filters by time severity and retention" {
     defer model.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(i64, 3000), model.timestamp_ms);
     try std.testing.expectEqualStrings("hello\nworld", model.message);
-    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", lines[0].object.get("profileId").?.string);
+    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", lines[0].object.get("context").?.object.get("profileId").?.string);
     try std.testing.expectEqual(@as(i64, 1), lines[1].object.get("level").?.integer);
     const expired = try logger.liveJSON(std.testing.allocator, 0, .debug, 6000);
     defer std.testing.allocator.free(expired);
