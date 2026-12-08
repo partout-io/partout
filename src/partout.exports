@@ -10,6 +10,7 @@
 partout_version
 partout_init
 partout_log
+partout_log_update
 partout_log_flush
 partout_log_live
 

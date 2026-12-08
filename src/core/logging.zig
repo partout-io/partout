@@ -258,6 +258,23 @@ fn partoutLog(
     dispatch.emit(currentLogLine(level, std.mem.span(message)));
 }
 
+fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
+    const level = std.enums.fromInt(Level, raw_level) orelse return false;
+    mutex.lock();
+    defer mutex.unlock();
+    const logger = if (local_logger) |*value| value else return false;
+    const reset = log_dispatch.private_data and !private_data;
+    logger.options.max_level = level;
+    log_dispatch.private_data = private_data;
+    log_dispatch.generation +%= 1;
+    if (reset) {
+        var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
+        defer threaded.deinit();
+        logger.reset(threaded.io()) catch return false;
+    }
+    return true;
+}
+
 // The runtime schedules flushing off packet-processing threads and owns the file path.
 fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     mutex.lock();
@@ -281,6 +298,7 @@ fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
 
 comptime {
     @export(&partoutLog, .{ .name = "partout_log" });
+    @export(&partoutLogUpdate, .{ .name = "partout_log_update" });
     @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
     @export(&partoutLogLive, .{ .name = "partout_log_live" });
 }
@@ -382,6 +400,21 @@ pub const LocalLogger = struct {
         self.history.deinit(self.allocator);
         if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
+    }
+
+    /// Discards buffered records and truncates the active file, if known.
+    /// A truncation failure is returned to the caller without retrying.
+    pub fn reset(self: *LocalLogger, io: std.Io) !void {
+        for (self.pending.items) |text| self.allocator.free(text);
+        self.pending.clearRetainingCapacity();
+        self.pending_bytes = 0;
+        for (self.history.items) |line| self.allocator.free(line.message);
+        self.history.clearRetainingCapacity();
+        self.history_bytes = 0;
+        const path = self.path orelse return;
+        const file = try std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true });
+        defer file.close(io);
+        self.file_offset = 0;
     }
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.

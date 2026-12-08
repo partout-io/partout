@@ -960,3 +960,118 @@ test "runtime logging limits override defaults through init" {
         try std.testing.expectEqual(@as(usize, if (case.file_bytes == 1) 4 else 1), files);
     }
 }
+
+test "runtime log update validates arguments and changes filtering and privacy" {
+    logging.deinit();
+    try std.testing.expect(!partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, true));
+    logging.init(.{ .max_level = .info }, false, CapturingLogger.log, null);
+    defer logging.deinit();
+    for ([_]c_int{ -1, 5 }) |level| {
+        try std.testing.expect(!partout_c.partout_log_update(level, true));
+        try std.testing.expect(!logging.logsPrivateData());
+    }
+    try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelDebug, true));
+    try std.testing.expect(logging.logsPrivateData());
+    logging.write(.debug, "accepted");
+    try std.testing.expectEqualStrings("accepted", CapturingLogger.lastMessage());
+    try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
+    try std.testing.expect(!logging.logsPrivateData());
+    logging.write(.debug, "filtered");
+    try std.testing.expectEqualStrings("accepted", CapturingLogger.lastMessage());
+    logging.write(.info, "same callback");
+    try std.testing.expectEqualStrings("same callback", CapturingLogger.lastMessage());
+}
+
+test "local reset clears pending history and current file but preserves archives" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    _ = try logger.append(.{ .level = 3, .message = "before first flush" });
+    try logger.reset(std.testing.io);
+    try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
+    try std.testing.expectEqual(@as(usize, 0), logger.history.items.len);
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    const archive = "tunnel.log.1.11111111-1111-1111-1111-111111111111";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = archive, .data = "archive" });
+    _ = try logger.append(.{ .level = 3, .message = "persisted secret" });
+    try logger.flushFile(std.testing.io, path);
+    _ = try logger.append(.{ .level = 3, .message = "pending secret" });
+    try logger.reset(std.testing.io);
+    try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
+    try std.testing.expectEqual(@as(usize, 0), logger.history_bytes);
+    try std.testing.expectEqual(@as(u64, 0), (try tmp.dir.statFile(std.testing.io, "tunnel.log", .{})).size);
+    _ = try logger.append(.{ .level = 3, .message = "public" });
+    try logger.flushFile(std.testing.io, path);
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(contents);
+    try std.testing.expectEqualStrings("0 [info] [GLOBAL] public\n", contents);
+    const archived = try tmp.dir.readFileAlloc(std.testing.io, archive, std.testing.allocator, .limited(100));
+    defer std.testing.allocator.free(archived);
+    try std.testing.expectEqualStrings("archive", archived);
+}
+
+test "local reset reports truncation failure after clearing memory" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    defer logger.deinit();
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    _ = try logger.append(.{ .level = 3, .message = "secret" });
+    try logger.flushFile(std.testing.io, path);
+    _ = try logger.append(.{ .level = 3, .message = "pending" });
+    try tmp.dir.deleteFile(std.testing.io, "tunnel.log");
+    try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
+    if (logger.reset(std.testing.io)) return error.TestUnexpectedResult else |_| {}
+    try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
+    try std.testing.expectEqual(@as(usize, 0), logger.history.items.len);
+}
+
+fn expectLiveMessages(expected: []const []const u8) !void {
+    const json = partout_c.partout_log_live(0, partout_c.PartoutLogLevelDebug);
+    try std.testing.expect(json != null);
+    defer std.heap.c_allocator.free(std.mem.span(json));
+    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, std.mem.span(json), .{});
+    defer parsed.deinit();
+    try std.testing.expectEqual(expected.len, parsed.value.array.items.len);
+    for (expected, parsed.value.array.items) |message, line| {
+        try std.testing.expectEqualStrings(message, line.object.get("message").?.string);
+    }
+}
+
+test "runtime updates preserve history and invalidate formatting across privacy reset" {
+    logging.init(.{ .max_level = .debug }, false, null, null);
+    defer logging.deinit();
+    if (!logging.hasLogger()) return error.SkipZigTest;
+    logging.write(.debug, "debug history");
+    try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
+    try expectLiveMessages(&.{ "Partout initialized", "debug history" });
+    try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelDebug, true));
+    try expectLiveMessages(&.{ "Partout initialized", "debug history" });
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+    const Value = struct {
+        pub fn logging_formatter(allocator: std.mem.Allocator, _: @This()) ![]const u8 {
+            try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelDebug, false));
+            return allocator.dupe(u8, "stale secret");
+        }
+    };
+    logging.writef(.info, "{s}", .{Value{}});
+    try expectLiveMessages(&.{});
+    try std.testing.expectEqual(@as(u64, 0), (try tmp.dir.statFile(std.testing.io, "tunnel.log", .{})).size);
+    logging.write(.info, "public");
+    try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+    try expectLiveMessages(&.{"public"});
+    // A failed reset still applies privacy and filtering settings and clears memory.
+    try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelDebug, true));
+    try tmp.dir.deleteFile(std.testing.io, "tunnel.log");
+    try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
+    try std.testing.expect(!partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
+    try std.testing.expect(!logging.logsPrivateData());
+    try expectLiveMessages(&.{});
+}

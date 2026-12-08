@@ -76,13 +76,25 @@ void partout_init(const partout_init_args *args);
  * valid until this call returns; this function does not format or redact it. */
 void partout_log(int level, const char *message);
 
+/* Updates filtering and Zig redaction without replacing the callback or logger.
+ * Level changes and enabling private_data preserve buffered records and history.
+ * Disabling private_data clears both and truncates the active file, if a path
+ * was established by a flush; archives are preserved. Runtime redaction settings
+ * must be updated separately. In-flight formatting cannot repopulate persistence
+ * with records from before the update; callbacks already in flight may finish.
+ * Returns false for invalid levels or an uninitialized logger, without changes.
+ * If truncation fails, returns false but applies the settings and clears memory;
+ * the caller must treat this as a terminal reset failure. No retry is performed.
+ * This call may perform file I/O and blocks log writers. */
+bool partout_log_update(int level, bool private_data);
+
 /* Filesystem contract: the runtime supplies the current file path. Archives
  * reside in the same directory as <filename>.<Unix seconds>.<UUID>.
  * Use filesystem modification time for display ordering and retention age.
  * Runtimes may list files and delete archives through filesystem APIs; tolerate
  * archives disappearing during rotation/pruning. Do not delete, truncate or
  * replace the current file while the logger is active: it retains a write
- * offset. Active-file deletion requires coordinated reset (not exposed yet).
+ * offset. Privacy-off updates coordinate active-file truncation internally.
  *
  * Synchronously writes queued records to path, creating parent directories.
  * Currently a no-op after initialization: global messages are not queued.
