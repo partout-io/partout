@@ -85,15 +85,14 @@ var local_logger: ?LocalLogger = null;
 /// The optional callback receives the same processed text as local storage.
 /// Flush before reinitializing; initialization replaces the local queue.
 pub fn init(
-    level: Level,
+    options: LocalLogger.Options,
     private_data: bool,
-    max_age_seconds: ?u64,
     callback: ?Callback,
     callback_ctx: ?*anyopaque,
 ) void {
     mutex.lock();
     if (local_logger) |*previous| previous.deinit();
-    local_logger = LocalLogger.init(std.heap.c_allocator, .{ .max_level = level, .max_age_seconds = max_age_seconds }) catch unreachable;
+    local_logger = LocalLogger.init(std.heap.c_allocator, options) catch unreachable;
     log_dispatch = .{
         .generation = log_dispatch.generation +% 1,
         .private_data = private_data,

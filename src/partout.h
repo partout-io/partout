@@ -50,6 +50,10 @@ typedef struct {
      * FIXME: ### Does not affect runtime messages passed to partout_log;
      * runtimes format and redact those before calling the ABI. */
     bool private_data;
+    /* Zero uses the defaults: 5 MiB per file, 1000 history lines, 256 KiB history. */
+    uint64_t max_file_bytes;
+    size_t max_history_lines;
+    size_t max_history_bytes;
     /* Optional archive age in seconds, copied during initialization.
      * NULL disables pruning; the current file is always preserved. */
     const uint64_t *max_age_seconds;

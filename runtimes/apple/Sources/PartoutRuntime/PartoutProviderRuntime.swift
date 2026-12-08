@@ -61,6 +61,9 @@ public final class PartoutProviderRuntime: Sendable {
             logging: partout_logging_options(
                 level: Int32(ctx.logger.maxLevel.rawValue),
                 private_data: logsPrivateData,
+                max_file_bytes: 0,
+                max_history_lines: 0,
+                max_history_bytes: 0,
                 max_age_seconds: nil,
                 fn: logger,
                 ctx: nil

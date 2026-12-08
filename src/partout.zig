@@ -74,9 +74,14 @@ pub export fn partout_version() callconv(.c) [*:0]const u8 {
 
 pub export fn partout_init(args_pointer: ?*const partout_c.partout_init_args) callconv(.c) void {
     const args = args_pointer orelse return;
-    const level = std.enums.fromInt(log.Level, args.logging.level) orelse .debug;
-    const max_age_seconds = if (args.logging.max_age_seconds) |value| value.* else null;
-    log.init(level, args.logging.private_data, max_age_seconds, args.logging.@"fn", args.logging.ctx);
+    var options: log.LocalLogger.Options = .{
+        .max_level = std.enums.fromInt(log.Level, args.logging.level) orelse .debug,
+        .max_age_seconds = if (args.logging.max_age_seconds) |value| value.* else null,
+    };
+    if (args.logging.max_file_bytes != 0) options.max_file_bytes = args.logging.max_file_bytes;
+    if (args.logging.max_history_lines != 0) options.max_history_lines = args.logging.max_history_lines;
+    if (args.logging.max_history_bytes != 0) options.max_history_bytes = args.logging.max_history_bytes;
+    log.init(options, args.logging.private_data, args.logging.@"fn", args.logging.ctx);
 }
 
 pub export fn partout_import_profile(
