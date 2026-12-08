@@ -356,17 +356,10 @@ pub const LocalLogger = struct {
     options: Options,
     pending: std.ArrayList([]u8) = .empty,
     pending_bytes: usize = 0,
-    history: std.ArrayList(HistoryLine) = .empty,
+    history: std.ArrayList(api.LogLine) = .empty,
     history_bytes: usize = 0,
     path: ?[]u8 = null,
     file_offset: u64 = 0,
-
-    const HistoryLine = struct {
-        timestamp_ms: i64,
-        level: Level,
-        context: Context,
-        message: []u8,
-    };
 
     const Format = struct {
         const global_profile = "GLOBAL";
@@ -421,7 +414,12 @@ pub const LocalLogger = struct {
         if (record.message.len <= self.options.max_history_bytes) {
             const message = try self.allocator.dupe(u8, record.message);
             errdefer self.allocator.free(message);
-            try self.history.append(self.allocator, .{ .timestamp_ms = record.timestamp_ms, .level = record.level, .context = record.context, .message = message });
+            try self.history.append(self.allocator, .{
+                .timestamp_ms = record.timestamp_ms,
+                .level = @backingInt(record.level),
+                .profile_id = if (record.context.profile_id) |id| id[0..36].* else null,
+                .message = message,
+            });
             self.history_bytes += message.len;
             self.trimHistory(record.timestamp_ms);
         }
@@ -434,7 +432,10 @@ pub const LocalLogger = struct {
     fn trimHistory(self: *LocalLogger, now_ms: i64) void {
         var kept: usize = 0;
         for (self.history.items) |line| {
-            const expired = if (self.options.max_age_seconds) |age| @as(i128, line.timestamp_ms) < @as(i128, now_ms) - @as(i128, age) * 1000 else false;
+            const expired = if (self.options.max_age_seconds) |age|
+                @as(i128, line.timestamp_ms) < @as(i128, now_ms) - @as(i128, age) * 1000
+            else
+                false;
             if (expired) {
                 self.history_bytes -= line.message.len;
                 self.allocator.free(line.message);
@@ -456,9 +457,9 @@ pub const LocalLogger = struct {
         self.trimHistory(now_ms);
         var lines: std.ArrayList(api.LogLine) = .empty;
         defer lines.deinit(allocator);
-        for (self.history.items) |*line| {
-            if (line.timestamp_ms < since_ms or @backingInt(line.level) > @backingInt(max_level)) continue;
-            try lines.append(allocator, .{ .timestamp_ms = line.timestamp_ms, .level = @backingInt(line.level), .profile_id = if (line.context.profile_id) |id| id[0..36].* else null, .message = line.message });
+        for (self.history.items) |line| {
+            if (line.timestamp_ms < since_ms or line.level > @backingInt(max_level)) continue;
+            try lines.append(allocator, line);
         }
         return util.encodeJsonValueZ(allocator, lines.items);
     }
