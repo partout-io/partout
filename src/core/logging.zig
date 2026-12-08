@@ -148,11 +148,7 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const prepared = prepareArguments(
-        allocator,
-        args,
-        dispatch.private_data,
-    ) catch return;
+    const prepared = prepareArguments(allocator, args, dispatch.private_data) catch return;
     const message = allocator.printSentinel(fmt, prepared, 0) catch return;
     dispatch.emit(.{
         .context = currentContext(),
@@ -337,23 +333,24 @@ const LogDispatch = struct {
 
     /// The borrowed message must have a trailing NUL for the C callback.
     fn emit(self: LogDispatch, record: api.LogLine) void {
-        if (is_persistence_enabled) store: {
+        if (is_persistence_enabled) {
             mutex.lock();
             defer mutex.unlock();
             // Formatting may reinitialize logging; do not enqueue stale private text.
-            if (self.generation != log_dispatch.generation) break :store;
-            const logger = if (local_logger) |*value| value else break :store;
-            _ = logger.append(record) catch false;
+            if (self.generation == log_dispatch.generation) {
+                if (local_logger) |*logger| _ = logger.append(record) catch false;
+            }
         }
         // Host code can reenter logging. Storage failures must not suppress it.
         const callback = self.callback orelse return;
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
-        const profile_id: ?[*:0]const u8 = blk: {
-            const context = record.context orelse break :blk null;
-            const id = context.profile_id orelse break :blk null;
-            @memcpy(&terminated_id, &id);
-            break :blk &terminated_id;
-        };
+        var profile_id: ?[*:0]const u8 = null;
+        if (record.context) |context| {
+            if (context.profile_id) |id| {
+                @memcpy(&terminated_id, &id);
+                profile_id = &terminated_id;
+            }
+        }
         callback(self.callback_ctx, profile_id, record.level, record.message.ptr[0..record.message.len :0].ptr);
     }
 };
@@ -389,7 +386,8 @@ pub const LocalLogger = struct {
     };
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
-        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0 or options.max_history_lines == 0 or options.max_history_bytes == 0)
+        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0 or
+            options.max_history_lines == 0 or options.max_history_bytes == 0)
             return error.InvalidOptions;
         return .{ .allocator = allocator, .options = options };
     }
@@ -406,17 +404,15 @@ pub const LocalLogger = struct {
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
-        if (record.level < 0 or record.level > @backingInt(Level.debug)) return error.InvalidLevel;
+        const level = std.enums.fromInt(Level, record.level) orelse return error.InvalidLevel;
         if (record.level > @backingInt(self.options.max_level)) return false;
-        const level: Level = @fromBackingInt(record.level);
         if (!std.unicode.utf8ValidateSlice(record.message) or
             std.mem.indexOfScalar(u8, record.message, '\r') != null)
             return error.InvalidMessage;
-        const profile: []const u8 = blk: {
-            const context = if (record.context) |*context| context else break :blk Format.global_profile;
-            const id = if (context.profile_id) |*id| id else break :blk Format.global_profile;
-            break :blk id;
-        };
+        var profile: []const u8 = Format.global_profile;
+        if (record.context) |*context| {
+            if (context.profile_id) |*id| profile = id;
+        }
         const text = try self.allocator.print(Format.record, .{
             record.timestamp_ms, @tagName(level), profile, record.message,
         });
