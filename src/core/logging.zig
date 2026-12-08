@@ -72,8 +72,6 @@ pub fn currentContext() ?api.LogContext {
 
 // MARK: Global configuration and lifecycle
 
-const is_persistence_enabled = true;
-
 var mutex: concurrency.Mutex = .{};
 var log_dispatch: LogDispatch = .{};
 var local_logger: ?LocalLogger = null;
@@ -123,7 +121,7 @@ pub fn logsPrivateData() bool {
 pub fn hasLogger() bool {
     mutex.lock();
     defer mutex.unlock();
-    return if (is_persistence_enabled) local_logger != null else log_dispatch.callback != null;
+    return local_logger != null;
 }
 
 // MARK: Writing messages
@@ -309,14 +307,13 @@ fn currentLogLine(level: c_int, message: [:0]const u8) api.LogLine {
         .context = currentContext(),
         .level = level,
         .message = message,
-        .timestamp_ms = if (is_persistence_enabled) @as(i64, portable_c.pp_time_unix_seconds()) * 1000 else 0,
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
     };
 }
 
 fn dispatchForLevel(level: c_int) ?LogDispatch {
     mutex.lock();
     defer mutex.unlock();
-    if (!is_persistence_enabled and log_dispatch.callback == null) return null;
     const logger = if (local_logger) |*value| value else return null;
     if (level < 0 or level > @backingInt(logger.options.max_level)) return null;
     return log_dispatch;
@@ -332,14 +329,12 @@ const LogDispatch = struct {
 
     /// The borrowed message must have a trailing NUL for the C callback.
     fn emit(self: LogDispatch, record: api.LogLine) void {
-        if (is_persistence_enabled) {
-            mutex.lock();
-            defer mutex.unlock();
-            // Formatting may reinitialize logging; do not enqueue stale private text.
-            if (self.generation == log_dispatch.generation) {
-                if (local_logger) |*logger| _ = logger.append(record) catch false;
-            }
+        mutex.lock();
+        // Formatting may reinitialize logging; do not enqueue stale private text.
+        if (self.generation == log_dispatch.generation) {
+            if (local_logger) |*logger| _ = logger.append(record) catch false;
         }
+        mutex.unlock();
         // Host code can reenter logging. Storage failures must not suppress it.
         const callback = self.callback orelse return;
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
