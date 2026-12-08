@@ -150,12 +150,7 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
     const allocator = arena.allocator();
     const prepared = prepareArguments(allocator, args, dispatch.private_data) catch return;
     const message = allocator.printSentinel(fmt, prepared, 0) catch return;
-    dispatch.emit(.{
-        .context = currentContext(),
-        .level = @backingInt(level),
-        .message = message,
-        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-    });
+    dispatch.emit(currentLogLine(@backingInt(level), message));
 }
 
 /// Writes a borrowed C string to local storage and the runtime callback.
@@ -167,30 +162,19 @@ pub fn writeCString(level: Level, message: [*:0]const u8) void {
 /// A null profile ID denotes a global record. Strings live through the callback.
 pub fn writeCStringWithProfile(profile_id: ?[*:0]const u8, level: Level, message: [*:0]const u8) void {
     const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
-    var context: ?api.LogContext = null;
+    var line = currentLogLine(@backingInt(level), std.mem.span(message));
+    line.context = null;
     if (profile_id) |id| {
         const value = std.mem.span(id);
-        if (value.len == uuid.string_length) context = .{ .profile_id = value[0..uuid.string_length].* };
+        if (value.len == uuid.string_length) line.context = .{ .profile_id = value[0..uuid.string_length].* };
     }
-    dispatch.emit(.{
-        .context = context,
-        .level = @backingInt(level),
-        .message = std.mem.span(message),
-        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-    });
+    dispatch.emit(line);
 }
 
 pub fn writeAndFailDebug(message: [:0]const u8) void {
     write(.err, message);
     if (builtin.mode == .debug) {
         @panic(message);
-    }
-}
-
-fn writefAndFailDebug(comptime fmt: []const u8, args: anytype) void {
-    writef(.err, fmt, args);
-    if (builtin.mode == .debug) {
-        std.debug.panic(fmt, args);
     }
 }
 
@@ -261,12 +245,7 @@ fn writeDuration(
     if (minutes > 0) writer.print("{d}m", .{minutes}) catch unreachable;
     if (seconds > 0 or total_seconds == 0) writer.print("{d}s", .{seconds}) catch unreachable;
     writer.writeByte(0) catch unreachable;
-    dispatch.emit(.{
-        .context = currentContext(),
-        .level = @backingInt(level),
-        .message = buffer[0 .. writer.end - 1 :0],
-        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-    });
+    dispatch.emit(currentLogLine(@backingInt(level), buffer[0 .. writer.end - 1 :0]));
 }
 
 // MARK: Runtime C ABI
@@ -277,12 +256,7 @@ fn partoutLog(
     message: [*:0]const u8,
 ) callconv(.c) void {
     const dispatch = dispatchForLevel(level) orelse return;
-    dispatch.emit(.{
-        .context = currentContext(),
-        .level = level,
-        .message = std.mem.span(message),
-        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
-    });
+    dispatch.emit(currentLogLine(level, std.mem.span(message)));
 }
 
 // The runtime schedules flushing off packet-processing threads and owns the file path.
@@ -313,6 +287,15 @@ comptime {
 }
 
 // MARK: Dispatch to local storage and the runtime
+
+fn currentLogLine(level: c_int, message: [:0]const u8) api.LogLine {
+    return .{
+        .context = currentContext(),
+        .level = level,
+        .message = message,
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
+    };
+}
 
 fn dispatchForLevel(level: c_int) ?LogDispatch {
     mutex.lock();
