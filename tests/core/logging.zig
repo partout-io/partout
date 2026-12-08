@@ -870,8 +870,11 @@ test "live history survives flush and filters by time severity and retention" {
     defer parsed.deinit();
     const lines = parsed.value.array.items;
     try std.testing.expectEqual(@as(usize, 2), lines.len);
-    try std.testing.expectEqualStrings("hello\nworld", lines[0].object.get("message").?.string);
-    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", lines[0].object.get("profile_id").?.string);
+    var model = try api.LogLine.parseValue(std.testing.allocator, lines[0]);
+    defer model.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(i64, 3000), model.timestamp_ms);
+    try std.testing.expectEqualStrings("hello\nworld", model.message);
+    try std.testing.expectEqualStrings("11111111-1111-1111-1111-111111111111", lines[0].object.get("profileId").?.string);
     try std.testing.expectEqual(@as(i64, 1), lines[1].object.get("level").?.integer);
     const expired = try logger.liveJSON(std.testing.allocator, 0, .debug, 6000);
     defer std.testing.allocator.free(expired);

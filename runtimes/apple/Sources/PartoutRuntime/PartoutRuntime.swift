@@ -21,17 +21,6 @@ public final class PartoutRuntime: Sendable {
 
     public init() {}
 
-    public struct LogLine: Decodable, Sendable {
-        public let timestampMs: Int64
-        public let level: DebugLog.Level
-        public let profileId: UUID?
-        public let message: String
-
-        public var timestamp: Date {
-            Date(timeIntervalSince1970: Double(timestampMs) / 1000)
-        }
-    }
-
     /// Queries Zig history, independent of flushed files. Empty while Zig persistence is disabled.
     public func liveLog(since: Date, maxLevel: DebugLog.Level) throws -> [LogLine] {
         let milliseconds = since.timeIntervalSince1970 * 1000
@@ -46,7 +35,6 @@ public final class PartoutRuntime: Sendable {
         guard let pointer else { throw PartoutError(.decoding) }
         defer { free(pointer) }
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(T.self, from: Data(String(cString: pointer).utf8))
     }
 

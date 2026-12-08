@@ -91,7 +91,7 @@ bool partout_log_flush(const char *path);
 
 /* Allocated JSON arrays; free() the result. NULL indicates failure (or an
  * uninitialized live logger). Strings are UTF-8. Live records are chronological:
- * [{timestamp_ms, level, profile_id: string|null, message}]. since_ms is inclusive
+ * LogLine objects (OpenAPI); profileId is omitted for global records. since_ms is inclusive
  * Unix milliseconds; max_level is a PartoutLogLevel. History survives flushing. */
 char *partout_log_live(int64_t since_ms, int max_level);
 
