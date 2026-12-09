@@ -348,7 +348,7 @@ const LogDispatch = struct {
         {
             mutex.lock();
             defer mutex.unlock();
-            // Argument formatting may have reinitialized logging.
+            // Do not persist records prepared under an earlier logging configuration.
             if (self.generation == log_dispatch.generation) {
                 if (local_logger) |*logger| {
                     var text: ?[]const u8 = record.message;
