@@ -7,13 +7,17 @@ extension LogOptions {
         format: String = "%m",
         maxLevel: LogLevel = .debug,
         maxSize: UInt64 = 0,
-        maxBufferedLines: Int = 5000,
-        maxAge: TimeInterval? = nil
+        maxBufferedLines: UInt64 = 5000,
+        maxAge: UInt64? = nil,
+        maxHistoryBytes: UInt64 = 256 * 1024,
+        maxPendingBytes: UInt64 = 256 * 1024
     ) {
         self.format = format
         self.maxLevel = maxLevel
         self.maxSize = maxSize
         self.maxBufferedLines = maxBufferedLines
         self.maxAge = maxAge
+        self.maxHistoryBytes = maxHistoryBytes
+        self.maxPendingBytes = maxPendingBytes
     }
 }

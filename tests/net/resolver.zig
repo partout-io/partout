@@ -5,6 +5,16 @@
 const std = @import("std");
 const partout_c = @import("partout_c");
 const source = @import("source");
+const api = source.core.api;
+
+const debug_log_options: api.LogOptions = .{
+    .format = "%m",
+    .max_level = .debug,
+    .max_size = 5 * 1024 * 1024,
+    .max_buffered_lines = 1000,
+    .max_history_bytes = 256 * 1024,
+    .max_pending_bytes = 256 * 1024,
+};
 const ffi = source.ffi;
 
 const logging = source.core_logging;
@@ -46,7 +56,7 @@ test "DNS resolver times out and caps abandoned queries" {
     const allocator = std.testing.allocator;
     const max_pending_queries = resolver.testing.maxPendingQueries;
     var dns = PlatformDNS.init();
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(debug_log_options, false, CapturingLogger.log, null);
     defer logging.deinit();
     HangingResolver.release.store(false, .release);
     defer {

@@ -10,19 +10,26 @@ public struct LogOptions: Sendable, Codable, Hashable {
 
     /** Log line format shared by persisted and live output. */
     public var format: String
-    /** Optional maximum age in seconds of archived files and live history. */
-    public var maxAge: Double?
-    /** Maximum retained live-history entries (at least one). */
-    public var maxBufferedLines: Int
+    /** Maximum level beyond which messages are filtered out. */
     public var maxLevel: LogLevel
+    /** Optional maximum age in seconds of archived files and live history. */
+    public var maxAge: ModelUInt64?
+    /** Maximum retained live-history entries (at least one). */
+    public var maxBufferedLines: ModelUInt64
+    /** Maximum retained live-history bytes. */
+    public var maxHistoryBytes: ModelUInt64
+    /** Maximum queued bytes before flushing. */
+    public var maxPendingBytes: ModelUInt64
     /** Maximum file size in bytes; zero uses the native default. */
     public var maxSize: ModelUInt64
 
-    public init(format: String, maxAge: Double? = nil, maxBufferedLines: Int, maxLevel: LogLevel, maxSize: ModelUInt64) {
+    public init(format: String, maxLevel: LogLevel, maxAge: ModelUInt64? = nil, maxBufferedLines: ModelUInt64, maxHistoryBytes: ModelUInt64, maxPendingBytes: ModelUInt64, maxSize: ModelUInt64) {
         self.format = format
+        self.maxLevel = maxLevel
         self.maxAge = maxAge
         self.maxBufferedLines = maxBufferedLines
-        self.maxLevel = maxLevel
+        self.maxHistoryBytes = maxHistoryBytes
+        self.maxPendingBytes = maxPendingBytes
         self.maxSize = maxSize
     }
 }

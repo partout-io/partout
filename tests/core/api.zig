@@ -8,6 +8,15 @@ const builtin = @import("builtin");
 
 const source = @import("source");
 const api = source.core_api;
+
+const debug_log_options: api.LogOptions = .{
+    .format = "%m",
+    .max_level = .debug,
+    .max_size = 5 * 1024 * 1024,
+    .max_buffered_lines = 1000,
+    .max_history_bytes = 256 * 1024,
+    .max_pending_bytes = 256 * 1024,
+};
 const crypto_c = source.ffi.crypto;
 const logging = source.core_logging;
 const util = source.core.util;
@@ -78,7 +87,7 @@ test "unavailable crypto backend logs and falls back to default" {
     const fallback = api.defaultCryptoBackend();
     const expected = try api.cryptoFunctionTable(fallback);
 
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(debug_log_options, false, CapturingLogger.log, null);
     defer logging.deinit();
     const actual = try api.cryptoFunctionTable(requested);
 

@@ -335,14 +335,21 @@ components:
         format:
           description: Log line format shared by persisted and live output.
           type: string
+        maxLevel:
+          description: Maximum level beyond which messages are filtered out.
+          $ref: "#/components/schemas/LogLevel"
         maxAge:
           description: Optional maximum age in seconds of archived files and live history.
-          type: number
+          $ref: "#/components/schemas/UInt64"
         maxBufferedLines:
           description: Maximum retained live-history entries (at least one).
-          type: integer
-        maxLevel:
-          $ref: "#/components/schemas/LogLevel"
+          $ref: "#/components/schemas/UInt64"
+        maxHistoryBytes:
+          description: Maximum retained live-history bytes.
+          $ref: "#/components/schemas/UInt64"
+        maxPendingBytes:
+          description: Maximum queued bytes before flushing.
+          $ref: "#/components/schemas/UInt64"
         maxSize:
           description: Maximum file size in bytes; zero uses the native default.
           $ref: "#/components/schemas/UInt64"
@@ -351,6 +358,8 @@ components:
         - maxLevel
         - maxSize
         - maxBufferedLines
+        - maxHistoryBytes
+        - maxPendingBytes
       type: object
     ModuleType:
       enum:

@@ -134,7 +134,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1_000_000, maxBufferedLines: 5000))
+        let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1_000_000, maxBufferedLines: 5000, maxPendingBytes: 2048))
         try backend.update(level: .debug, privateData: true)
         let message = String(repeating: "x", count: 1024)
         for index in 0..<400 {

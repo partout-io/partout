@@ -9,6 +9,14 @@ const api = @import("source").core_api;
 const logging = @import("source").core_logging;
 const uuid = @import("source").core_uuid;
 
+fn logOptions(overrides: anytype) api.LogOptions {
+    var options = logging.LocalLogger.default_options;
+    inline for (@typeInfo(@TypeOf(overrides)).@"struct".field_names) |name| {
+        @field(options, name) = @field(overrides, name);
+    }
+    return options;
+}
+
 const CapturingLogger = struct {
     var message: [256]u8 = undefined;
     var message_len: usize = 0;
@@ -94,13 +102,13 @@ const ReconfiguringValue = struct {
         allocator: std.mem.Allocator,
         _: ReconfiguringValue,
     ) ![]const u8 {
-        logging.init(.{ .max_level = .debug }, false, ReplacementLogger.log, null);
+        logging.init(logOptions(.{ .max_level = .debug }), false, ReplacementLogger.log, null);
         return allocator.dupe(u8, "secret");
     }
 };
 
 test "private data flag round-trips" {
-    logging.init(.{ .max_level = .debug }, true, null, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, null, null);
     defer logging.deinit();
     try std.testing.expect(logging.logsPrivateData());
 }
@@ -124,7 +132,7 @@ test "external logger callback receives caller state and profile identity separa
     };
 
     var saw_context = false;
-    logging.init(.{ .max_level = .debug }, false, TestLogger.log, &saw_context);
+    logging.init(logOptions(.{ .max_level = .debug }), false, TestLogger.log, &saw_context);
     defer logging.deinit();
 
     const scope = logging.enter("abcdef12-1111-1111-1111-111111111111".*);
@@ -140,7 +148,7 @@ test "external logger callback receives caller state and profile identity separa
 
 test "profile modules log active and inactive prefixes" {
     ProfileLogger.reset();
-    logging.init(.{ .max_level = .debug }, false, ProfileLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, ProfileLogger.log, null);
     defer logging.deinit();
 
     const wireguard_id = api.UUID{
@@ -176,7 +184,7 @@ test "profile modules log active and inactive prefixes" {
 }
 
 test "default format forwards sentinel and C messages unchanged" {
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     defer logging.deinit();
     logging.write(.notice, "sentinel message");
     try std.testing.expectEqualStrings("sentinel message", CapturingLogger.lastMessage());
@@ -186,7 +194,7 @@ test "default format forwards sentinel and C messages unchanged" {
 
 test "duration helpers log compact time representations" {
     CapturingLogger.reset();
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     defer logging.deinit();
 
     logging.logTimeSeconds(.debug, "Elapsed: ", 3661);
@@ -204,7 +212,7 @@ test "duration helpers log compact time representations" {
 
 test "writef automatically redacts registered argument types" {
     CapturingLogger.reset();
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     defer logging.deinit();
 
     const endpoint = api.Endpoint{
@@ -243,7 +251,7 @@ test "writef automatically redacts registered argument types" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     logging.writef(.notice, "Public: {d}, endpoint: {s}", .{
         42,
         endpoint,
@@ -272,11 +280,11 @@ test "writef automatically redacts registered argument types" {
 
 test "sensitive values use the policy captured by writef" {
     CapturingLogger.reset();
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     defer logging.deinit();
 
     const marked_while_private = logging.sensitive("example.com");
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     logging.writef(.debug, "DNS resolved {s}", .{marked_while_private});
     try std.testing.expectEqualStrings(
         "DNS resolved <redacted>",
@@ -284,7 +292,7 @@ test "sensitive values use the policy captured by writef" {
     );
 
     const marked_while_redacted = logging.sensitive("example.com");
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     logging.writef(.debug, "DNS resolved {s}", .{marked_while_redacted});
     try std.testing.expectEqualStrings(
         "DNS resolved example.com",
@@ -295,7 +303,7 @@ test "sensitive values use the policy captured by writef" {
 test "writef discards records when argument formatting replaces logging" {
     CapturingLogger.reset();
     ReplacementLogger.reset();
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     defer logging.deinit();
 
     CapturingLogger.reset();
@@ -311,7 +319,7 @@ test "writef discards records when argument formatting replaces logging" {
 
 test "writef infers array and dictionary debug representations" {
     CapturingLogger.reset();
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     defer logging.deinit();
 
     const endpoints = [_]api.Endpoint{
@@ -343,7 +351,7 @@ test "writef infers array and dictionary debug representations" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     logging.writef(.notice, "Array: {s}", .{&endpoints});
     try std.testing.expectEqualStrings(
         "Array: <redacted>",
@@ -353,7 +361,7 @@ test "writef infers array and dictionary debug representations" {
 
 test "writef recognizes generated sensitive models without generated methods" {
     CapturingLogger.reset();
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     defer logging.deinit();
 
     const subnets = [_]api.Subnet{api.Subnet.parseRaw("10.0.0.2/24").?};
@@ -364,7 +372,7 @@ test "writef recognizes generated sensitive models without generated methods" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     logging.writef(.notice, "Settings: {s}", .{settings});
     try std.testing.expectEqualStrings(
         "Settings: <redacted>",
@@ -382,10 +390,10 @@ test "writef recognizes generated sensitive models without generated methods" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     logging.writef(.notice, "Credentials: {s}", .{credentials});
     try std.testing.expect(std.mem.indexOf(u8, CapturingLogger.lastMessage(), "secret") != null);
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     logging.writef(.notice, "Credentials: {s}", .{credentials});
     try std.testing.expectEqualStrings("Credentials: OpenVPNCredentials", CapturingLogger.lastMessage());
 
@@ -399,7 +407,7 @@ test "writef recognizes generated sensitive models without generated methods" {
 }
 
 test "connection context is copied and nested scopes restore their caller" {
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     defer logging.deinit();
     const profile = "11111111-1111-1111-1111-111111111111".*;
     const profile_id: ?api.UUID = profile;
@@ -418,7 +426,7 @@ test "connection context is copied and nested scopes restore their caller" {
 }
 
 test "callback receives full profile UUID separately from unprefixed messages" {
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, CapturingLogger.log, null);
     defer logging.deinit();
     const scope = logging.enter("abcdef12-1111-1111-1111-111111111111".*);
     defer scope.leave();
@@ -433,7 +441,7 @@ test "callback receives full profile UUID separately from unprefixed messages" {
 }
 
 test "callback receives configured formatting exactly once" {
-    logging.init(.{ .format = "%c %m", .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .format = "%c %m", .max_level = .debug }), false, CapturingLogger.log, null);
     defer logging.deinit();
     logging.write(.info, "global");
     try std.testing.expectEqualStrings("[GLOBAL] global", CapturingLogger.lastMessage());
@@ -466,20 +474,20 @@ test "rejected severity does not invoke a formatter or callback" {
             @panic("rejected formatter was evaluated");
         }
     };
-    logging.init(.{ .max_level = .info }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .info }), true, CapturingLogger.log, null);
     defer logging.deinit();
     logging.write(.info, "retained");
     logging.writef(.debug, "{s}", .{Value{}});
     logging.write(.debug, "ignored");
     logging.writeCString(.debug, "ignored");
     try std.testing.expectEqualStrings("retained", CapturingLogger.lastMessage());
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .debug }), true, CapturingLogger.log, null);
     logging.write(.debug, "enabled");
     try std.testing.expectEqualStrings("enabled", CapturingLogger.lastMessage());
 }
 
 test "explicit foreign profile overrides ambient context without changing it" {
-    logging.init(.{ .max_level = .info }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, CapturingLogger.log, null);
     defer logging.deinit();
     const profile_id: ?api.UUID = "11111111-1111-1111-1111-111111111111".*;
     const scope = logging.enter(profile_id);
@@ -494,7 +502,7 @@ test "explicit foreign profile overrides ambient context without changing it" {
 }
 
 test "runtime log context overrides profile without changing ambient context" {
-    logging.init(.{ .max_level = .info }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, CapturingLogger.log, null);
     defer logging.deinit();
     const profile_id: ?api.UUID = "11111111-1111-1111-1111-111111111111".*;
     const scope = logging.enter(profile_id);
@@ -554,7 +562,7 @@ test "runtime text is persisted and forwarded unchanged" {
 }
 
 test "native persistence does not require a runtime callback" {
-    logging.init(.{ .max_level = .info }, false, null, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, null, null);
     defer logging.deinit();
     try std.testing.expect(logging.hasLogger());
     logging.writef(.info, "{s}", .{"native only"});
@@ -562,7 +570,7 @@ test "native persistence does not require a runtime callback" {
 }
 
 test "duration logging omits zero components and retains zero seconds" {
-    logging.init(.{ .max_level = .info }, false, &CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, &CapturingLogger.log, null);
     defer logging.deinit();
     const cases = .{
         .{ 0, "elapsed 0s" },      .{ 1, "elapsed 1s" },
@@ -580,8 +588,34 @@ test "duration logging omits zero components and retains zero seconds" {
     try std.testing.expectEqualStrings("elapsed 1s", CapturingLogger.lastMessage());
 }
 
+test "local logger reuses API options and preserves native defaults and integer ranges" {
+    try std.testing.expect(logging.LocalLogger.Options == api.LogOptions);
+    const defaults = logging.LocalLogger.default_options;
+    try std.testing.expectEqualStrings("%m", defaults.format);
+    try std.testing.expectEqual(api.LogLevel.info, defaults.max_level);
+    try std.testing.expectEqual(@as(u64, 5 * 1024 * 1024), defaults.max_size);
+    try std.testing.expectEqual(@as(u64, 1000), defaults.max_buffered_lines);
+    try std.testing.expectEqual(@as(u64, 256 * 1024), defaults.max_pending_bytes);
+    try std.testing.expectEqual(@as(u64, 256 * 1024), defaults.max_history_bytes);
+    try std.testing.expect(defaults.max_age == null);
+
+    var options = defaults;
+    options.max_buffered_lines = std.math.maxInt(u64);
+    options.max_age = std.math.maxInt(u64);
+    var decoded = try options.clone(std.testing.allocator);
+    defer decoded.deinit(std.testing.allocator);
+    try std.testing.expectEqual(options.max_buffered_lines, decoded.max_buffered_lines);
+    try std.testing.expectEqual(options.max_age, decoded.max_age);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, decoded);
+    defer logger.deinit();
+    _ = try logger.append(.{ .level = .info, .message = "retained" });
+    const json = try logger.liveJSON(std.testing.allocator, 0, .info, std.math.maxInt(i64));
+    defer std.testing.allocator.free(json);
+    try std.testing.expect(std.mem.indexOf(u8, json, "retained") != null);
+}
+
 test "local logger filters before validating or buffering and copies identity" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     try std.testing.expect(!try logger.append(.{ .level = .debug, .message = "\xff", .timestamp_ms = 0 }));
     var message = "hello".*;
@@ -592,7 +626,7 @@ test "local logger filters before validating or buffering and copies identity" {
 }
 
 test "persisted runtime messages retain their existing context prefix once" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     const messages = [_][]const u8{ "[GLOBAL] initialized", "[ABCDEF12] connected" };
     for (messages, 0..) |message, index| {
@@ -606,7 +640,7 @@ test "persisted runtime messages retain their existing context prefix once" {
 
 test "configured format is copied and shared by persistence and live output" {
     var format = "%t|%u|%l|%c %m".*;
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .format = &format });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .format = &format }));
     defer logger.deinit();
     @memset(&format, 'X');
     _ = try logger.append(.{ .context = .{ .profile_id = "abcdef12-1111-1111-1111-111111111111".* }, .level = .info, .message = "literal %t", .timestamp_ms = 3000 });
@@ -623,7 +657,7 @@ test "configured format is copied and shared by persistence and live output" {
 }
 
 test "log format preserves literal text and does not expand message tokens" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .format = "%c %m | %x %" });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .format = "%c %m | %x %" }));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "%t" });
     try std.testing.expectEqualStrings("[GLOBAL] %t | %x %\n", logger.pending.items[0]);
@@ -634,9 +668,9 @@ test "local logger bounds its queue and reuses capacity after flushing" {
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 2 * "a\n".len });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_pending_bytes = 2 * "a\n".len }));
     defer logger.deinit();
-    var other = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var other = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer other.deinit();
     _ = try logger.append(.{ .level = .info, .message = "a", .timestamp_ms = 0 });
     _ = try logger.append(.{ .level = .info, .message = "b", .timestamp_ms = 0 });
@@ -657,7 +691,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "unrelated.log", .data = "keep" });
-    const options = logging.LocalLogger.Options{ .max_file_bytes = 6 };
+    const options = logOptions(.{ .max_size = 6 });
     var logger = try logging.LocalLogger.init(std.testing.allocator, options);
     defer logger.deinit();
     for ([_][]const u8{ "éé", "ab", "oversized" }) |message| {
@@ -687,7 +721,7 @@ test "local logger file failure leaves pending data for retry" {
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "retry", .timestamp_ms = 0 });
     if (logger.flushFile(std.testing.io, path)) |_| return error.ExpectedFailure else |_| {}
@@ -700,9 +734,9 @@ test "local logger file failure leaves pending data for retry" {
 }
 
 test "local logger rejects invalid bounds and oversized records without mutation" {
-    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 0 }));
-    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, .{ .max_file_bytes = 0 }));
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = "\n".len });
+    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_pending_bytes = 0 })));
+    try std.testing.expectError(error.InvalidOptions, logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_size = 0 })));
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_pending_bytes = "\n".len }));
     defer logger.deinit();
     try std.testing.expectError(error.RecordTooLarge, logger.append(.{ .level = .info, .message = "too long", .timestamp_ms = 0 }));
     try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
@@ -721,7 +755,7 @@ test "partial flush acknowledges only complete records and preserves order" {
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "one", .timestamp_ms = 0 });
     _ = try logger.append(.{ .level = .debug, .message = "filtered", .timestamp_ms = 1 });
@@ -762,7 +796,7 @@ test "directory flush retries partial and unacknowledged writes across calls" {
                 defer file.close(std.testing.io);
                 try file.setLength(std.testing.io, 5 * 1024 * 1024);
             }
-            var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+            var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
             defer logger.deinit();
             if (!rotate) {
                 _ = try logger.append(.{ .level = .info, .message = "before", .timestamp_ms = 0 });
@@ -828,7 +862,7 @@ test "local logger resumes Swift current file and retains its archive" {
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = archive, .data = "Swift archive\n" });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log", .data = "Swift current\n" });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log.notes", .data = "keep" });
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "Zig", .timestamp_ms = 0 });
     try logger.flushFile(std.testing.io, path);
@@ -848,7 +882,7 @@ test "local logger resumes Swift current file and retains its archive" {
     _ = try logger.append(.{ .level = .info, .message = "retained", .timestamp_ms = 1 });
     try logger.flushFile(std.testing.io, path);
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-    logger.options.max_age_seconds = 3600;
+    logger.options.max_age = 3600;
     _ = try logger.append(.{ .level = .info, .message = "next", .timestamp_ms = 1 });
     try logger.flushFile(std.testing.io, path);
     try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, archive, .{}));
@@ -864,7 +898,7 @@ test "native persistence prunes archives using copied retention options" {
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    logging.init(.{ .max_level = .info }, false, null, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, null, null);
     defer logging.deinit();
     const archive = "tunnel.log.1700000000.12345678-1234-4234-8234-123456789ABC";
     for ([_]?u64{ null, 3600, null, 0 }) |age| {
@@ -895,7 +929,7 @@ test "live history survives flush and filters by time severity and retention" {
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_level = .debug, .max_history_lines = 3, .max_age_seconds = 2 });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_level = .debug, .max_buffered_lines = 3, .max_age = 2 }));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "old", .timestamp_ms = 1000 });
     _ = try logger.append(.{ .level = .debug, .message = "debug", .timestamp_ms = 2000 });
@@ -928,7 +962,7 @@ test "live history survives flush and filters by time severity and retention" {
 }
 
 test "live history bounds bytes and continues when pending queue is full" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_pending_bytes = 6, .max_history_bytes = 5 });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_pending_bytes = 6, .max_history_bytes = 5 }));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "first", .timestamp_ms = 0 });
     try std.testing.expectError(error.PendingFull, logger.append(.{ .level = .info, .message = "last", .timestamp_ms = 1 }));
@@ -939,7 +973,7 @@ test "live history bounds bytes and continues when pending queue is full" {
 }
 
 test "runtime live log ABI returns owned JSON" {
-    logging.init(.{ .max_level = .info }, false, null, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, null, null);
     defer logging.deinit();
     const live = partout_c.partout_log_live(0, partout_c.PartoutLogLevelInfo);
     try std.testing.expect(live != null);
@@ -1004,7 +1038,7 @@ test "runtime logging limits override defaults through init" {
 test "runtime log update validates arguments and changes filtering and privacy" {
     logging.deinit();
     try std.testing.expect(!partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, true));
-    logging.init(.{ .max_level = .info }, false, CapturingLogger.log, null);
+    logging.init(logOptions(.{ .max_level = .info }), false, CapturingLogger.log, null);
     defer logging.deinit();
     for ([_]c_int{ -1, 5 }) |level| {
         try std.testing.expect(!partout_c.partout_log_update(level, true));
@@ -1023,7 +1057,7 @@ test "runtime log update validates arguments and changes filtering and privacy" 
 }
 
 test "local reset clears pending history and current file but preserves archives" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "before first flush" });
     try logger.reset(std.testing.io);
@@ -1053,7 +1087,7 @@ test "local reset clears pending history and current file but preserves archives
 }
 
 test "local reset reports truncation failure after clearing memory" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{});
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{}));
     defer logger.deinit();
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
@@ -1082,7 +1116,7 @@ fn expectLiveMessages(expected: []const []const u8) !void {
 }
 
 test "runtime updates preserve history and invalidate formatting across privacy reset" {
-    logging.init(.{ .max_level = .debug }, false, null, null);
+    logging.init(logOptions(.{ .max_level = .debug }), false, null, null);
     defer logging.deinit();
     logging.write(.debug, "debug history");
     try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
@@ -1120,7 +1154,7 @@ test "native logger resumes after diagnostics deletes or truncates the current f
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_file_bytes = 25 });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_size = 25 }));
     defer logger.deinit();
     for ([_]bool{ true, false }) |delete| {
         _ = try logger.append(.{ .level = .info, .message = "long previous record" });
@@ -1139,7 +1173,7 @@ test "native logger resumes after diagnostics deletes or truncates the current f
 }
 
 test "live history owns category strings and counts their bytes" {
-    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_history_bytes = 14 });
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_history_bytes = 14 }));
     defer logger.deinit();
     var category = "runtime".*;
     _ = try logger.append(.{ .context = .{ .category = &category }, .level = .info, .message = "message", .timestamp_ms = 1 });
@@ -1159,7 +1193,7 @@ test "live history owns category strings and counts their bytes" {
 test "category history cleans up after allocation failures" {
     const Test = struct {
         fn run(allocator: std.mem.Allocator) !void {
-            var logger = try logging.LocalLogger.init(allocator, .{ .max_history_lines = 1, .format = "%c%m" });
+            var logger = try logging.LocalLogger.init(allocator, logOptions(.{ .max_buffered_lines = 1, .format = "%c%m" }));
             defer logger.deinit();
             _ = try logger.append(.{ .context = .{ .category = "first" }, .level = .info, .message = "one" });
             _ = try logger.append(.{ .context = .{ .category = "second" }, .level = .info, .message = "two" });

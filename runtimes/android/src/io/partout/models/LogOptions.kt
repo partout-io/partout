@@ -33,8 +33,10 @@ import kotlinx.serialization.Contextual
  * Local logging settings.
  *
  * @param format Log line format shared by persisted and live output.
+ * @param maxLevel Maximum level beyond which messages are filtered out.
  * @param maxBufferedLines Maximum retained live-history entries (at least one).
- * @param maxLevel 
+ * @param maxHistoryBytes Maximum retained live-history bytes.
+ * @param maxPendingBytes Maximum queued bytes before flushing.
  * @param maxSize Maximum file size in bytes; zero uses the native default.
  * @param maxAge Optional maximum age in seconds of archived files and live history.
  */
@@ -46,12 +48,21 @@ data class LogOptions (
     @SerialName(value = "format")
     val format: kotlin.String,
 
-    /* Maximum retained live-history entries (at least one). */
-    @SerialName(value = "maxBufferedLines")
-    val maxBufferedLines: kotlin.Int,
-
+    /* Maximum level beyond which messages are filtered out. */
     @Contextual @SerialName(value = "maxLevel")
     val maxLevel: LogLevel,
+
+    /* Maximum retained live-history entries (at least one). */
+    @SerialName(value = "maxBufferedLines")
+    val maxBufferedLines: kotlin.Long,
+
+    /* Maximum retained live-history bytes. */
+    @SerialName(value = "maxHistoryBytes")
+    val maxHistoryBytes: kotlin.Long,
+
+    /* Maximum queued bytes before flushing. */
+    @SerialName(value = "maxPendingBytes")
+    val maxPendingBytes: kotlin.Long,
 
     /* Maximum file size in bytes; zero uses the native default. */
     @SerialName(value = "maxSize")
@@ -59,7 +70,7 @@ data class LogOptions (
 
     /* Optional maximum age in seconds of archived files and live history. */
     @SerialName(value = "maxAge")
-    val maxAge: kotlin.Double? = null
+    val maxAge: kotlin.Long? = null
 
 ) {
 

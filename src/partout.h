@@ -61,10 +61,11 @@ typedef struct {
      * Unknown text is literal. Omit the trailing newline. NULL uses "%m".
      * Live records contain the same formatted text as persisted lines. */
     const char *format;
-    /* Zero uses the defaults: 5 MiB per file, 1000 history lines, 256 KiB history. */
+    /* Zero uses the defaults: 5 MiB per file, 1000 history lines, 256 KiB history/pending. */
     uint64_t max_file_bytes;
-    size_t max_history_lines;
-    size_t max_history_bytes;
+    uint64_t max_history_lines;
+    uint64_t max_history_bytes;
+    uint64_t max_pending_bytes;
     /* Optional archive age in seconds, copied during initialization.
      * NULL disables pruning; the current file is always preserved. */
     const uint64_t *max_age_seconds;

@@ -14,7 +14,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
     public init(url: URL, options: LogOptions, privateData: Bool = false) throws {
         self.url = url
         if !privateData { try PartoutLogger.reset(at: url) }
-        var age = UInt64(max(0, options.maxAge ?? 0))
+        var age = options.maxAge ?? 0
         options.format.withCString { formatPointer in
             withUnsafePointer(to: &age) { agePointer in
                 var args = partout_log_options(
@@ -23,7 +23,8 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
                     format: formatPointer,
                     max_file_bytes: options.maxSize,
                     max_history_lines: max(1, options.maxBufferedLines),
-                    max_history_bytes: 0,
+                    max_history_bytes: options.maxHistoryBytes,
+                    max_pending_bytes: options.maxPendingBytes,
                     max_age_seconds: options.maxAge == nil ? nil : agePointer,
                     callback: Self.logToOS,
                     ctx: nil

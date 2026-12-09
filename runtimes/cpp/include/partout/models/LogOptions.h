@@ -30,9 +30,11 @@ struct  LogOptions
 {
 
     std::string format;
-    std::optional<double> maxAge;
-    int32_t maxBufferedLines;
     Partout::Models::LogLevel maxLevel;
+    std::optional<int64_t> maxAge;
+    int64_t maxBufferedLines;
+    int64_t maxHistoryBytes;
+    int64_t maxPendingBytes;
     int64_t maxSize;
 
     PARTOUT_API bool operator==(const LogOptions& other) const;

@@ -14,8 +14,10 @@ struct PartoutLoggerTests {
         #expect(defaults.maxSize == 0)
         #expect(defaults.maxBufferedLines == 5000)
         #expect(defaults.maxAge == nil)
+        #expect(defaults.maxHistoryBytes == 256 * 1024)
+        #expect(defaults.maxPendingBytes == 256 * 1024)
 
-        let json = Data(#"{"format":"%m","maxLevel":3,"maxSize":1024,"maxBufferedLines":10,"maxAge":60}"#.utf8)
+        let json = Data(#"{"format":"%m","maxLevel":3,"maxSize":1024,"maxBufferedLines":10,"maxAge":60,"maxHistoryBytes":262144,"maxPendingBytes":262144}"#.utf8)
         let options = try JSONDecoder().decode(LogOptions.self, from: json)
         #expect(options == LogOptions(maxLevel: .info, maxSize: 1024, maxBufferedLines: 10, maxAge: 60))
         let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? NSDictionary

@@ -270,7 +270,7 @@ fn partoutLogAppend(
 }
 
 fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
-    const level = std.enums.fromInt(Level, raw_level) orelse return false;
+    const level = api.LogLevel.parseFromRaw(raw_level) orelse return false;
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return false;
@@ -329,7 +329,7 @@ fn dispatchForLevel(level: c_int) ?LogDispatch {
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return null;
-    if (level < 0 or level > @backingInt(logger.options.max_level)) return null;
+    if (level < 0 or level > logger.options.max_level.raw()) return null;
     return log_dispatch;
 }
 
@@ -394,20 +394,20 @@ pub const LocalLogger = struct {
         const archive = "{s}.{d}.{s}";
     };
 
-    pub const Options = struct {
-        format: []const u8 = "%m",
-        max_level: Level = .info,
-        max_pending_bytes: usize = 256 * 1024,
-        max_file_bytes: u64 = 5 * 1024 * 1024,
-        max_history_lines: usize = 1000,
-        max_history_bytes: usize = 256 * 1024,
-        /// Archive age by modification time; null preserves all archives.
-        max_age_seconds: ?u64 = null,
+    pub const Options = api.LogOptions;
+
+    pub const default_options: Options = .{
+        .format = "%m",
+        .max_level = .info,
+        .max_size = 5 * 1024 * 1024,
+        .max_buffered_lines = 1000,
+        .max_pending_bytes = 256 * 1024,
+        .max_history_bytes = 256 * 1024,
     };
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
-        if (options.max_pending_bytes == 0 or options.max_file_bytes == 0 or
-            options.max_history_lines == 0 or options.max_history_bytes == 0)
+        if (options.max_pending_bytes == 0 or options.max_size == 0 or
+            options.max_buffered_lines == 0 or options.max_history_bytes == 0)
             return error.InvalidOptions;
         var owned_options = options;
         owned_options.format = try allocator.dupe(u8, options.format);
@@ -442,7 +442,7 @@ pub const LocalLogger = struct {
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
-        if (record.level.raw() > @backingInt(self.options.max_level)) return false;
+        if (record.level.raw() > self.options.max_level.raw()) return false;
         if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
         const text = try self.formatLine(self.allocator, record);
         defer self.allocator.free(text);
@@ -450,7 +450,7 @@ pub const LocalLogger = struct {
     }
 
     fn appendFormatted(self: *LocalLogger, record: api.LogLine, formatted: []const u8) !bool {
-        if (record.level.raw() > @backingInt(self.options.max_level)) return false;
+        if (record.level.raw() > self.options.max_level.raw()) return false;
         if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
         const text = try self.allocator.print("{s}\n", .{formatted});
         errdefer self.allocator.free(text);
@@ -534,7 +534,7 @@ pub const LocalLogger = struct {
     fn trimHistory(self: *LocalLogger, now_ms: i64) void {
         var kept: usize = 0;
         for (self.history.items) |line| {
-            const expired = if (self.options.max_age_seconds) |age|
+            const expired = if (self.options.max_age) |age|
                 @as(i128, line.timestamp_ms) < @as(i128, now_ms) - @as(i128, age) * 1000
             else
                 false;
@@ -547,7 +547,7 @@ pub const LocalLogger = struct {
             }
         }
         self.history.items.len = kept;
-        while (self.history.items.len > self.options.max_history_lines or self.history_bytes > self.options.max_history_bytes) {
+        while (self.history.items.len > self.options.max_buffered_lines or self.history_bytes > self.options.max_history_bytes) {
             const line = self.history.orderedRemove(0);
             self.history_bytes -= historySize(line);
             line.deinit(self.allocator);
@@ -602,7 +602,7 @@ pub const LocalLogger = struct {
         }
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
-            if (self.file_offset > 0 and (self.file_offset >= self.options.max_file_bytes or text.len > self.options.max_file_bytes - self.file_offset)) {
+            if (self.file_offset > 0 and (self.file_offset >= self.options.max_size or text.len > self.options.max_size - self.file_offset)) {
                 const archive = try self.allocator.print(Format.archive, .{ filename, portable_c.pp_time_unix_seconds(), try uuid.newId() });
                 defer self.allocator.free(archive);
                 try dir.rename(filename, dir, archive, io);
@@ -629,7 +629,7 @@ pub const LocalLogger = struct {
     }
 
     fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
-        const max_age = self.options.max_age_seconds orelse return;
+        const max_age = self.options.max_age orelse return;
         const cutoff = std.Io.Clock.real.now(io).nanoseconds - @as(i96, max_age) * std.time.ns_per_s;
         var iterator = dir.iterate();
         while (try iterator.next(io)) |entry| {

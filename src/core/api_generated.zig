@@ -1212,9 +1212,11 @@ pub const LogLine = struct {
 
 pub const LogOptions = struct {
     format: []const u8 = "",
-    max_age: ?f64 = null,
-    max_buffered_lines: i32 = 0,
+    max_age: ?u64 = null,
+    max_buffered_lines: u64 = 0,
+    max_history_bytes: u64 = 0,
     max_level: LogLevel,
+    max_pending_bytes: u64 = 0,
     max_size: u64 = 0,
 
     pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogOptions {
@@ -1235,17 +1237,19 @@ pub const LogOptions = struct {
     pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogOptions {
         resetJsonErrorInfo(error_info);
         const object = objectValue(value) orelse return error.InvalidModel;
-        const explicit_3 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
-        var owns_explicit_3 = true;
-        errdefer if (owns_explicit_3) deinitJson(LogLevel, allocator, &explicit_3);
+        const explicit_4 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
+        var owns_explicit_4 = true;
+        errdefer if (owns_explicit_4) deinitJson(LogLevel, allocator, &explicit_4);
         var result = LogOptions{
-            .max_level = explicit_3,
+            .max_level = explicit_4,
         };
-        owns_explicit_3 = false;
+        owns_explicit_4 = false;
         errdefer result.deinit(allocator);
         result.format = try parseJsonField([]const u8, allocator, object, "format", error_info);
-        result.max_age = try parseOptionalJsonField(f64, allocator, object, "maxAge", error_info);
-        result.max_buffered_lines = try parseJsonField(i32, allocator, object, "maxBufferedLines", error_info);
+        result.max_age = try parseOptionalJsonField(u64, allocator, object, "maxAge", error_info);
+        result.max_buffered_lines = try parseJsonField(u64, allocator, object, "maxBufferedLines", error_info);
+        result.max_history_bytes = try parseJsonField(u64, allocator, object, "maxHistoryBytes", error_info);
+        result.max_pending_bytes = try parseJsonField(u64, allocator, object, "maxPendingBytes", error_info);
         result.max_size = try parseJsonField(u64, allocator, object, "maxSize", error_info);
         return result;
     }
@@ -1258,9 +1262,11 @@ pub const LogOptions = struct {
 
     pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
         deinitJson([]const u8, allocator, &self.format);
-        if (self.max_age) |*value| deinitJson(f64, allocator, value);
-        deinitJson(i32, allocator, &self.max_buffered_lines);
+        if (self.max_age) |*value| deinitJson(u64, allocator, value);
+        deinitJson(u64, allocator, &self.max_buffered_lines);
+        deinitJson(u64, allocator, &self.max_history_bytes);
         deinitJson(LogLevel, allocator, &self.max_level);
+        deinitJson(u64, allocator, &self.max_pending_bytes);
         deinitJson(u64, allocator, &self.max_size);
     }
 
@@ -1274,8 +1280,12 @@ pub const LogOptions = struct {
         }
         try jw.objectField("maxBufferedLines");
         try writeJson(jw, self.max_buffered_lines);
+        try jw.objectField("maxHistoryBytes");
+        try writeJson(jw, self.max_history_bytes);
         try jw.objectField("maxLevel");
         try writeJson(jw, self.max_level);
+        try jw.objectField("maxPendingBytes");
+        try writeJson(jw, self.max_pending_bytes);
         try jw.objectField("maxSize");
         try writeJson(jw, self.max_size);
         try jw.endObject();
