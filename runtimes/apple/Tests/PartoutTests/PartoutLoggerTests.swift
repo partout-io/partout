@@ -22,7 +22,7 @@ struct PartoutLoggerTests {
         let profileId = UUID()
         logger.log(PartoutLoggerContext(profileId), .runtime, .info, message())
         #expect(evaluated)
-        let lines = backend.currentLines(sinceLast: 60, maxLevel: .debug)
+        let lines = backend.live(sinceLast: 60, maxLevel: .debug)
         #expect(lines.map(\.message) == ["[\(profileId.uuidString)] redacted"])
     }
 }

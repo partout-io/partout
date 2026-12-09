@@ -4,10 +4,10 @@
 
 public protocol LoggingBackend: AnyObject, Sendable {
     var url: URL { get }
-    func configure(level: LogLevel, privateData: Bool) throws
+    func update(level: LogLevel, privateData: Bool) throws
     func append(_ level: LogLevel, message: String)
-    func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine]
-    func save()
+    func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine]
+    func flush()
 }
 
 public enum LoggingFiles {

@@ -59,7 +59,7 @@ extension PartoutLogger {
     public static func register(_ logger: PartoutLogger) {
         queue.sync {
             globalLogger = logger
-            globalLogger.configureBackend()
+            globalLogger.updateBackend()
         }
     }
 
@@ -74,13 +74,13 @@ extension PartoutLogger {
             if let logsPrivateData { globalLogger.logsPrivateData = logsPrivateData }
             guard globalLogger.maxLevel != previous.maxLevel ||
                     globalLogger.logsPrivateData != previous.logsPrivateData else { return }
-            globalLogger.configureBackend()
+            globalLogger.updateBackend()
         }
     }
 
-    private func configureBackend() {
+    private func updateBackend() {
         do {
-            try backend?.configure(level: maxLevel, privateData: logsPrivateData)
+            try backend?.update(level: maxLevel, privateData: logsPrivateData)
         } catch {
             NSLog("Partout: Unable to configure logging: \(error)")
         }

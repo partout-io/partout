@@ -16,7 +16,7 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         level = options.maxLevel
     }
 
-    public func configure(level: LogLevel, privateData: Bool) throws {
+    public func update(level: LogLevel, privateData: Bool) throws {
         lock.lock()
         defer { lock.unlock() }
         if self.privateData && !privateData { lines.removeAll() }
@@ -33,12 +33,12 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         if excess > 0 { lines.removeFirst(excess) }
     }
 
-    public func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {
+    public func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {
         lock.lock()
         defer { lock.unlock() }
         let since = Date(timeIntervalSinceNow: -sinceLast)
         return lines.filter { $0.timestamp >= since && $0.level <= maxLevel }
     }
 
-    public func save() {}
+    public func flush() {}
 }

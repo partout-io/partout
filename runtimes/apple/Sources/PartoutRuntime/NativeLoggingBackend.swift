@@ -33,7 +33,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
-    public func configure(level: LogLevel, privateData: Bool) throws {
+    public func update(level: LogLevel, privateData: Bool) throws {
         guard partout_log_update(Int32(level.rawValue), privateData) else {
             throw PartoutError(.ioFailure)
         }
@@ -43,7 +43,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         message.withCString { partout_log_append(Int32(level.rawValue), $0) }
     }
 
-    public func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {
+    public func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {
         do {
             return try PartoutRuntime().liveLog(since: Date(timeIntervalSinceNow: -sinceLast), maxLevel: maxLevel).map { line in
                 var line = line
@@ -56,7 +56,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
-    public func save() {
+    public func flush() {
         if !url.filePath().withCString({ partout_log_flush($0) }) {
             NSLog("Partout: Unable to flush log")
         }
