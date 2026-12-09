@@ -21,6 +21,7 @@ const ReachabilityInfo = io.ReachabilityInfo;
 const SocketDescriptor = io.SocketDescriptor;
 
 const api = core.api;
+
 const platformConfigureSocket = platform_source.testing.platformConfigureSocket;
 const reachable = io.testing.reachable;
 const socketOptions = platform_source.testing.socketOptions;
@@ -463,7 +464,7 @@ test "inactive platform monitoring updates state without logging" {
         }
     };
     var count: usize = 0;
-    core.logging.init(.{ .max_level = .debug }, false, Capture.log, &count);
+    core.logging.init(core.logging.default_options, false, Capture.log, &count);
     defer core.logging.deinit();
     var platform = try hooks.initPlatform(.{});
     defer platform.deinit();

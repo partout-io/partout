@@ -7,6 +7,7 @@ const partout_c = @import("partout_c");
 const source = @import("source");
 
 const api = source.core.api;
+
 const logging = source.core_logging;
 const push = source.openvpn_internal.push;
 
@@ -239,7 +240,7 @@ test "writef formats PUSH_REPLY according to the private logging policy" {
         "PUSH_REPLY,ping 10,auth-token somethingsecret,cipher AES-256-GCM",
     )).?;
     defer reply.deinit(allocator);
-    logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
+    logging.init(logging.default_options, true, CapturingLogger.log, null);
     defer logging.deinit();
 
     logging.writef(.info, "{s}", .{reply});
@@ -249,7 +250,7 @@ test "writef formats PUSH_REPLY according to the private logging policy" {
         CapturingLogger.lastMessage(),
     );
 
-    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
+    logging.init(logging.default_options, false, CapturingLogger.log, null);
     logging.writef(.info, "{s}", .{reply});
     try std.testing.expectEqualStrings(
         "<redacted>",

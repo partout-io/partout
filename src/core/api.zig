@@ -43,6 +43,7 @@ pub const JSONValue = gen.JSONValue;
 pub const LogContext = gen.LogContext;
 pub const LogLevel = gen.LogLevel;
 pub const LogLine = gen.LogLine;
+pub const LogOptions = gen.LogOptions;
 pub const ModuleImportContext = gen.ModuleImportContext;
 pub const ModuleImportContextOpenVPN = gen.ModuleImportContextOpenVPN;
 pub const ModuleImportContextWireGuard = gen.ModuleImportContextWireGuard;

@@ -11,7 +11,6 @@ public final class PartoutProviderRuntime: Sendable {
     private let controller: PartoutTunnelController
     private let messageHandler: DefaultMessageHandler
     private let options: TunnelControllerOptions
-    private let logsPrivateData: Bool
     private let cacheDir: String?
     private let minDataCountDelta: Int64?
     private let cryptoBackend: CryptoBackend?
@@ -22,7 +21,6 @@ public final class PartoutProviderRuntime: Sendable {
         profile: Profile,
         options: TunnelControllerOptions,
         defaults: UserDefaults,
-        logsPrivateData: Bool,
         cacheDir: String? = nil,
         minDataCountDelta: Int64? = nil,
         cryptoBackend: CryptoBackend? = nil,
@@ -40,7 +38,6 @@ public final class PartoutProviderRuntime: Sendable {
         )
         messageHandler = DefaultMessageHandler(ctx, environment: environment)
         self.options = options
-        self.logsPrivateData = logsPrivateData
         self.cacheDir = cacheDir
         self.minDataCountDelta = minDataCountDelta
         self.cryptoBackend = cryptoBackend
@@ -54,12 +51,8 @@ public final class PartoutProviderRuntime: Sendable {
     public func startTunnel() async throws {
         pp_log(ctx, .runtime, .notice, "Start runtime")
 
-        guard partout_log_update(Int32(ctx.logger.maxLevel.rawValue), logsPrivateData) else {
-            throw PartoutError(.ioFailure)
-        }
-
         let profileJSON = try JSONEncoder.shared().encodeJSON(profile.asTaggedProfile)
-        let loggedProfileJSON = profileJSON.debugDescription(withSensitiveData: logsPrivateData)
+        let loggedProfileJSON = profileJSON.asSensitive(ctx)
         pp_log(ctx, .runtime, .debug, "Profile JSON: \(loggedProfileJSON)")
 
         let retainedController = Unmanaged.passRetained(controller)

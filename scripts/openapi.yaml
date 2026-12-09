@@ -328,6 +328,40 @@ components:
         - message
         - timestampMs
       type: object
+    LogOptions:
+      description: Local logging settings.
+      additionalProperties: false
+      properties:
+        format:
+          description: Log line format shared by persisted and live output.
+          type: string
+        maxLevel:
+          description: Maximum level beyond which messages are filtered out.
+          $ref: "#/components/schemas/LogLevel"
+        maxSize:
+          description: Maximum file size in bytes; zero uses the native default.
+          $ref: "#/components/schemas/UInt64"
+        maxAge:
+          description: Maximum age in seconds of archived files and live history; zero disables age-based pruning.
+          $ref: "#/components/schemas/UInt64"
+        maxHistoryLines:
+          description: Maximum retained live-history entries (at least one).
+          $ref: "#/components/schemas/UInt64"
+        maxHistoryBytes:
+          description: Maximum retained live-history bytes.
+          $ref: "#/components/schemas/UInt64"
+        maxPendingBytes:
+          description: Maximum queued bytes before flushing.
+          $ref: "#/components/schemas/UInt64"
+      required:
+        - format
+        - maxLevel
+        - maxSize
+        - maxAge
+        - maxHistoryLines
+        - maxHistoryBytes
+        - maxPendingBytes
+      type: object
     ModuleType:
       enum:
         - Custom

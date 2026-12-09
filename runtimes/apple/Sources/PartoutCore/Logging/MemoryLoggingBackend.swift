@@ -4,15 +4,20 @@
 
 public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
     public let url: URL
-    private let options: LoggingOptions
+    private let options: LogOptions
     private let lock = SemaphoreMutex()
     private var lines: [LogLine] = []
     private var level: LogLevel
     private var privateData = false
 
-    public init(url: URL = URL(fileURLWithPath: "unused"), options: LoggingOptions = .init()) {
+    public init(
+        url: URL = URL(fileURLWithPath: "unused"),
+        options: LogOptions = .withDefaults(),
+        privateData: Bool = false
+    ) {
         self.url = url
         self.options = options
+        self.privateData = privateData
         level = options.maxLevel
     }
 
@@ -29,7 +34,7 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         defer { lock.unlock() }
         guard level <= self.level else { return }
         lines.append(.init(context: context, level: level, message: message, timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
-        let excess = lines.count - max(1, options.maxBufferedLines)
+        let excess = lines.count - max(1, Int(clamping: options.maxHistoryLines))
         if excess > 0 { lines.removeFirst(excess) }
     }
 

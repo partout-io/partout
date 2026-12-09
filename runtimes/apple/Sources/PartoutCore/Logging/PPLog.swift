@@ -42,6 +42,6 @@ extension PartoutLogger {
         _ message: @autoclosure () -> String
     ) {
         guard level <= maxLevel else { return }
-        backend?.append(level, context: LogContext(category: category.rawValue), message: willPrint(ctx, message()))
+        backend?.append(level, context: LogContext(category: category.rawValue, profileId: ctx.profileId), message: message())
     }
 }

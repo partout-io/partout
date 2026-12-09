@@ -165,6 +165,17 @@ bool pp_file_create_directory(const char *path) {
     return created;
 }
 
+bool pp_time_local_hms(int64_t seconds, char output[9]) {
+    const time_t timestamp = (time_t)seconds;
+    struct tm local;
+#if PARTOUT_WINDOWS
+    if (localtime_s(&local, &timestamp) != 0) return false;
+#else
+    if (!localtime_r(&timestamp, &local)) return false;
+#endif
+    return strftime(output, 9, "%H:%M:%S", &local) == 8;
+}
+
 uint32_t pp_time_unix_seconds(void) {
     const time_t seconds = time(NULL);
     if (seconds == (time_t)-1 || seconds <= 0) return 0;

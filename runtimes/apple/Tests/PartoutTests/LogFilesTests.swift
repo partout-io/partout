@@ -30,7 +30,7 @@ struct LogFilesTests {
             )
         }
 
-        LoggingFiles.purgeLogs(at: currentURL, beyond: maxAge, includingCurrent: false)
+        PartoutLogger.purgeLogs(at: currentURL, beyond: maxAge, includingCurrent: false)
 
         #expect(!fm.fileExists(atPath: expiredURL.path))
         #expect(fm.fileExists(atPath: recentURL.path))

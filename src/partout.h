@@ -44,7 +44,7 @@ typedef struct partout_log_context {
 } partout_log_context;
 
 /* Runtime output callback, invoked synchronously with severity and message.
- * ctx is options.ctx. context is optional; no prefix is added to message.
+ * ctx is options.ctx. context is optional; message uses options.format without a newline.
  * Context and strings are borrowed until the callback returns. Forward to the output API,
  * not back to partout_log_append (which would invoke this callback again). */
 typedef void (*partout_logger_cb)(void *ctx, int level, const partout_log_context *context, const char *message);
@@ -56,13 +56,19 @@ typedef struct {
      * FIXME: ### Does not affect runtime messages passed to partout_log_append;
      * runtimes format and redact those before calling the ABI. */
     bool private_data;
-    /* Zero uses the defaults: 5 MiB per file, 1000 history lines, 256 KiB history. */
+    /* Optional UTF-8 line format, copied on init. Tokens: %t (local HH:mm:ss),
+     * %u (Unix milliseconds), %l (level), %c ([GLOBAL] or [PROFILE8]), %m.
+     * Unknown text is literal. Omit the trailing newline. NULL uses "%m".
+     * Live records contain the same formatted text as persisted lines. */
+    const char *format;
+    /* Zero uses the defaults: 5 MiB per file, 1000 history lines, 256 KiB history/pending. */
     uint64_t max_file_bytes;
-    size_t max_history_lines;
-    size_t max_history_bytes;
-    /* Optional archive age in seconds, copied during initialization.
-     * NULL disables pruning; the current file is always preserved. */
-    const uint64_t *max_age_seconds;
+    uint64_t max_history_lines;
+    uint64_t max_history_bytes;
+    uint64_t max_pending_bytes;
+    /* Maximum age in seconds for archives and live history; zero disables age-based
+     * pruning. The current file is always preserved. */
+    uint64_t max_age_seconds;
     partout_logger_cb callback;
     void *ctx;
 } partout_log_options;
@@ -116,7 +122,8 @@ bool partout_log_flush(const char *path);
 /* Allocated JSON arrays; free() the result. NULL indicates failure (or an
  * uninitialized live logger). Strings are UTF-8. Live records are chronological:
  * LogLine objects (OpenAPI); context is omitted for global records. since_ms is inclusive
- * Unix milliseconds; max_level is a PartoutLogLevel. History survives flushing. */
+ * Unix milliseconds; max_level is a PartoutLogLevel. History survives flushing.
+ * The message contains rendered text; stored history stays raw. */
 char *partout_log_live(int64_t since_ms, int max_level);
 
 /* Import functions return an ABIEnvelope JSON string containing a result or error.

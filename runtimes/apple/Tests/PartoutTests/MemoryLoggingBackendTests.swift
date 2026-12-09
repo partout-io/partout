@@ -9,7 +9,10 @@ struct MemoryLoggingBackendTests {
     @Test
     func keepsLogsInMemoryAndResetsPrivacy() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let backend = MemoryLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10))
+        let backend = MemoryLoggingBackend(
+            url: url,
+            options: .withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10)
+        )
         try backend.update(level: .info, privateData: true)
         backend.append(.debug, message: "filtered")
         backend.append(.info, message: "private")

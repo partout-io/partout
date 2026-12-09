@@ -11,31 +11,20 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
     private static let loggerLock = SemaphoreMutex()
     nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
 
-    public init(url: URL, options: LoggingOptions, privateData: Bool = false) throws {
+    public init(url: URL, options: LogOptions, privateData: Bool = false) throws {
         self.url = url
-        if !privateData { try LoggingFiles.reset(at: url) }
-        var age = UInt64(max(0, options.maxAge ?? 0))
-        withUnsafePointer(to: &age) { agePointer in
+        if !privateData { try PartoutLogger.reset(at: url) }
+        options.format.withCString { formatPointer in
             var args = partout_log_options(
                 level: Int32(options.maxLevel.rawValue),
                 private_data: privateData,
+                format: formatPointer,
                 max_file_bytes: options.maxSize,
-                max_history_lines: max(1, options.maxBufferedLines),
-                max_history_bytes: 0,
-                max_age_seconds: options.maxAge == nil ? nil : agePointer,
-                callback: { _, rawLevel, context, message in
-                    guard let level = LogLevel(rawValue: Int(rawLevel)),
-                          let message else { return }
-                    let id = context?.pointee.profile_id.flatMap {
-                        UUID(uuidString: String(cString: $0))
-                    }
-                    let category = context?.pointee.category.map {
-                        LoggerCategory(rawValue: String(cString: $0))
-                    } ?? .core
-                    let text = NativeLoggingBackend.formatted(String(cString: message), profileId: id)
-                    NativeLoggingBackend.osLogger(for: category)
-                        .log(level: level.osLogType, "\(text, privacy: .public)")
-                },
+                max_history_lines: max(1, options.maxHistoryLines),
+                max_history_bytes: options.maxHistoryBytes,
+                max_pending_bytes: options.maxPendingBytes,
+                max_age_seconds: options.maxAge,
+                callback: Self.logToOS,
                 ctx: nil
             )
             partout_log_init(&args)
@@ -79,12 +68,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
             }
             defer { free(pointer) }
             let json = Data(String(cString: pointer).utf8)
-            let data = try JSONDecoder().decode([LogLine].self, from: json)
-            return data.map { line in
-                var line = line
-                line.message = Self.formatted(line.message, profileId: line.context?.profileId)
-                return line
-            }
+            return try JSONDecoder().decode([LogLine].self, from: json)
         } catch {
             NSLog("Partout: Unable to fetch live log: \(error)")
             return []
@@ -98,6 +82,17 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
+    private static let logToOS: partout_logger_cb = { _, rawLevel, context, message in
+        guard let level = LogLevel(rawValue: Int(rawLevel)),
+              let message else { return }
+        let category = context?.pointee.category.map {
+            LoggerCategory(rawValue: String(cString: $0))
+        } ?? .core
+        let text = String(cString: message)
+        NativeLoggingBackend.osLogger(for: category)
+            .log(level: level.osLogType, "\(text, privacy: .public)")
+    }
+
     private static func osLogger(for category: LoggerCategory) -> Logger {
         loggerLock.lock()
         defer { loggerLock.unlock() }
@@ -105,11 +100,6 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         let logger = Logger(subsystem: PartoutCore.identifier, category: category.rawValue)
         loggers[category] = logger
         return logger
-    }
-
-    private static func formatted(_ message: String, profileId: UUID?) -> String {
-        guard let profileId else { return message }
-        return "[\(profileId.uuidString.prefix(8))] \(message)"
     }
 }
 
