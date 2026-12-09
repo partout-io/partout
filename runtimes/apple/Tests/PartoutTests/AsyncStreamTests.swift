@@ -11,7 +11,7 @@ struct AsyncStreamTests {
         let sut = PassthroughStream<Int>()
         let expected = [5, 7, 67]
         let stream = sut.subscribe()
-        Task {
+        _ = Task {
             for num in expected {
                 sut.send(num)
                 try await Task.sleep(for: .milliseconds(100))
@@ -33,7 +33,7 @@ struct AsyncStreamTests {
         let sequence = [5, 7, 67]
         let expected = [100] + sequence
         let stream = sut.subscribe()
-        Task {
+        _ = Task {
             for num in sequence {
                 sut.send(num)
                 try await Task.sleep(for: .milliseconds(100))
