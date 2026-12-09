@@ -36,7 +36,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     maxBufferedLines: Demo.Log.maxBufferedLines
                 )
             )
-            PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsModules: true))
+            PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: true))
 
             let ctx = PartoutLoggerContext(profile.id)
             self.ctx = ctx

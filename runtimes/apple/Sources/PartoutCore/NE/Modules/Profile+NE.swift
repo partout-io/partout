@@ -49,7 +49,7 @@ extension Profile {
 
         applicableModules.forEach {
             let moduleDescription = LoggableModule(ctx, $0)
-                .debugDescription(withSensitiveData: ctx.logger.logsModules)
+                .debugDescription(withSensitiveData: ctx.logger.logsPrivateData)
 
             if let applicableModule = $0 as? Module & NESettingsApplying {
                 pp_log(ctx, .ne, .info, "\t+ \(type(of: $0)): \(moduleDescription)")

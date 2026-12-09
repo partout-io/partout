@@ -11,7 +11,7 @@ struct PartoutErrorTests {
     func richDescriptionsFollowPrivateDataPreference(logsPrivateData: Bool) {
         let previous = PartoutLogger.default
         defer { PartoutLogger.register(previous) }
-        let logger = PartoutLogger(logsModules: logsPrivateData)
+        let logger = PartoutLogger(logsPrivateData: logsPrivateData)
         PartoutLogger.register(logger)
 
         let credentials = OpenVPN.Credentials(username: "private-user", password: "private-password", otpMethod: .none)
@@ -163,7 +163,7 @@ struct PartoutErrorTests {
     func givenError_whenDescribe_thenReturnsDescription(error: PartoutError, expectedDescription: String) {
         let previous = PartoutLogger.default
         defer { PartoutLogger.register(previous) }
-        let logger = PartoutLogger(logsModules: true)
+        let logger = PartoutLogger(logsPrivateData: true)
         PartoutLogger.register(logger)
         #expect(error.debugDescription == expectedDescription)
     }

@@ -218,7 +218,7 @@ extension Profile {
         pp_log(ctx, category, level, "\tModules:")
         modules.forEach {
             let moduleDescription = LoggableModule(ctx, $0)
-                .debugDescription(withSensitiveData: ctx.logger.logsModules)
+                .debugDescription(withSensitiveData: ctx.logger.logsPrivateData)
 
             pp_log(ctx, category, level, "\t\t\(isActiveModule(withId: $0.id) ? "+" : "-") \(type(of: $0)): \(moduleDescription)")
         }

@@ -28,23 +28,17 @@ public struct PartoutLogger: Sendable {
     public let backend: (any LoggingBackend)?
     public let willPrint: PrintFunction
     public private(set) var maxLevel: LogLevel
-    public private(set) var logsAddresses: Bool
-    public private(set) var logsModules: Bool
-    public private(set) var logsRawBytes: Bool
+    public private(set) var logsPrivateData: Bool
 
     public init(
         backend: (any LoggingBackend)? = nil,
         maxLevel: LogLevel = .debug,
-        logsAddresses: Bool = false,
-        logsModules: Bool = false,
-        logsRawBytes: Bool = false,
+        logsPrivateData: Bool = false,
         willPrint: @escaping PrintFunction = { $1 }
     ) {
         self.backend = backend
         self.maxLevel = maxLevel
-        self.logsAddresses = logsAddresses
-        self.logsModules = logsModules
-        self.logsRawBytes = logsRawBytes
+        self.logsPrivateData = logsPrivateData
         self.willPrint = willPrint
     }
 
@@ -72,27 +66,21 @@ extension PartoutLogger {
     /// Updates Swift redaction and native filtering without replacing the backend.
     public static func update(
         maxLevel: LogLevel? = nil,
-        logsAddresses: Bool? = nil,
-        logsModules: Bool? = nil,
-        logsRawBytes: Bool? = nil
+        logsPrivateData: Bool? = nil
     ) {
         queue.sync {
             let previous = globalLogger
             if let maxLevel { globalLogger.maxLevel = maxLevel }
-            if let logsAddresses { globalLogger.logsAddresses = logsAddresses }
-            if let logsModules { globalLogger.logsModules = logsModules }
-            if let logsRawBytes { globalLogger.logsRawBytes = logsRawBytes }
+            if let logsPrivateData { globalLogger.logsPrivateData = logsPrivateData }
             guard globalLogger.maxLevel != previous.maxLevel ||
-                    globalLogger.logsAddresses != previous.logsAddresses ||
-                    globalLogger.logsModules != previous.logsModules ||
-                    globalLogger.logsRawBytes != previous.logsRawBytes else { return }
+                    globalLogger.logsPrivateData != previous.logsPrivateData else { return }
             globalLogger.configureBackend()
         }
     }
 
     private func configureBackend() {
         do {
-            try backend?.configure(level: maxLevel, privateData: logsAddresses || logsModules || logsRawBytes)
+            try backend?.configure(level: maxLevel, privateData: logsPrivateData)
         } catch {
             NSLog("Partout: Unable to configure logging: \(error)")
         }

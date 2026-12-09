@@ -21,7 +21,7 @@ struct DemoApp: App {
         } catch {
             NSLog("Unable to initialize native logging: \(error)")
         }
-        PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsModules: true))
+        PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: true))
     }
 
     var body: some Scene {
