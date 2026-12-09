@@ -11,7 +11,7 @@ struct NativeLoggingTests {
     func configuredFormatMatchesPersistedAndLiveText(format: String) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let backend = try NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .withDefaults(format: format))
+        let backend = NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .withDefaults(format: format))
         let profileId = UUID(uuidString: "abcdef12-1111-1111-1111-111111111111")!
         backend.append(.info, context: LogContext(profileId: profileId), message: "native")
         PartoutLogger.register(PartoutLogger(backend: backend))
@@ -35,7 +35,7 @@ struct NativeLoggingTests {
     func retainsCategoryAndProfileContext() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let backend = try NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .withDefaults(format: "%c %m"))
+        let backend = NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .withDefaults(format: "%c %m"))
         let context = LogContext(category: "custom", profileId: UUID())
         backend.append(.info, context: context, message: "message")
         let line = try #require(backend.live(sinceLast: 60, maxLevel: .debug).last)
@@ -48,18 +48,26 @@ struct NativeLoggingTests {
     }
 
     @Test
-    func initializationReportsResetAndFlushFailures() throws {
+    func initializationKeepsLiveLoggingAfterResetAndFlushFailures() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let options = LogOptions.withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10)
-        #expect(throws: (any Error).self) {
-            try NativeLoggingBackend(url: directory, options: options)
-        }
+        let backend = NativeLoggingBackend(url: directory, options: options)
+        backend.append(.info, message: "after failed reset")
+        backend.flush()
+        #expect(backend.live(sinceLast: 60, maxLevel: .debug).last?.message == "after failed reset")
+        // Even if the path becomes writable, persistence stays disabled for this session.
+        try FileManager.default.removeItem(at: directory)
+        backend.flush()
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("file")
         try "not a directory".write(to: file, atomically: true, encoding: .utf8)
-        #expect(throws: (any Error).self) {
-            try NativeLoggingBackend(url: file.appendingPathComponent("log"), options: options, privateData: true)
+        for privateData in [false, true] {
+            let backend = NativeLoggingBackend(url: file.appendingPathComponent("log"), options: options, privateData: privateData)
+            backend.append(.info, message: "still logging")
+            #expect(backend.live(sinceLast: 60, maxLevel: .debug).last?.message == "still logging")
         }
     }
 
@@ -68,7 +76,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let backend = try NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10), privateData: true)
+        let backend = NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10), privateData: true)
         PartoutLogger.register(PartoutLogger(backend: backend, logsPrivateData: true))
         pp_log_g(.runtime, .info, "swift message")
         partout_log_append(3, nil, "native message")
@@ -98,7 +106,7 @@ struct NativeLoggingTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
         let options = LogOptions.withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10)
-        let previous = try NativeLoggingBackend(url: url, options: options, privateData: true)
+        let previous = NativeLoggingBackend(url: url, options: options, privateData: true)
         PartoutLogger.register(PartoutLogger(backend: previous, logsPrivateData: true))
         previous.append(.info, message: "persisted secret")
         previous.flush()
@@ -123,7 +131,7 @@ struct NativeLoggingTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("tunnel.log")
         try "previous secret".write(to: url, atomically: true, encoding: .utf8)
-        let backend = try NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .fault, maxSize: 1024, maxHistoryLines: 10), privateData: true)
+        let backend = NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .fault, maxSize: 1024, maxHistoryLines: 10), privateData: true)
         try backend.update(level: .fault, privateData: true)
         try backend.update(level: .fault, privateData: false)
         #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
@@ -134,7 +142,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let backend = try NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1_000_000, maxHistoryLines: 5000, maxPendingBytes: 2048))
+        let backend = NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1_000_000, maxHistoryLines: 5000, maxPendingBytes: 2048))
         try backend.update(level: .debug, privateData: true)
         let message = String(repeating: "x", count: 1024)
         for index in 0..<400 {
@@ -151,7 +159,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let backend = try NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 6, maxHistoryLines: 1))
+        let backend = NativeLoggingBackend(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 6, maxHistoryLines: 1))
         try backend.update(level: .debug, privateData: true)
         backend.append(.info, message: "first")
         backend.append(.info, message: "second")

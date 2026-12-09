@@ -27,9 +27,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 minDataCountDelta: 0
             )
 
-            let backend = try NativeLoggingBackend(
+            let backend = NativeLoggingBackend(
                 url: Demo.Log.tunnelURL,
-                options: .init(
+                options: .withDefaults(
                     format: "%t - %c %m",
                     maxLevel: Demo.Log.maxLevel,
                     maxSize: Demo.Log.maxSize,
