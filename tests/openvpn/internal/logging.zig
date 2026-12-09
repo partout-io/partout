@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
+const partout_c = @import("partout_c");
 const source = @import("source");
 
 const api = source.core.api;
@@ -13,7 +14,7 @@ const CapturingLogger = struct {
     var message: [512]u8 = undefined;
     var message_len: usize = 0;
 
-    fn log(_: ?*anyopaque, _: ?[*:0]const u8, _: c_int, raw_message: [*:0]const u8) callconv(.c) void {
+    fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, raw_message: [*:0]const u8) callconv(.c) void {
         const value = std.mem.span(raw_message);
         message_len = @min(value.len, message.len);
         @memcpy(message[0..message_len], value[0..message_len]);

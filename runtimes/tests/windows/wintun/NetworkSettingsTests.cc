@@ -297,7 +297,7 @@ int main() {
     partout_log_options logging{};
     logging.level = PartoutLogLevelNotice;
     logging.ctx = &unimplemented_logs;
-    logging.callback = [](void *context, const char *, int level, const char *message) {
+    logging.callback = [](void *context, int level, const partout_log_context *, const char *message) {
         if (level == PartoutLogLevelError && std::string(message).find(" failed: ") != std::string::npos) {
             last_error = message;
         }

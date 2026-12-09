@@ -19,7 +19,8 @@ const CapturingLogger = struct {
         profile_id = null;
     }
 
-    fn log(_: ?*anyopaque, raw_profile_id: ?[*:0]const u8, _: c_int, raw_message: [*:0]const u8) callconv(.c) void {
+    fn log(_: ?*anyopaque, _: c_int, context: ?*const partout_c.partout_log_context, raw_message: [*:0]const u8) callconv(.c) void {
+        const raw_profile_id = if (context) |value| value.profile_id else null;
         profile_id = if (raw_profile_id) |id| id[0..36].* else null;
         const value = std.mem.span(raw_message);
         message_len = @min(value.len, message.len);
@@ -40,7 +41,7 @@ const ReplacementLogger = struct {
         saw_secret = false;
     }
 
-    fn log(_: ?*anyopaque, _: ?[*:0]const u8, _: c_int, raw_message: [*:0]const u8) callconv(.c) void {
+    fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, raw_message: [*:0]const u8) callconv(.c) void {
         const message = std.mem.span(raw_message);
         saw_initialization = saw_initialization or std.mem.eql(
             u8,
@@ -66,7 +67,7 @@ const ProfileLogger = struct {
         saw_active_on_demand = false;
     }
 
-    fn log(_: ?*anyopaque, _: ?[*:0]const u8, _: c_int, raw_message: [*:0]const u8) callconv(.c) void {
+    fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, raw_message: [*:0]const u8) callconv(.c) void {
         const message = std.mem.span(raw_message);
         saw_id = saw_id or std.mem.eql(
             u8,
@@ -111,8 +112,9 @@ test "external logger callback receives caller state and profile identity separa
         var saw_message = false;
         var saw_profile = false;
 
-        fn log(ctx: ?*anyopaque, profile_id: ?[*:0]const u8, level: c_int, message: [*:0]const u8) callconv(.c) void {
+        fn log(ctx: ?*anyopaque, level: c_int, context: ?*const partout_c.partout_log_context, message: [*:0]const u8) callconv(.c) void {
             called = true;
+            const profile_id = if (context) |value| value.profile_id else null;
             saw_profile = if (profile_id) |id| std.mem.eql(u8, std.mem.span(id), "abcdef12-1111-1111-1111-111111111111") else false;
             const saw_context: *bool = @ptrCast(@alignCast(ctx.?));
             saw_context.* = true;
@@ -177,7 +179,7 @@ test "sentinel log messages cross the C callback without copying" {
     const TestLogger = struct {
         var message_address: usize = 0;
 
-        fn log(_: ?*anyopaque, _: ?[*:0]const u8, _: c_int, message: [*:0]const u8) callconv(.c) void {
+        fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, message: [*:0]const u8) callconv(.c) void {
             message_address = @intFromPtr(message);
         }
     };
@@ -197,7 +199,7 @@ test "C log messages are forwarded without scanning or copying" {
     const TestLogger = struct {
         var message_address: usize = 0;
 
-        fn log(_: ?*anyopaque, _: ?[*:0]const u8, _: c_int, message: [*:0]const u8) callconv(.c) void {
+        fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, message: [*:0]const u8) callconv(.c) void {
             message_address = @intFromPtr(message);
         }
     };
@@ -509,12 +511,37 @@ test "explicit foreign profile overrides ambient context without changing it" {
     try std.testing.expectEqualStrings("global", CapturingLogger.lastMessage());
 }
 
+test "runtime log context overrides profile without changing ambient context" {
+    logging.init(.{ .max_level = .info }, false, CapturingLogger.log, null);
+    defer logging.deinit();
+    const profile_id: ?api.UUID = "11111111-1111-1111-1111-111111111111".*;
+    const scope = logging.enter(profile_id);
+    defer scope.leave();
+    partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "inherited");
+    try std.testing.expectEqualDeep(profile_id, CapturingLogger.profile_id);
+    const context: partout_c.partout_log_context = .{
+        .profile_id = "22222222-2222-2222-2222-222222222222",
+        .category = "runtime",
+    };
+    partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, &context, "explicit");
+    try std.testing.expectEqualStrings(std.mem.span(context.profile_id), &(CapturingLogger.profile_id orelse return error.TestUnexpectedResult));
+    const json = partout_c.partout_log_live(0, partout_c.PartoutLogLevelInfo);
+    try std.testing.expect(json != null);
+    defer std.heap.c_allocator.free(std.mem.span(json));
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(json), std.mem.span(context.profile_id)) != null);
+    partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, &.{ .profile_id = null, .category = null }, "global");
+    try std.testing.expect(CapturingLogger.profile_id == null);
+    try std.testing.expectEqualDeep(profile_id, (logging.currentContext() orelse return error.TestUnexpectedResult).profile_id);
+}
+
 test "runtime text is persisted and forwarded unchanged" {
     const Callback = struct {
-        fn log(ctx: ?*anyopaque, profile: ?[*:0]const u8, level: c_int, message: [*:0]const u8) callconv(.c) void {
+        var saw_category = false;
+        fn log(ctx: ?*anyopaque, level: c_int, context: ?*const partout_c.partout_log_context, message: [*:0]const u8) callconv(.c) void {
+            saw_category = if (if (context) |value| value.category else null) |value| std.mem.eql(u8, std.mem.span(value), "runtime") else false;
             // Host code must be able to reenter logging without deadlocking.
             std.testing.expect(logging.hasLogger()) catch unreachable;
-            CapturingLogger.log(ctx, profile, level, message);
+            CapturingLogger.log(ctx, level, context, message);
         }
     };
     for ([_]bool{ false, true }) |private_data| {
@@ -529,15 +556,18 @@ test "runtime text is persisted and forwarded unchanged" {
         partout_c.partout_log_init(&args);
         defer logging.deinit();
         const message = "caller-formatted secret 🐈\r\nsecond line";
-        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, message);
-        partout_c.partout_log_append(partout_c.PartoutLogLevelDebug, "filtered");
-        partout_c.partout_log_append(-1, "invalid");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, &.{ .profile_id = null, .category = "runtime" }, message);
+        partout_c.partout_log_append(partout_c.PartoutLogLevelDebug, null, "filtered");
+        partout_c.partout_log_append(-1, null, "invalid");
+        try std.testing.expect(Callback.saw_category);
         try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
         const text = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
         defer std.testing.allocator.free(text);
         try std.testing.expect(std.mem.indexOf(u8, text, message) != null);
         try expectLiveMessages(&.{ "Partout initialized", message });
+        logging.write(.info, "core message");
+        try std.testing.expect(!Callback.saw_category);
     }
 }
 
@@ -829,7 +859,7 @@ test "native persistence prunes archives using copied retention options" {
         args.max_age_seconds = if (age != null) &seconds else null;
         partout_c.partout_log_init(&args);
         seconds = std.math.maxInt(u64); // The caller retains ownership of this value.
-        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "flush");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "flush");
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
         if (age != null) {
             try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
@@ -929,9 +959,9 @@ test "runtime logging limits override defaults through init" {
         args.max_history_bytes = case.history_bytes;
         partout_c.partout_log_init(&args);
         defer logging.deinit();
-        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "aa");
-        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "bb");
-        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "cc");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "aa");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "bb");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "cc");
         const json = partout_c.partout_log_live(0, partout_c.PartoutLogLevelInfo);
         try std.testing.expect(json != null);
         defer std.heap.c_allocator.free(std.mem.span(json));

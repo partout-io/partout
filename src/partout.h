@@ -37,11 +37,17 @@ typedef enum {
     PartoutLogLevelDebug
 } partout_log_level;
 
+/* Borrowed per-message metadata. Either string may be NULL. */
+typedef struct partout_log_context {
+    const char *profile_id;
+    const char *category;
+} partout_log_context;
+
 /* Runtime output callback, invoked synchronously with severity and message.
- * ctx is options.ctx. profile_id is a UUID or NULL; no prefix is added to message.
- * Strings are borrowed until the callback returns. Forward to the output API,
+ * ctx is options.ctx. context is optional; no prefix is added to message.
+ * Context and strings are borrowed until the callback returns. Forward to the output API,
  * not back to partout_log_append (which would invoke this callback again). */
-typedef void (*partout_logger_cb)(void *ctx, const char *profile_id, int level, const char *message);
+typedef void (*partout_logger_cb)(void *ctx, int level, const partout_log_context *context, const char *message);
 
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
@@ -67,12 +73,16 @@ typedef struct {
 void partout_log_init(const partout_log_options *options);
 
 /* Accepts severity and text already formatted/redacted by the caller.
+ * context and its strings are borrowed for this call. NULL uses the current Zig
+ * profile context; a supplied context overrides it (NULL profile_id means global).
+ * profile_id must be a UUID string. category is forwarded only to the callback;
+ * it does not change persisted messages or live-history records.
  * After options.level filtering, invokes options.callback if provided.
  * Accepted messages are also queued for local persistence. A full queue is
  * flushed synchronously if a file path has been established.
  * Invalid levels are ignored. message must be a non-NULL, NUL-terminated string
  * valid until this call returns; this function does not format or redact it. */
-void partout_log_append(int level, const char *message);
+void partout_log_append(int level, const partout_log_context *context, const char *message);
 
 /* Updates filtering and Zig redaction without replacing the callback or logger.
  * Level changes and enabling private_data preserve buffered records and history.

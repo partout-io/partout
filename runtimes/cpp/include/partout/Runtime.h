@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
 #include <partout/Export.h>
+#include <partout.h>
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/ModuleImportContext.h>
 #include <optional>
@@ -16,9 +17,9 @@ enum class LogLevel { Fault, Error, Notice, Info, Debug };
 struct LogOptions final {
     LogLevel log_level = LogLevel::Debug;
     bool logs_private_data = false;
-    // Strings are borrowed during the call. The context must remain alive while
-    // registered with the process-wide logger; callbacks must not throw.
-    void (*logger_fn)(void *, const char *, int, const char *) noexcept = nullptr;
+    // Per-message context and strings are borrowed during the call. logger_ctx
+    // must outlive registered callbacks; callbacks must not throw.
+    void (*logger_fn)(void *, int, const partout_log_context *, const char *) noexcept = nullptr;
     void *logger_ctx = nullptr;
 };
 

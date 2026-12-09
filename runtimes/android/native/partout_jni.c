@@ -14,7 +14,8 @@
 #define PARTOUT_JNI_CB(e, c) PARTOUT_CB(abi_completion_proxy, abi_handler_create(e, c))
 static void daemon_bindings_free(partout_daemon_bindings *b);
 
-static void android_logger(void *ctx, const char *profile_id, int level, const char *message) {
+static void android_logger(void *ctx, int level, const partout_log_context *log_context, const char *message) {
+    const char *profile_id = log_context ? log_context->profile_id : NULL;
     const char *tag = ctx ? (const char *)ctx : "Partout";
     int android_level = 0;
     switch (level) {

@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 
 const api = @import("api.zig");
 const concurrency = @import("concurrency.zig");
+const partout_c = @import("partout_c");
 const portable_c = @import("portable_c");
 const privacy = @import("logging_privacy.zig");
 const uuid = @import("uuid.zig");
@@ -30,12 +31,12 @@ pub const Level = enum(c_int) {
 
 /// Logger callback registered by the host application.
 ///
-/// Profile UUID and unprefixed message are borrowed zero-terminated strings.
-/// A null profile UUID denotes a global record.
+/// Context and its strings, including the unprefixed message, are borrowed.
+/// A null context or profile UUID denotes a global record.
 const Callback = *const fn (
     ctx: ?*anyopaque,
-    profile_id: ?[*:0]const u8,
     level: c_int,
+    context: ?*const partout_c.partout_log_context,
     message: [*:0]const u8,
 ) callconv(.c) void;
 
@@ -146,12 +147,12 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
     const allocator = arena.allocator();
     const prepared = prepareArguments(allocator, args, dispatch.private_data) catch return;
     const message = allocator.printSentinel(fmt, prepared, 0) catch return;
-    dispatch.emit(currentLogLine(@backingInt(level), message));
+    dispatch.emit(currentLogLine(@backingInt(level), message), null);
 }
 
 /// Writes a borrowed C string to local storage and the runtime callback.
 pub fn writeCString(level: Level, message: [*:0]const u8) void {
-    partoutLogAppend(@backingInt(level), message);
+    partoutLogAppend(@backingInt(level), null, message);
 }
 
 /// Forwards borrowed strings with explicit identity, without changing thread context.
@@ -164,7 +165,7 @@ pub fn writeCStringWithProfile(profile_id: ?[*:0]const u8, level: Level, message
         const value = std.mem.span(id);
         if (value.len == uuid.string_length) line.context = .{ .profile_id = value[0..uuid.string_length].* };
     }
-    dispatch.emit(line);
+    dispatch.emit(line, null);
 }
 
 pub fn writeAndFailDebug(message: [:0]const u8) void {
@@ -241,7 +242,7 @@ fn writeDuration(
     if (minutes > 0) writer.print("{d}m", .{minutes}) catch unreachable;
     if (seconds > 0 or total_seconds == 0) writer.print("{d}s", .{seconds}) catch unreachable;
     writer.writeByte(0) catch unreachable;
-    dispatch.emit(currentLogLine(@backingInt(level), buffer[0 .. writer.end - 1 :0]));
+    dispatch.emit(currentLogLine(@backingInt(level), buffer[0 .. writer.end - 1 :0]), null);
 }
 
 // MARK: Runtime C ABI
@@ -249,10 +250,19 @@ fn writeDuration(
 /// C ABI entry point used by foreign callers to forward a log message.
 fn partoutLogAppend(
     level: c_int,
+    context: ?*const partout_c.partout_log_context,
     message: [*:0]const u8,
 ) callconv(.c) void {
     const dispatch = dispatchForLevel(level) orelse return;
-    dispatch.emit(currentLogLine(level, std.mem.span(message)));
+    var line = currentLogLine(level, std.mem.span(message));
+    if (context) |value| {
+        line.context = null;
+        if (value.profile_id) |id| {
+            const profile_id = std.mem.span(id);
+            if (profile_id.len == uuid.string_length) line.context = .{ .profile_id = profile_id[0..uuid.string_length].* };
+        }
+    }
+    dispatch.emit(line, if (context) |value| value.category else null);
 }
 
 fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
@@ -328,7 +338,7 @@ const LogDispatch = struct {
     callback_ctx: ?*anyopaque = null,
 
     /// The borrowed message must have a trailing NUL for the C callback.
-    fn emit(self: LogDispatch, record: api.LogLine) void {
+    fn emit(self: LogDispatch, record: api.LogLine, category: ?[*:0]const u8) void {
         mutex.lock();
         // Formatting may reinitialize logging; do not enqueue stale private text.
         if (self.generation == log_dispatch.generation) {
@@ -345,7 +355,8 @@ const LogDispatch = struct {
                 profile_id = &terminated_id;
             }
         }
-        callback(self.callback_ctx, profile_id, record.level.raw(), record.message.ptr[0..record.message.len :0].ptr);
+        const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = category };
+        callback(self.callback_ctx, record.level.raw(), if (profile_id != null or category != null) &context else null, record.message.ptr[0..record.message.len :0].ptr);
     }
 };
 

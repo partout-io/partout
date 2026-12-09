@@ -36,8 +36,9 @@ static char *readfile(const char *path)
     return text;
 }
 
-static void log_message(void *ctx, const char *profile_id, int level, const char *message)
+static void log_message(void *ctx, int level, const partout_log_context *log_context, const char *message)
 {
+    const char *profile_id = log_context ? log_context->profile_id : NULL;
     (void)ctx;
     const char *levels[] = { "FAULT", "ERROR", "NOTICE", "INFO", "DEBUG" };
     const char *label = level >= PartoutLogLevelFault && level <= PartoutLogLevelDebug

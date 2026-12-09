@@ -5,7 +5,7 @@
 public protocol LoggingBackend: AnyObject, Sendable {
     var url: URL { get }
     func update(level: LogLevel, privateData: Bool) throws
-    func append(_ level: LogLevel, message: String)
+    func append(_ level: LogLevel, message: String, category: LoggerCategory?)
     func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine]
     func flush()
 }

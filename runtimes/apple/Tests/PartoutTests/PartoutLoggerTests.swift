@@ -7,6 +7,16 @@ import Testing
 
 struct PartoutLoggerTests {
     @Test
+    func forwardsCategory() {
+        let backend = CategoryBackend()
+        let logger = PartoutLogger(backend: backend)
+        logger.log(.global, .runtime, .info, "message")
+        #expect(backend.category == .runtime)
+        logger.appendLog(.info, message: "uncategorized")
+        #expect(backend.category == nil)
+    }
+
+    @Test
     func filtersBeforeEvaluatingAndPreservesFormatting() throws {
         let backend = MemoryLoggingBackend()
         let logger = PartoutLogger(backend: backend, maxLevel: .info, willPrint: {
@@ -25,4 +35,16 @@ struct PartoutLoggerTests {
         let lines = backend.live(sinceLast: 60, maxLevel: .debug)
         #expect(lines.map(\.message) == ["[\(profileId.uuidString)] redacted"])
     }
+}
+
+private final class CategoryBackend: LoggingBackend, @unchecked Sendable {
+    let url = URL(fileURLWithPath: "unused")
+    var category: LoggerCategory?
+
+    func update(level: LogLevel, privateData: Bool) throws {}
+    func append(_ level: LogLevel, message: String, category: LoggerCategory?) {
+        self.category = category
+    }
+    func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] { [] }
+    func flush() {}
 }

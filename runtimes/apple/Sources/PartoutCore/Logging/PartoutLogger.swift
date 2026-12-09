@@ -44,7 +44,7 @@ public struct PartoutLogger: Sendable {
 
     public func appendLog(_ level: LogLevel, message: String) {
         guard level <= maxLevel else { return }
-        backend?.append(level, message: message)
+        backend?.append(level, message: message, category: nil)
     }
 }
 

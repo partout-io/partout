@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
+const partout_c = @import("partout_c");
 const hooks = @import("../controller_hooks.zig");
 const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 const platform_target = @import("builtin");
@@ -456,7 +457,7 @@ test "unconnected UDP falls back to IPv4 and connected sockets are attempted onc
 
 test "inactive platform monitoring updates state without logging" {
     const Capture = struct {
-        fn log(raw: ?*anyopaque, _: ?[*:0]const u8, _: c_int, _: [*:0]const u8) callconv(.c) void {
+        fn log(raw: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, _: [*:0]const u8) callconv(.c) void {
             const count: *usize = @ptrCast(@alignCast(raw orelse return));
             count.* += 1;
         }

@@ -5,7 +5,6 @@
 /// One process-wide native logger, initialized at application or tunnel startup.
 public final class NativeLoggingBackend: LoggingBackend, Sendable {
     public let url: URL
-    private static let destination = OSLogDestination(.core)
 
     public init(url: URL, options: LoggingOptions, privateData: Bool = false) throws {
         self.url = url
@@ -19,10 +18,11 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
                 max_history_lines: max(1, options.maxBufferedLines),
                 max_history_bytes: 0,
                 max_age_seconds: options.maxAge == nil ? nil : agePointer,
-                callback: { _, profileId, rawLevel, message in
+                callback: { _, rawLevel, context, message in
                     guard let level = LogLevel(rawValue: Int(rawLevel)), let message else { return }
-                    let id = profileId.flatMap { UUID(uuidString: String(cString: $0)) }
-                    NativeLoggingBackend.destination.append(level, NativeLoggingBackend.formatted(String(cString: message), profileId: id))
+                    let id = context?.pointee.profile_id.flatMap { UUID(uuidString: String(cString: $0)) }
+                    let category = context?.pointee.category.map { LoggerCategory(rawValue: String(cString: $0)) } ?? .core
+                    OSLogDestination(category).append(level, NativeLoggingBackend.formatted(String(cString: message), profileId: id))
                 },
                 ctx: nil
             )
@@ -39,8 +39,17 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
-    public func append(_ level: LogLevel, message: String) {
-        message.withCString { partout_log_append(Int32(level.rawValue), $0) }
+    public func append(_ level: LogLevel, message: String, category: LoggerCategory? = nil) {
+        message.withCString { message in
+            if let category {
+                category.rawValue.withCString { category in
+                    var context = partout_log_context(profile_id: nil, category: category)
+                    partout_log_append(Int32(level.rawValue), &context, message)
+                }
+            } else {
+                partout_log_append(Int32(level.rawValue), nil, message)
+            }
+        }
     }
 
     public func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {

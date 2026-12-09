@@ -32,11 +32,12 @@ typedef enum {
 
 /* This callback forwards to the logger from partout_log_init(). */
 // extern bool partout_log_enabled(void);
-extern void partout_log_append(int level, const char *message);
+struct partout_log_context;
+extern void partout_log_append(int level, const struct partout_log_context *_Nullable context, const char *message);
 
 static inline
 void pp_clog(pp_log_level level, const char *message) {
-    partout_log_append(level, message);
+    partout_log_append(level, NULL, message);
 }
 
 /* Use inline rather than #define to make available to Swift. */
@@ -84,7 +85,7 @@ void pp_clog_v(pp_log_level level, const char *fmt, ...) {
     va_start(args, fmt);
     vsnprintf(msg, msg_len, fmt, args);
     va_end(args);
-    partout_log_append(level, msg);
+    partout_log_append(level, NULL, msg);
     pp_free(msg);
 #if !PARTOUT_WINDOWS
     errno = saved_errno;

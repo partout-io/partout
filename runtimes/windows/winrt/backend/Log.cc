@@ -33,7 +33,7 @@ void WriteMessage(partout_log_level level, const char *format, va_list args) noe
             return;
         }
         if (static_cast<int>(level) <= sink.level)
-            sink.callback(sink.ctx, nullptr, level, message.data());
+            sink.callback(sink.ctx, level, nullptr, message.data());
     } catch (...) {
         // Diagnostics must not propagate exceptions to the caller.
     }

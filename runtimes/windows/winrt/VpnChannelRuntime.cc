@@ -372,7 +372,7 @@ void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view mes
     try {
         if (c_log_options.callback) {
             const auto text = to_string(hstring{message});
-            c_log_options.callback(c_log_options.ctx, nullptr, level, text.c_str());
+            c_log_options.callback(c_log_options.ctx, level, nullptr, text.c_str());
         }
     } catch (...) {}
 }

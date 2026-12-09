@@ -12,14 +12,15 @@ std::string message;
 int level = PartoutLogLevelFault;
 unsigned int received = 0;
 
-void Receive(void *context, const char *profile_id, int value, const char *text) {
+void Receive(void *context, int value, const partout_log_context *log_context, const char *text) {
+    const char *profile_id = log_context ? log_context->profile_id : nullptr;
     assert(context == &received && profile_id == nullptr);
     level = value;
     message = text;
     ++received;
 }
 
-void Fail(void *, const char *, int, const char *) {
+void Fail(void *, int, const partout_log_context *, const char *) {
     throw std::runtime_error("Log sink failed");
 }
 
