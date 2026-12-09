@@ -9,12 +9,13 @@ struct PartoutLoggerTests {
     @Test
     func preservesOptionsDefaultsAndWireFormat() throws {
         let defaults = LogOptions()
+        #expect(defaults.format == "%m")
         #expect(defaults.maxLevel == .debug)
         #expect(defaults.maxSize == 0)
         #expect(defaults.maxBufferedLines == 5000)
         #expect(defaults.maxAge == nil)
 
-        let json = Data(#"{"maxLevel":3,"maxSize":1024,"maxBufferedLines":10,"maxAge":60}"#.utf8)
+        let json = Data(#"{"format":"%m","maxLevel":3,"maxSize":1024,"maxBufferedLines":10,"maxAge":60}"#.utf8)
         let options = try JSONDecoder().decode(LogOptions.self, from: json)
         #expect(options == LogOptions(maxLevel: .info, maxSize: 1024, maxBufferedLines: 10, maxAge: 60))
         let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? NSDictionary

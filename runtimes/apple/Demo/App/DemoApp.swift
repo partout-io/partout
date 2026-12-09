@@ -13,6 +13,7 @@ struct DemoApp: App {
             backend = try NativeLoggingBackend(
                 url: Demo.Log.appURL,
                 options: .init(
+                    format: "%t - %m",
                     maxLevel: Demo.Log.maxLevel,
                     maxSize: Demo.Log.maxSize,
                     maxBufferedLines: Demo.Log.maxBufferedLines

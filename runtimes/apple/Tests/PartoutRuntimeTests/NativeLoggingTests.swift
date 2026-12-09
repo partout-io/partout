@@ -7,11 +7,35 @@ import Testing
 
 @Suite(.serialized)
 struct NativeLoggingTests {
+    @Test(arguments: ["%t - %m", "%t - %c %m"])
+    func configuredFormatMatchesPersistedAndLiveText(format: String) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let backend = try NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .init(format: format))
+        let profileId = UUID(uuidString: "abcdef12-1111-1111-1111-111111111111")!
+        backend.append(.info, context: LogContext(profileId: profileId), message: "native")
+        PartoutLogger.register(PartoutLogger(backend: backend))
+        pp_log_id(profileId, .runtime, .info, "swift profile")
+        pp_log_g(.runtime, .info, "swift")
+        backend.flush()
+        let lines = backend.live(sinceLast: 60, maxLevel: .debug)
+        let text = try String(contentsOf: backend.url, encoding: .utf8)
+        #expect(text == lines.map(\.message).joined(separator: "\n") + "\n")
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        for line in lines {
+            #expect(line.message.hasPrefix(formatter.string(from: line.timestamp) + " - "))
+        }
+        #expect(lines.contains { $0.message.hasSuffix(format.contains("%c") ? " - [ABCDEF12] native" : " - native") })
+        #expect(lines.dropLast().last?.message.hasSuffix(format.contains("%c") ? " - [ABCDEF12] swift profile" : " - swift profile") == true)
+        #expect(lines.last?.message.hasSuffix(format.contains("%c") ? " - [GLOBAL] swift" : " - swift") == true)
+    }
+
     @Test
     func retainsCategoryAndProfileContext() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let backend = try NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .init())
+        let backend = try NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .init(format: "%c %m"))
         let context = LogContext(category: "custom", profileId: UUID())
         backend.append(.info, context: context, message: "message")
         let line = try #require(backend.live(sinceLast: 60, maxLevel: .debug).last)
@@ -125,7 +149,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 40, maxBufferedLines: 1))
+        let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 6, maxBufferedLines: 1))
         try backend.update(level: .debug, privateData: true)
         backend.append(.info, message: "first")
         backend.append(.info, message: "second")
