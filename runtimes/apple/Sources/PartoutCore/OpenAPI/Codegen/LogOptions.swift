@@ -5,9 +5,11 @@
 // https://openapi-generator.tech
 //
 
-/** Local logging limits. Swift initialization defaults to debug, 0 file bytes, 5000 history entries, and no maximum age. */
+/** Local logging settings. */
 public struct LogOptions: Sendable, Codable, Hashable {
 
+    /** Log line format shared by persisted and live output. */
+    public var format: String
     /** Optional maximum age in seconds of archived files and live history. */
     public var maxAge: Double?
     /** Maximum retained live-history entries (at least one). */
@@ -16,7 +18,8 @@ public struct LogOptions: Sendable, Codable, Hashable {
     /** Maximum file size in bytes; zero uses the native default. */
     public var maxSize: ModelUInt64
 
-    public init(maxAge: Double? = nil, maxBufferedLines: Int, maxLevel: LogLevel, maxSize: ModelUInt64) {
+    public init(format: String, maxAge: Double? = nil, maxBufferedLines: Int, maxLevel: LogLevel, maxSize: ModelUInt64) {
+        self.format = format
         self.maxAge = maxAge
         self.maxBufferedLines = maxBufferedLines
         self.maxLevel = maxLevel

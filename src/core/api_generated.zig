@@ -1211,6 +1211,7 @@ pub const LogLine = struct {
 };
 
 pub const LogOptions = struct {
+    format: []const u8 = "",
     max_age: ?f64 = null,
     max_buffered_lines: i32 = 0,
     max_level: LogLevel,
@@ -1234,14 +1235,15 @@ pub const LogOptions = struct {
     pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogOptions {
         resetJsonErrorInfo(error_info);
         const object = objectValue(value) orelse return error.InvalidModel;
-        const explicit_2 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
-        var owns_explicit_2 = true;
-        errdefer if (owns_explicit_2) deinitJson(LogLevel, allocator, &explicit_2);
+        const explicit_3 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
+        var owns_explicit_3 = true;
+        errdefer if (owns_explicit_3) deinitJson(LogLevel, allocator, &explicit_3);
         var result = LogOptions{
-            .max_level = explicit_2,
+            .max_level = explicit_3,
         };
-        owns_explicit_2 = false;
+        owns_explicit_3 = false;
         errdefer result.deinit(allocator);
+        result.format = try parseJsonField([]const u8, allocator, object, "format", error_info);
         result.max_age = try parseOptionalJsonField(f64, allocator, object, "maxAge", error_info);
         result.max_buffered_lines = try parseJsonField(i32, allocator, object, "maxBufferedLines", error_info);
         result.max_size = try parseJsonField(u64, allocator, object, "maxSize", error_info);
@@ -1255,6 +1257,7 @@ pub const LogOptions = struct {
     }
 
     pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
+        deinitJson([]const u8, allocator, &self.format);
         if (self.max_age) |*value| deinitJson(f64, allocator, value);
         deinitJson(i32, allocator, &self.max_buffered_lines);
         deinitJson(LogLevel, allocator, &self.max_level);
@@ -1263,6 +1266,8 @@ pub const LogOptions = struct {
 
     pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
         try jw.beginObject();
+        try jw.objectField("format");
+        try writeJson(jw, self.format);
         if (self.max_age) |value| {
             try jw.objectField("maxAge");
             try writeJson(jw, value);

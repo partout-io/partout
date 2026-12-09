@@ -30,8 +30,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * Local logging limits. Swift initialization defaults to debug, 0 file bytes, 5000 history entries, and no maximum age.
+ * Local logging settings.
  *
+ * @param format Log line format shared by persisted and live output.
  * @param maxBufferedLines Maximum retained live-history entries (at least one).
  * @param maxLevel 
  * @param maxSize Maximum file size in bytes; zero uses the native default.
@@ -40,6 +41,10 @@ import kotlinx.serialization.Contextual
 @Serializable
 
 data class LogOptions (
+
+    /* Log line format shared by persisted and live output. */
+    @SerialName(value = "format")
+    val format: kotlin.String,
 
     /* Maximum retained live-history entries (at least one). */
     @SerialName(value = "maxBufferedLines")

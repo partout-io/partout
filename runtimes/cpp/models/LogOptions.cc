@@ -48,7 +48,7 @@ bool LogOptions::operator==(const LogOptions& other) const
 {
     return
 
-    maxAge == other.maxAge && maxBufferedLines == other.maxBufferedLines && maxLevel == other.maxLevel && maxSize == other.maxSize;
+    format == other.format && maxAge == other.maxAge && maxBufferedLines == other.maxBufferedLines && maxLevel == other.maxLevel && maxSize == other.maxSize;
 }
 
 bool LogOptions::operator!=(const LogOptions& other) const
@@ -59,6 +59,8 @@ bool LogOptions::operator!=(const LogOptions& other) const
 void to_json(nlohmann::json& j, const LogOptions& o)
 {
     j = nlohmann::json::object();
+
+        j["format"] = o.format;
     if (o.maxAge.has_value())
         j["maxAge"] = o.maxAge.value();
 
@@ -74,6 +76,7 @@ void from_json(const nlohmann::json& j, LogOptions& o)
 {
     if (!j.is_object()) throw std::invalid_argument("Expected LogOptions object");
     LogOptions parsed{};
+    ReadJsonValue(j.at("format"), parsed.format);
 
     if (j.find("maxAge") != j.end() && !j.at("maxAge").is_null()) {
         double temporary_maxAge;

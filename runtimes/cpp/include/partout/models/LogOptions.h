@@ -12,13 +12,14 @@
 /*
  * LogOptions.h
  *
- * Local logging limits. Swift initialization defaults to debug, 0 file bytes, 5000 history entries, and no maximum age.
+ * Local logging settings.
  */
 
 #ifndef LogOptions_H_
 #define LogOptions_H_
 
 #include <partout/models/Helpers.h>
+#include <string>
 #include <partout/models/LogLevel.h>
 #include <optional>
 
@@ -28,6 +29,7 @@ namespace Partout::Models
 struct  LogOptions
 {
 
+    std::string format;
     std::optional<double> maxAge;
     int32_t maxBufferedLines;
     Partout::Models::LogLevel maxLevel;
