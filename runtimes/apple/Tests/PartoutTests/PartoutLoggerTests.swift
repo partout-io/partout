@@ -33,11 +33,9 @@ struct PartoutLoggerTests {
     }
 
     @Test
-    func filtersBeforeEvaluatingAndPreservesFormatting() throws {
+    func filtersBeforeEvaluatingAndPreservesContext() throws {
         let backend = MemoryLoggingBackend()
-        let logger = PartoutLogger(backend: backend, maxLevel: .info, willPrint: {
-            "[\($0.profileId?.uuidString ?? "GLOBAL")] \($1)"
-        })
+        let logger = PartoutLogger(backend: backend, maxLevel: .info)
         var evaluated = false
         func message() -> String {
             evaluated = true
@@ -49,7 +47,8 @@ struct PartoutLoggerTests {
         logger.log(PartoutLoggerContext(profileId), .runtime, .info, message())
         #expect(evaluated)
         let lines = backend.live(sinceLast: 60, maxLevel: .debug)
-        #expect(lines.map(\.message) == ["[\(profileId.uuidString)] redacted"])
+        #expect(lines.map(\.message) == ["redacted"])
+        #expect(lines.first?.context?.profileId == profileId)
     }
 }
 

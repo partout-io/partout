@@ -23,7 +23,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     logsSnapshots: false
                 ),
                 defaults: Demo.tunnelDefaults,
-                logsPrivateData: false,
                 cacheDir: FileManager.default.temporaryDirectory.path(),
                 minDataCountDelta: 0
             )
@@ -36,9 +35,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     maxSize: Demo.Log.maxSize,
                     maxBufferedLines: Demo.Log.maxBufferedLines
                 ),
-                privateData: true
+                privateData: false
             )
-            PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: true))
+            PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: false))
 
             let ctx = PartoutLoggerContext(profile.id)
             self.ctx = ctx

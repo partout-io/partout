@@ -23,23 +23,18 @@ public struct PartoutLoggerContext: Sendable {
 
 /// Swift formatting/redaction settings and access to the logging backend.
 public struct PartoutLogger: Sendable {
-    public typealias PrintFunction = @Sendable (PartoutLoggerContext, String) -> String
-
     public let backend: (any LoggingBackend)?
-    public let willPrint: PrintFunction
     public private(set) var maxLevel: LogLevel
     public private(set) var logsPrivateData: Bool
 
     public init(
         backend: (any LoggingBackend)? = nil,
         maxLevel: LogLevel = .debug,
-        logsPrivateData: Bool = false,
-        willPrint: @escaping PrintFunction = { $1 }
+        logsPrivateData: Bool = false
     ) {
         self.backend = backend
         self.maxLevel = maxLevel
         self.logsPrivateData = logsPrivateData
-        self.willPrint = willPrint
     }
 
     public func appendLog(_ level: LogLevel, message: String) {
