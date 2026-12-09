@@ -10,7 +10,7 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
     private var level: LogLevel
     private var privateData = false
 
-    public init(url: URL = URL(fileURLWithPath: "unused"), options: LoggingOptions = .init(maxLevel: .debug, maxSize: 0, maxBufferedLines: 5000)) {
+    public init(url: URL = URL(fileURLWithPath: "unused"), options: LoggingOptions = .init()) {
         self.url = url
         self.options = options
         level = options.maxLevel

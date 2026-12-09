@@ -14,9 +14,9 @@ public struct LoggingOptions: Codable, Sendable {
     public let maxAge: TimeInterval?
 
     public init(
-        maxLevel: LogLevel,
-        maxSize: UInt64,
-        maxBufferedLines: Int,
+        maxLevel: LogLevel = .debug,
+        maxSize: UInt64 = 0,
+        maxBufferedLines: Int = 5000,
         maxAge: TimeInterval? = nil
     ) {
         self.maxLevel = maxLevel
