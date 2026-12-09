@@ -158,14 +158,8 @@ pub fn writeCString(level: Level, message: [*:0]const u8) void {
 /// Forwards borrowed strings with explicit identity, without changing thread context.
 /// A null profile ID denotes a global record. Strings live through the callback.
 pub fn writeCStringWithProfile(profile_id: ?[*:0]const u8, level: Level, message: [*:0]const u8) void {
-    const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
-    var line = currentLogLine(@backingInt(level), std.mem.span(message));
-    line.context = null;
-    if (profile_id) |id| {
-        const value = std.mem.span(id);
-        if (value.len == uuid.string_length) line.context = .{ .profile_id = value[0..uuid.string_length].* };
-    }
-    dispatch.emit(line, null);
+    const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = null };
+    partoutLogAppend(@backingInt(level), &context, message);
 }
 
 pub fn writeAndFailDebug(message: [:0]const u8) void {
