@@ -1135,3 +1135,16 @@ test "live history owns category strings and counts their bytes" {
     try logger.reset(std.testing.io);
     try std.testing.expectEqual(@as(usize, 0), logger.history_bytes);
 }
+
+test "category history cleans up after allocation failures" {
+    const Test = struct {
+        fn run(allocator: std.mem.Allocator) !void {
+            var logger = try logging.LocalLogger.init(allocator, .{ .max_history_lines = 1 });
+            defer logger.deinit();
+            _ = try logger.append(.{ .context = .{ .category = "first" }, .level = .info, .message = "one" });
+            _ = try logger.append(.{ .context = .{ .category = "second" }, .level = .info, .message = "two" });
+            try logger.reset(std.testing.io);
+        }
+    };
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, Test.run, .{});
+}

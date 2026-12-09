@@ -250,12 +250,21 @@ fn partoutLogAppend(
     const dispatch = dispatchForLevel(level) orelse return;
     var line = currentLogLine(level, std.mem.span(message));
     if (context) |value| {
-        var log_context: api.LogContext = .{ .category = if (value.category) |category| std.mem.span(category) else null };
+        var log_context: api.LogContext = .{};
+        if (value.category) |category| {
+            log_context.category = std.mem.span(category);
+        }
         if (value.profile_id) |id| {
             const profile_id = std.mem.span(id);
-            if (profile_id.len == uuid.string_length) log_context.profile_id = profile_id[0..uuid.string_length].*;
+            if (profile_id.len == uuid.string_length) {
+                log_context.profile_id = profile_id[0..uuid.string_length].*;
+            }
         }
-        line.context = if (log_context.category != null or log_context.profile_id != null) log_context else null;
+
+        line.context = null;
+        if (log_context.category != null or log_context.profile_id != null) {
+            line.context = log_context;
+        }
     }
     dispatch.emit(line);
 }
@@ -459,8 +468,11 @@ pub const LocalLogger = struct {
     }
 
     fn historySize(line: api.LogLine) usize {
-        const category = if (line.context) |context| context.category orelse "" else "";
-        return line.message.len + category.len;
+        var category_len: usize = 0;
+        if (line.context) |context| {
+            if (context.category) |category| category_len = category.len;
+        }
+        return line.message.len + category_len;
     }
 
     fn trimHistory(self: *LocalLogger, now_ms: i64) void {
