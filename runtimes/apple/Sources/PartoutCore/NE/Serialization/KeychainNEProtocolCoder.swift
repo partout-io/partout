@@ -14,7 +14,7 @@ public struct KeychainNEProtocolCoder: NEProtocolCoder {
         }
     }
 
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let tunnelBundleIdentifier: String
 
@@ -25,7 +25,7 @@ public struct KeychainNEProtocolCoder: NEProtocolCoder {
     private let legacyOptions: LegacyOptions?
 
     public init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         tunnelBundleIdentifier: String,
         coder: ProfileCoder,
         keychain: Keychain,

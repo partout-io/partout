@@ -4,13 +4,15 @@
 
 @preconcurrency import OSLog
 
-/// One process-wide native logger, initialized at application or tunnel startup.
+/// Apple adapter for the process-wide native logger.
 public final class NativeLoggingBackend: LoggingBackend, Sendable {
-    public let url: URL
+    private let url: URL
     private let persists: Bool
 
-    private static let loggerLock = SemaphoreMutex()
-    nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
+    public static func configure(url: URL, options: LogOptions, privateData: Bool = false) {
+        let backend = NativeLoggingBackend(url: url, options: options, privateData: privateData)
+        PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
+    }
 
     public init(url: URL, options: LogOptions, privateData: Bool = false) {
         self.url = url
@@ -95,17 +97,8 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
             LoggerCategory(rawValue: String(cString: $0))
         } ?? .core
         let text = String(cString: message)
-        NativeLoggingBackend.osLogger(for: category)
+        Logger(subsystem: PartoutCore.identifier, category: category.rawValue)
             .log(level: level.osLogType, "\(text, privacy: .public)")
-    }
-
-    private static func osLogger(for category: LoggerCategory) -> Logger {
-        loggerLock.lock()
-        defer { loggerLock.unlock() }
-        if let logger = loggers[category] { return logger }
-        let logger = Logger(subsystem: PartoutCore.identifier, category: category.rawValue)
-        loggers[category] = logger
-        return logger
     }
 }
 

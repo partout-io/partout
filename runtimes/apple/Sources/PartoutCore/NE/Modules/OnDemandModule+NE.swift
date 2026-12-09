@@ -5,7 +5,7 @@
 import NetworkExtension
 
 extension OnDemandModule {
-    func neRules(_ ctx: PartoutLoggerContext) -> [NEOnDemandRule] {
+    func neRules(_ ctx: LogContext) -> [NEOnDemandRule] {
         var rules: [NEOnDemandRule] = []
 
         // Apply exceptions (unless .any)

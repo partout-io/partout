@@ -8,7 +8,7 @@ import SwiftUI
 @main
 struct DemoApp: App {
     init() {
-        let backend = NativeLoggingBackend(
+        NativeLoggingBackend.configure(
             url: Demo.Log.appURL,
             options: .withDefaults(
                 format: "%t - %m",
@@ -18,7 +18,6 @@ struct DemoApp: App {
             ),
             privateData: true
         )
-        PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: true))
     }
 
     var body: some Scene {

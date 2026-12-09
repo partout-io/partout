@@ -12,7 +12,7 @@ final class NetworkMonitor: @unchecked Sendable {
         case betterPath
     }
 
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let monitor: NWPathMonitor
 
@@ -30,7 +30,7 @@ final class NetworkMonitor: @unchecked Sendable {
 
     private var previousPathPreference: NetworkPathPreference?
 
-    init(_ ctx: PartoutLoggerContext) {
+    init(_ ctx: LogContext) {
         self.ctx = ctx
         monitor = NWPathMonitor()
         monitorQueue = DispatchQueue(label: "NetworkMonitor")

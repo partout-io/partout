@@ -93,7 +93,7 @@ extension Error {
 
 extension PartoutError: CustomDebugStringConvertible, SensitiveDebugStringConvertible {
     public var debugDescription: String {
-        debugDescription(withSensitiveData: PartoutLogger.default.logsPrivateData)
+        debugDescription(withSensitiveData: PartoutLogger.shared.logsPrivateData)
     }
 
     public func debugDescription(withSensitiveData: Bool) -> String {

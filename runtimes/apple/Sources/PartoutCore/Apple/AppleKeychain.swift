@@ -4,7 +4,7 @@
 
 /// The Apple Keychain.
 public final class AppleKeychain: Keychain {
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let group: String?
 
@@ -19,7 +19,7 @@ public final class AppleKeychain: Keychain {
      - Precondition: Proper App Group entitlements (if group is non-nil).
      **/
     init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         group: String?,
         service: String? = nil
     ) {
@@ -28,14 +28,14 @@ public final class AppleKeychain: Keychain {
         self.service = service
     }
 
-    public convenience init(_ ctx: PartoutLoggerContext, group: String?) {
+    public convenience init(_ ctx: LogContext, group: String?) {
         if let group {
             precondition(!group.isEmpty, "Group must not be empty")
         }
         self.init(ctx, group: group, service: nil)
     }
 
-    public convenience init(_ ctx: PartoutLoggerContext, service: String) {
+    public convenience init(_ ctx: LogContext, service: String) {
         precondition(!service.isEmpty, "Service must not be empty")
         self.init(ctx, group: nil, service: service)
     }

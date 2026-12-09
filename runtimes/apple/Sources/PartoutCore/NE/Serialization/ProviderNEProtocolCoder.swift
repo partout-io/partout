@@ -6,7 +6,7 @@ import NetworkExtension
 
 /// ``NEProtocolCoder`` encoding to and from a `NETunnelProviderProtocol.providerConfiguration`.
 public struct ProviderNEProtocolCoder: NEProtocolCoder {
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let tunnelBundleIdentifier: String
 
@@ -15,7 +15,7 @@ public struct ProviderNEProtocolCoder: NEProtocolCoder {
     private let uid: Int
 
     public init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         tunnelBundleIdentifier: String,
         coder: ProfileCoder,
         uid: Int

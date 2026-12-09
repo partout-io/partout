@@ -2,6 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
+extension LogContext {
+    public static let global = LogContext()
+}
+
 /// Logs to the context of a ``Profile``.
 public func pp_log_id(
     _ profileId: Profile.ID?,
@@ -9,10 +13,7 @@ public func pp_log_id(
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    let ctx: PartoutLoggerContext = profileId.map {
-        PartoutLoggerContext($0)
-    } ?? .global
-    pp_log(ctx, category, level, message())
+    pp_log(LogContext(profileId: profileId), category, level, message())
 }
 
 /// Logs to the global context.
@@ -26,22 +27,16 @@ public func pp_log_g(
 
 /// Logs to a specific context.
 public func pp_log(
-    _ ctx: PartoutLoggerContext,
+    _ ctx: LogContext,
     _ category: LoggerCategory,
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    ctx.logger.log(ctx, category, level, message())
-}
-
-extension PartoutLogger {
-    func log(
-        _ ctx: PartoutLoggerContext,
-        _ category: LoggerCategory,
-        _ level: LogLevel,
-        _ message: @autoclosure () -> String
-    ) {
-        guard level <= maxLevel else { return }
-        backend?.append(level, context: LogContext(category: category.rawValue, profileId: ctx.profileId), message: message())
-    }
+    var context = ctx
+    context.category = category.rawValue
+    PartoutLogger.shared.appendLog(
+        level,
+        context: context,
+        message: message()
+    )
 }

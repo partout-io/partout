@@ -8,7 +8,7 @@ import PartoutRuntime
 extension NSObject: @retroactive @unchecked Sendable {}
 
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
-    private var ctx: PartoutLoggerContext?
+    private var ctx: LogContext?
 
     private var runtime: PartoutProviderRuntime?
 
@@ -27,7 +27,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 minDataCountDelta: 0
             )
 
-            let backend = NativeLoggingBackend(
+            NativeLoggingBackend.configure(
                 url: Demo.Log.tunnelURL,
                 options: .withDefaults(
                     format: "%t - %c %m",
@@ -37,9 +37,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 ),
                 privateData: false
             )
-            PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: false))
 
-            let ctx = PartoutLoggerContext(profile.id)
+            let ctx = LogContext(profileId: profile.id)
             self.ctx = ctx
 
             try await runtime?.startTunnel()
@@ -75,7 +74,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
 private extension PacketTunnelProvider {
     func flushLog() {
-        PartoutLogger.default.backend?.flush()
+        PartoutLogger.shared.flush()
         Task {
             try? await Task.sleep(milliseconds: Demo.Log.saveInterval)
             flushLog()

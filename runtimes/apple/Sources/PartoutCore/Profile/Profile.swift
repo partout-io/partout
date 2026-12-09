@@ -208,7 +208,7 @@ public enum ProfilesEvent: Sendable {
 
 extension Profile {
     public func log(_ category: LoggerCategory, _ level: LogLevel, withPreamble preamble: String) {
-        let ctx = PartoutLoggerContext(id)
+        let ctx = LogContext(profileId: id)
         pp_log(ctx, category, level, "\(preamble)")
         pp_log(ctx, category, level, "\tID: \(id)")
         pp_log(ctx, category, level, "\tName: \(name)")
@@ -218,7 +218,7 @@ extension Profile {
         pp_log(ctx, category, level, "\tModules:")
         modules.forEach {
             let moduleDescription = LoggableModule(ctx, $0)
-                .debugDescription(withSensitiveData: ctx.logger.logsPrivateData)
+                .asSensitive()
 
             pp_log(ctx, category, level, "\t\t\(isActiveModule(withId: $0.id) ? "+" : "-") \(type(of: $0)): \(moduleDescription)")
         }
