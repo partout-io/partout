@@ -68,14 +68,19 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         do {
             let milliseconds = Date(timeIntervalSinceNow: -sinceLast).timeIntervalSince1970 * 1000
             guard milliseconds.isFinite,
-                  milliseconds >= Double(Int64.min), milliseconds < Double(Int64.max) else {
+                  milliseconds >= Double(Int64.min),
+                  milliseconds < Double(Int64.max) else {
                 throw PartoutError(.invalidValue)
             }
-            guard let pointer = partout_log_live(Int64(milliseconds), Int32(maxLevel.rawValue)) else {
+            guard let pointer = partout_log_live(
+                Int64(milliseconds), Int32(maxLevel.rawValue)
+            ) else {
                 throw PartoutError(.decoding)
             }
             defer { free(pointer) }
-            return try JSONDecoder().decode([LogLine].self, from: Data(String(cString: pointer).utf8)).map { line in
+            let json = Data(String(cString: pointer).utf8)
+            let data = try JSONDecoder().decode([LogLine].self, from: json)
+            return data.map { line in
                 var line = line
                 line.message = Self.formatted(line.message, profileId: line.context?.profileId)
                 return line
