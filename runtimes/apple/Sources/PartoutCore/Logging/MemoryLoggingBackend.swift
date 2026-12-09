@@ -10,7 +10,11 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
     private var level: LogLevel
     private var privateData = false
 
-    public init(url: URL = URL(fileURLWithPath: "unused"), options: LogOptions = .init(), privateData: Bool = false) {
+    public init(
+        url: URL = URL(fileURLWithPath: "unused"),
+        options: LogOptions = .withDefaults(),
+        privateData: Bool = false
+    ) {
         self.url = url
         self.options = options
         self.privateData = privateData
