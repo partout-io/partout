@@ -31,7 +31,7 @@ pub const Level = enum(c_int) {
 
 /// Logger callback registered by the host application.
 ///
-/// Context and its strings, including the unprefixed message, are borrowed.
+/// Context and its strings, including the formatted message, are borrowed.
 /// A null context or profile UUID denotes a global record.
 const Callback = *const fn (
     ctx: ?*anyopaque,
@@ -80,7 +80,7 @@ var local_logger: ?LocalLogger = null;
 /// Configures global logging state.
 ///
 /// `private_data` records whether callers permit sensitive values in logs.
-/// The optional callback receives the same processed text as local storage.
+/// The output callback receives the configured line format without a newline.
 /// Flush before reinitializing; initialization replaces the local queue.
 pub fn init(
     options: LocalLogger.Options,
@@ -333,8 +333,8 @@ fn dispatchForLevel(level: c_int) ?LogDispatch {
     return log_dispatch;
 }
 
-// A dispatch is a snapshot of callback ownership and privacy. Formatting and
-// callbacks run without the mutex.
+// A dispatch is a snapshot of callback ownership and privacy.
+// Callbacks run without the mutex.
 const LogDispatch = struct {
     generation: u64 = 0,
     private_data: bool = false,
@@ -343,12 +343,9 @@ const LogDispatch = struct {
 
     /// The borrowed message must have a trailing NUL for the C callback.
     fn emit(self: LogDispatch, record: api.LogLine) void {
-        mutex.lock();
-        // Formatting may reinitialize logging; do not enqueue stale private text.
-        if (self.generation == log_dispatch.generation) {
-            if (local_logger) |*logger| _ = logger.append(record) catch false;
-        }
-        mutex.unlock();
+        const formatted = self.appendAndFormat(record);
+        defer if (formatted) |text| std.heap.c_allocator.free(text);
+
         // Host code can reenter logging. Storage failures must not suppress it.
         const callback = self.callback orelse return;
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
@@ -362,8 +359,29 @@ const LogDispatch = struct {
                 profile_id = &terminated_id;
             }
         }
-        const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = if (category) |value| value.ptr else null };
-        callback(self.callback_ctx, record.level.raw(), if (profile_id != null or category != null) &context else null, record.message.ptr[0..record.message.len :0].ptr);
+        const context: partout_c.partout_log_context = .{
+            .profile_id = profile_id,
+            .category = if (category) |value| value.ptr else null,
+        };
+        const callback_context = if (profile_id != null or category != null) &context else null;
+        const message: [*:0]const u8 = if (formatted) |text|
+            @ptrCast(text.ptr)
+        else
+            record.message.ptr[0..record.message.len :0].ptr;
+        callback(self.callback_ctx, record.level.raw(), callback_context, message);
+    }
+
+    fn appendAndFormat(self: LogDispatch, record: api.LogLine) ?[]u8 {
+        mutex.lock();
+        defer mutex.unlock();
+        // Argument formatting may have reinitialized logging; do not persist stale records.
+        if (self.generation != log_dispatch.generation) return null;
+        const logger = if (local_logger) |*value| value else return null;
+        _ = logger.append(record) catch false;
+
+        // The default format can borrow the original, already terminated message.
+        if (self.callback == null or std.mem.eql(u8, logger.options.format, "%m")) return null;
+        return logger.formatLine(std.heap.c_allocator, record, 0) catch null;
     }
 };
 
@@ -382,12 +400,11 @@ pub const LocalLogger = struct {
     file_offset: u64 = 0,
 
     const Format = struct {
-        const global_profile = "GLOBAL";
-        const record = "{d} [{s}] [{s}] {s}\n";
         const archive = "{s}.{d}.{s}";
     };
 
     pub const Options = struct {
+        format: []const u8 = "%m",
         max_level: Level = .info,
         max_pending_bytes: usize = 256 * 1024,
         max_file_bytes: u64 = 5 * 1024 * 1024,
@@ -401,11 +418,14 @@ pub const LocalLogger = struct {
         if (options.max_pending_bytes == 0 or options.max_file_bytes == 0 or
             options.max_history_lines == 0 or options.max_history_bytes == 0)
             return error.InvalidOptions;
-        return .{ .allocator = allocator, .options = options };
+        var owned_options = options;
+        owned_options.format = try allocator.dupe(u8, options.format);
+        return .{ .allocator = allocator, .options = owned_options };
     }
 
     /// Does not implicitly flush; flush before replacing the logger.
     pub fn deinit(self: *LocalLogger) void {
+        self.allocator.free(self.options.format);
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.deinit(self.allocator);
         for (self.history.items) |line| line.deinit(self.allocator);
@@ -431,16 +451,9 @@ pub const LocalLogger = struct {
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
-        const level: Level = @fromBackingInt(@intCast(record.level.raw()));
         if (record.level.raw() > @backingInt(self.options.max_level)) return false;
         if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
-        var profile: []const u8 = Format.global_profile;
-        if (record.context) |*context| {
-            if (context.profile_id) |*id| profile = id[0..8];
-        }
-        const text = try self.allocator.print(Format.record, .{
-            record.timestamp_ms, @tagName(level), profile, record.message,
-        });
+        const text = try self.formatLine(self.allocator, record, '\n');
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
@@ -465,6 +478,52 @@ pub const LocalLogger = struct {
         try self.pending.append(self.allocator, text);
         self.pending_bytes += text.len;
         return true;
+    }
+
+    fn formatLine(
+        self: *const LocalLogger,
+        allocator: std.mem.Allocator,
+        line: api.LogLine,
+        terminator: ?u8,
+    ) ![]u8 {
+        var output: std.Io.Writer.Allocating = .init(allocator);
+        defer output.deinit();
+        const writer = &output.writer;
+        var remaining = self.options.format;
+        while (remaining.len > 0) {
+            const token = if (remaining.len >= 2 and remaining[0] == '%') remaining[1] else 0;
+            switch (token) {
+                't' => {
+                    var time: [9]u8 = undefined;
+                    if (!portable_c.pp_time_local_hms(@divFloor(line.timestamp_ms, 1000), &time)) return error.InvalidTimestamp;
+                    writer.writeAll(time[0..8]) catch return error.OutOfMemory;
+                },
+                'u' => writer.print("{d}", .{line.timestamp_ms}) catch return error.OutOfMemory,
+                'l' => {
+                    const level: Level = @fromBackingInt(@intCast(line.level.raw()));
+                    writer.writeAll(@tagName(level)) catch return error.OutOfMemory;
+                },
+                'c' => {
+                    const profile_id = if (line.context) |context| context.profile_id else null;
+                    if (profile_id) |id| {
+                        var prefix = id[0..8].*;
+                        for (&prefix) |*ch| ch.* = std.ascii.toUpper(ch.*);
+                        writer.print("[{s}]", .{prefix}) catch return error.OutOfMemory;
+                    } else {
+                        writer.writeAll("[GLOBAL]") catch return error.OutOfMemory;
+                    }
+                },
+                'm' => writer.writeAll(line.message) catch return error.OutOfMemory,
+                else => {
+                    writer.writeByte(remaining[0]) catch return error.OutOfMemory;
+                    remaining = remaining[1..];
+                    continue;
+                },
+            }
+            remaining = remaining[2..];
+        }
+        if (terminator) |byte| writer.writeByte(byte) catch return error.OutOfMemory;
+        return output.toOwnedSlice();
     }
 
     fn historySize(line: api.LogLine) usize {
@@ -502,10 +561,16 @@ pub const LocalLogger = struct {
     pub fn liveJSON(self: *LocalLogger, allocator: std.mem.Allocator, since_ms: i64, max_level: Level, now_ms: i64) ![:0]u8 {
         self.trimHistory(now_ms);
         var lines: std.ArrayList(api.LogLine) = .empty;
-        defer lines.deinit(allocator);
+        defer {
+            for (lines.items) |line| allocator.free(line.message);
+            lines.deinit(allocator);
+        }
         for (self.history.items) |line| {
             if (line.timestamp_ms < since_ms or line.level.raw() > @backingInt(max_level)) continue;
-            try lines.append(allocator, line);
+            var output = line;
+            output.message = try self.formatLine(allocator, line, null);
+            errdefer allocator.free(output.message);
+            try lines.append(allocator, output);
         }
         return util.encodeJsonValueZ(allocator, lines.items);
     }

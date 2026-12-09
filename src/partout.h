@@ -44,7 +44,7 @@ typedef struct partout_log_context {
 } partout_log_context;
 
 /* Runtime output callback, invoked synchronously with severity and message.
- * ctx is options.ctx. context is optional; no prefix is added to message.
+ * ctx is options.ctx. context is optional; message uses options.format without a newline.
  * Context and strings are borrowed until the callback returns. Forward to the output API,
  * not back to partout_log_append (which would invoke this callback again). */
 typedef void (*partout_logger_cb)(void *ctx, int level, const partout_log_context *context, const char *message);

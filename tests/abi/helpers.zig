@@ -15,7 +15,8 @@ const LoggingOptions = partout_c.partout_log_options;
 test "ABI structs stay C-sized" {
     try std.testing.expect(@offsetOf(LoggingOptions, "level") == 0);
     try std.testing.expect(@offsetOf(LoggingOptions, "private_data") == @sizeOf(c_int));
-    try std.testing.expect(@offsetOf(LoggingOptions, "max_file_bytes") == std.mem.alignForward(usize, @sizeOf(c_int) + @sizeOf(bool), @alignOf(u64)));
+    try std.testing.expect(@offsetOf(LoggingOptions, "format") == std.mem.alignForward(usize, @sizeOf(c_int) + @sizeOf(bool), @alignOf(?*anyopaque)));
+    try std.testing.expect(@offsetOf(LoggingOptions, "max_file_bytes") == std.mem.alignForward(usize, @offsetOf(LoggingOptions, "format") + @sizeOf(?*anyopaque), @alignOf(u64)));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_history_lines") == @offsetOf(LoggingOptions, "max_file_bytes") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_history_bytes") == @offsetOf(LoggingOptions, "max_history_lines") + @sizeOf(usize));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_age_seconds") == @offsetOf(LoggingOptions, "max_history_bytes") + @sizeOf(usize));
