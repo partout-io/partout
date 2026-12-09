@@ -557,17 +557,15 @@ pub const LocalLogger = struct {
     /// Allocated JSON array of chronological records, independent of pending writes.
     pub fn liveJSON(self: *LocalLogger, allocator: std.mem.Allocator, since_ms: i64, max_level: Level, now_ms: i64) ![:0]u8 {
         self.trimHistory(now_ms);
+        var arena = std.heap.ArenaAllocator.init(allocator);
+        defer arena.deinit();
+        const temporary = arena.allocator();
         var lines: std.ArrayList(api.LogLine) = .empty;
-        defer {
-            for (lines.items) |line| allocator.free(line.message[0..line.message.len :0]);
-            lines.deinit(allocator);
-        }
         for (self.history.items) |line| {
             if (line.timestamp_ms < since_ms or line.level.raw() > @backingInt(max_level)) continue;
             var output = line;
-            output.message = try self.formatLine(allocator, line);
-            errdefer allocator.free(output.message[0..output.message.len :0]);
-            try lines.append(allocator, output);
+            output.message = try self.formatLine(temporary, line);
+            try lines.append(temporary, output);
         }
         return util.encodeJsonValueZ(allocator, lines.items);
     }

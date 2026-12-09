@@ -175,7 +175,7 @@ test "profile modules log active and inactive prefixes" {
     try std.testing.expect(ProfileLogger.saw_active_on_demand);
 }
 
-test "default format forwards Swift and C messages unchanged" {
+test "default format forwards sentinel and C messages unchanged" {
     logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
     defer logging.deinit();
     logging.write(.notice, "sentinel message");
@@ -292,16 +292,17 @@ test "sensitive values use the policy captured by writef" {
     );
 }
 
-test "writef dispatches with the same state used to prepare arguments" {
+test "writef discards records when argument formatting replaces logging" {
     CapturingLogger.reset();
     ReplacementLogger.reset();
     logging.init(.{ .max_level = .debug }, true, CapturingLogger.log, null);
     defer logging.deinit();
 
+    CapturingLogger.reset();
     logging.writef(.debug, "{s}", .{ReconfiguringValue{}});
 
     try std.testing.expectEqualStrings(
-        "secret",
+        "",
         CapturingLogger.lastMessage(),
     );
     try std.testing.expect(ReplacementLogger.saw_initialization);
