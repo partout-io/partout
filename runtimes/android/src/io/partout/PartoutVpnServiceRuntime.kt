@@ -246,7 +246,7 @@ class PartoutVpnServiceRuntime(
 
     private fun initializePartoutIfNeeded(logsPrivateData: Boolean) {
         if (isPartoutInitialized) return
-        wrapper.partoutInit(logTag, logsPrivateData)
+        wrapper.partoutLogInit(logTag, logsPrivateData)
         isPartoutInitialized = true
     }
 

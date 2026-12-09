@@ -171,7 +171,7 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
         let label: String?
     }
 
-    private let lock = NSLock()
+    private let lock = SemaphoreMutex()
     private var passwords: [String: String]
     private var mutableSetCalls: [SetCall] = []
     private var mutableReferenceLookups: [String] = []
@@ -181,11 +181,11 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
     }
 
     var setCalls: [SetCall] {
-        lock.withLock { mutableSetCalls }
+        lock.with { mutableSetCalls }
     }
 
     var referenceLookups: [String] {
-        lock.withLock { mutableReferenceLookups }
+        lock.with { mutableReferenceLookups }
     }
 
     func reference(for username: String) -> Data {
@@ -197,7 +197,7 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
             guard case .label(let value) = entry else { return nil }
             return value
         }.first
-        lock.withLock {
+        lock.with {
             passwords[username] = password
             mutableSetCalls.append(SetCall(password: password, username: username, label: label))
         }
@@ -205,7 +205,7 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
     }
 
     func removePassword(for username: String) -> Bool {
-        lock.withLock { passwords.removeValue(forKey: username) != nil }
+        lock.with { passwords.removeValue(forKey: username) != nil }
     }
 
     func removePassword(forReference reference: Data) -> Bool {
@@ -214,7 +214,7 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
     }
 
     func password(for username: String) throws -> String {
-        try lock.withLock {
+        try lock.with {
             guard let password = passwords[username] else {
                 throw PartoutError(.keychainItemNotFound)
             }
@@ -223,7 +223,7 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
     }
 
     func passwordReference(for username: String) throws -> Data {
-        try lock.withLock {
+        try lock.with {
             guard passwords[username] != nil else {
                 throw PartoutError(.keychainItemNotFound)
             }
@@ -233,7 +233,7 @@ private final class MockKeychain: Keychain, @unchecked Sendable {
     }
 
     func allPasswordReferences() throws -> [Data] {
-        lock.withLock { passwords.keys.map(reference(for:)) }
+        lock.with { passwords.keys.map(reference(for:)) }
     }
 
     func password(forReference reference: Data) throws -> String {

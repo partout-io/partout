@@ -27,8 +27,8 @@ public:
     PARTOUT_RUNTIME_API VpnChannelRuntime(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
         const std::string &profile,
-        const Runtime::InitializationOptions &init_args,
-        const Runtime::DaemonOptions &options,
+        const Runtime::LogOptions &log_options,
+        const Runtime::DaemonOptions &daemon_options,
         Models::TunnelControllerOptions controller_options = {}
     );
     VpnChannelRuntime(const VpnChannelRuntime &) = delete;

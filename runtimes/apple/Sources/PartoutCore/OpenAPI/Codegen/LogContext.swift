@@ -5,13 +5,16 @@
 // https://openapi-generator.tech
 //
 
-/** Identity associated with a log record. */
+/** Metadata associated with a log record. */
 public struct LogContext: Sendable, Codable, Hashable {
 
+    /** Optional logging category. */
+    public var category: String?
     /** Optional profile identity. */
     public var profileId: UniqueID?
 
-    public init(profileId: UniqueID? = nil) {
+    public init(category: String? = nil, profileId: UniqueID? = nil) {
+        self.category = category
         self.profileId = profileId
     }
 }

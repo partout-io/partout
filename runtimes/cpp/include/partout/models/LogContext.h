@@ -12,7 +12,7 @@
 /*
  * LogContext.h
  *
- * Identity associated with a log record.
+ * Metadata associated with a log record.
  */
 
 #ifndef LogContext_H_
@@ -28,6 +28,7 @@ namespace Partout::Models
 struct  LogContext
 {
 
+    std::optional<std::string> category;
     std::optional<std::string> profileId;
 
     PARTOUT_API bool operator==(const LogContext& other) const;

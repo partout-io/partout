@@ -14,7 +14,8 @@
 #define PARTOUT_JNI_CB(e, c) PARTOUT_CB(abi_completion_proxy, abi_handler_create(e, c))
 static void daemon_bindings_free(partout_daemon_bindings *b);
 
-static void android_logger(void *ctx, const char *profile_id, int level, const char *message) {
+static void android_logger(void *ctx, int level, const partout_log_context *log_context, const char *message) {
+    const char *profile_id = log_context ? log_context->profile_id : NULL;
     const char *tag = ctx ? (const char *)ctx : "Partout";
     int android_level = 0;
     switch (level) {
@@ -42,21 +43,21 @@ static void android_logger(void *ctx, const char *profile_id, int level, const c
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutWrapper_partoutInit(
+Java_io_partout_PartoutWrapper_partoutLogInit(
         JNIEnv *env,
         jobject thiz,
         jstring tag,
         jboolean logs_private_data
 ) {
     (void)thiz;
-    partout_init_args args = { 0 };
+    partout_log_options args = { 0 };
     const char *jni_tag = (*env)->GetStringUTFChars(env, tag, NULL);
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
-    args.logging.level = PartoutLogLevelDebug;
-    args.logging.private_data = logs_private_data;
-    args.logging.callback = android_logger;
-    args.logging.ctx = (void *)c_tag;
-    partout_init(&args);
+    args.level = PartoutLogLevelDebug;
+    args.private_data = logs_private_data;
+    args.callback = android_logger;
+    args.ctx = (void *)c_tag;
+    partout_log_init(&args);
     if (jni_tag) (*env)->ReleaseStringUTFChars(env, tag, jni_tag);
     // XXX: The tag must outlive the call, so we agree on leaking
     // this tiny allocation once. It's acceptable compared to

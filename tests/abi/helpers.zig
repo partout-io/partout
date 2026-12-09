@@ -10,12 +10,9 @@ const helpers = @import("source").abi_helpers;
 const api = core.api;
 const partout_c = helpers.partout_c;
 const CompletionCode = partout_c.partout_completion_code;
-const InitArgs = partout_c.partout_init_args;
-const LoggingOptions = partout_c.partout_logging_options;
+const LoggingOptions = partout_c.partout_log_options;
 
 test "ABI structs stay C-sized" {
-    try std.testing.expect(@offsetOf(InitArgs, "logging") == 0);
-    try std.testing.expect(@sizeOf(InitArgs) == @sizeOf(LoggingOptions));
     try std.testing.expect(@offsetOf(LoggingOptions, "level") == 0);
     try std.testing.expect(@offsetOf(LoggingOptions, "private_data") == @sizeOf(c_int));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_file_bytes") == std.mem.alignForward(usize, @sizeOf(c_int) + @sizeOf(bool), @alignOf(u64)));

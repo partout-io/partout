@@ -19,8 +19,8 @@ public struct DefaultMessageHandler: MessageHandler {
     public func handleMessage(_ input: Message.Input) async throws -> Message.Output? {
         switch input {
         case .debugLog(let sinceLast, let maxLevel):
-            let lines = ctx.logger.currentLogLines(sinceLast: sinceLast, maxLevel: maxLevel)
-            return .debugLog(log: DebugLog(lines: lines))
+            let lines = ctx.logger.backend?.live(sinceLast: sinceLast, maxLevel: maxLevel) ?? []
+            return .debugLog(log: lines)
         case .environment(let keys):
             let values = environment.snapshot(excludingKeys: keys)
             let env = StaticTunnelEnvironment(profileId: ctx.profileId, values: values)

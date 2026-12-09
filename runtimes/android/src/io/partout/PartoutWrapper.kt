@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 
 interface PartoutWrapperProtocol {
-    fun partoutInit(tag: String, logsPrivateData: Boolean)
+    fun partoutLogInit(tag: String, logsPrivateData: Boolean)
     fun partoutVersion(): String
     fun partoutImportProfile(
         text: String,
@@ -79,7 +79,7 @@ class PartoutWrapper: PartoutWrapperProtocol {
     //endregion
 
     //region ABI
-    override external fun partoutInit(
+    override external fun partoutLogInit(
         tag: String,
         logsPrivateData: Boolean
     )

@@ -9,7 +9,7 @@
 #include <iostream>
 
 int main() try {
-    Partout::Runtime::Initialize({});
+    Partout::Runtime::InitializeLog({});
     assert(!Partout::Runtime::WireGuardPublicKey("invalid-key"));
     bool rejected = false;
     try {

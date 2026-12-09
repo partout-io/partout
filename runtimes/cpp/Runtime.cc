@@ -22,13 +22,13 @@ std::string Version() {
     return partout_version();
 }
 
-void Initialize(const InitializationOptions &options) {
-    partout_init_args args{};
-    args.logging.level = static_cast<int>(options.log_level);
-    args.logging.private_data = options.logs_private_data;
-    args.logging.callback = options.logger_fn;
-    args.logging.ctx = options.logger_ctx;
-    partout_init(&args);
+void InitializeLog(const LogOptions &options) {
+    partout_log_options args{};
+    args.level = static_cast<int>(options.log_level);
+    args.private_data = options.logs_private_data;
+    args.callback = options.logger_fn;
+    args.ctx = options.logger_ctx;
+    partout_log_init(&args);
 }
 
 Models::TaggedProfile ImportProfile(

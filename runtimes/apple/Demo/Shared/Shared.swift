@@ -50,7 +50,7 @@ extension Demo {
     enum Log {
         static let tunnelURL = Demo.cachesURL.appending(component: "tunnel.log")
 
-        static let maxLevel: DebugLog.Level = .info
+        static let maxLevel: LogLevel = .info
 
         static let maxSize: UInt64 = 10000
 
@@ -59,7 +59,7 @@ extension Demo {
         static let saveInterval = 60000
 
         @Sendable
-        static func formattedLine(_ line: DebugLog.Line) -> String {
+        static func formattedLine(_ line: LogLine) -> String {
             let ts = line.timestamp
                 .formatted(
                     .dateTime

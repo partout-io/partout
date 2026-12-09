@@ -21,19 +21,6 @@ public final class PartoutRuntime: Sendable {
 
     public init() {}
 
-    public func liveLog(since: Date, maxLevel: DebugLog.Level) throws -> [LogLine] {
-        let milliseconds = since.timeIntervalSince1970 * 1000
-        guard milliseconds.isFinite,
-              milliseconds >= Double(Int64.min), milliseconds < Double(Int64.max) else {
-            throw PartoutError(.invalidValue)
-        }
-        guard let pointer = partout_log_live(Int64(milliseconds), Int32(maxLevel.rawValue)) else {
-            throw PartoutError(.decoding)
-        }
-        defer { free(pointer) }
-        return try JSONDecoder().decode([LogLine].self, from: Data(String(cString: pointer).utf8))
-    }
-
     public func importProfile(from url: URL, context: ModuleImportContext? = nil) throws -> Profile {
         let text = try String(contentsOf: url, encoding: .utf8)
         return try importProfile(from: text, name: url.lastPathComponent, context: context)

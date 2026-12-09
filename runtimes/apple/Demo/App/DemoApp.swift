@@ -8,18 +8,20 @@ import SwiftUI
 @main
 struct DemoApp: App {
     init() {
-        var loggerBuilder = PartoutLogger.Builder()
-        loggerBuilder.logsModules = true
-        loggerBuilder.setLocalLogger(
-            url: Demo.Log.appURL,
-            options: .init(
-                maxLevel: Demo.Log.maxLevel,
-                maxSize: Demo.Log.maxSize,
-                maxBufferedLines: Demo.Log.maxBufferedLines
-            ),
-            mapper: Demo.Log.formattedLine
-        )
-        PartoutLogger.register(loggerBuilder.build())
+        var backend: (any LoggingBackend)?
+        do {
+            backend = try NativeLoggingBackend(
+                url: Demo.Log.appURL,
+                options: .init(
+                    maxLevel: Demo.Log.maxLevel,
+                    maxSize: Demo.Log.maxSize,
+                    maxBufferedLines: Demo.Log.maxBufferedLines
+                )
+            )
+        } catch {
+            NSLog("Unable to initialize native logging: \(error)")
+        }
+        PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: true))
     }
 
     var body: some Scene {

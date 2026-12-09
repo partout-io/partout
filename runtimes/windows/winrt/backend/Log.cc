@@ -10,7 +10,7 @@
 namespace {
 
 std::mutex logger_mutex;
-partout_init_args core_logger{};
+partout_log_options core_logger{};
 
 void WriteMessage(partout_log_level level, const char *format, va_list args) noexcept {
     if (!format) return;
@@ -23,17 +23,17 @@ void WriteMessage(partout_log_level level, const char *format, va_list args) noe
     try {
         std::vector<char> message(static_cast<size_t>(size) + 1);
         if (std::vsnprintf(message.data(), message.size(), format, args) != size) return;
-        partout_init_args sink{};
+        partout_log_options sink{};
         {
             std::lock_guard lock(logger_mutex);
             sink = core_logger;
         }
-        if (!sink.logging.callback) {
+        if (!sink.callback) {
             OutputDebugStringA(message.data());
             return;
         }
-        if (static_cast<int>(level) <= sink.logging.level)
-            sink.logging.callback(sink.logging.ctx, nullptr, level, message.data());
+        if (static_cast<int>(level) <= sink.level)
+            sink.callback(sink.ctx, level, nullptr, message.data());
     } catch (...) {
         // Diagnostics must not propagate exceptions to the caller.
     }
@@ -43,9 +43,9 @@ void WriteMessage(partout_log_level level, const char *format, va_list args) noe
 
 namespace Partout::Log {
 
-void SetLogger(const partout_init_args *args) {
+void SetLogger(const partout_log_options *args) {
     std::lock_guard lock(logger_mutex);
-    core_logger = args ? *args : partout_init_args{};
+    core_logger = args ? *args : partout_log_options{};
 }
 
 void Write(partout_log_level level, const char *format, ...) {

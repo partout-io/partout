@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 
 const api = @import("api.zig");
 const concurrency = @import("concurrency.zig");
+const partout_c = @import("partout_c");
 const portable_c = @import("portable_c");
 const privacy = @import("logging_privacy.zig");
 const uuid = @import("uuid.zig");
@@ -30,12 +31,12 @@ pub const Level = enum(c_int) {
 
 /// Logger callback registered by the host application.
 ///
-/// Profile UUID and unprefixed message are borrowed zero-terminated strings.
-/// A null profile UUID denotes a global record.
+/// Context and its strings, including the unprefixed message, are borrowed.
+/// A null context or profile UUID denotes a global record.
 const Callback = *const fn (
     ctx: ?*anyopaque,
-    profile_id: ?[*:0]const u8,
     level: c_int,
+    context: ?*const partout_c.partout_log_context,
     message: [*:0]const u8,
 ) callconv(.c) void;
 
@@ -71,9 +72,6 @@ pub fn currentContext() ?api.LogContext {
 }
 
 // MARK: Global configuration and lifecycle
-
-// FIXME: ###, Switch to Zig persistence later
-const is_persistence_enabled = false;
 
 var mutex: concurrency.Mutex = .{};
 var log_dispatch: LogDispatch = .{};
@@ -124,7 +122,7 @@ pub fn logsPrivateData() bool {
 pub fn hasLogger() bool {
     mutex.lock();
     defer mutex.unlock();
-    return if (is_persistence_enabled) local_logger != null else log_dispatch.callback != null;
+    return local_logger != null;
 }
 
 // MARK: Writing messages
@@ -154,20 +152,14 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
 
 /// Writes a borrowed C string to local storage and the runtime callback.
 pub fn writeCString(level: Level, message: [*:0]const u8) void {
-    partoutLog(@backingInt(level), message);
+    partoutLogAppend(@backingInt(level), null, message);
 }
 
 /// Forwards borrowed strings with explicit identity, without changing thread context.
 /// A null profile ID denotes a global record. Strings live through the callback.
 pub fn writeCStringWithProfile(profile_id: ?[*:0]const u8, level: Level, message: [*:0]const u8) void {
-    const dispatch = dispatchForLevel(@backingInt(level)) orelse return;
-    var line = currentLogLine(@backingInt(level), std.mem.span(message));
-    line.context = null;
-    if (profile_id) |id| {
-        const value = std.mem.span(id);
-        if (value.len == uuid.string_length) line.context = .{ .profile_id = value[0..uuid.string_length].* };
-    }
-    dispatch.emit(line);
+    const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = null };
+    partoutLogAppend(@backingInt(level), &context, message);
 }
 
 pub fn writeAndFailDebug(message: [:0]const u8) void {
@@ -250,12 +242,31 @@ fn writeDuration(
 // MARK: Runtime C ABI
 
 /// C ABI entry point used by foreign callers to forward a log message.
-fn partoutLog(
+fn partoutLogAppend(
     level: c_int,
+    context: ?*const partout_c.partout_log_context,
     message: [*:0]const u8,
 ) callconv(.c) void {
     const dispatch = dispatchForLevel(level) orelse return;
-    dispatch.emit(currentLogLine(level, std.mem.span(message)));
+    var line = currentLogLine(level, std.mem.span(message));
+    if (context) |value| {
+        var log_context: api.LogContext = .{};
+        if (value.category) |category| {
+            log_context.category = std.mem.span(category);
+        }
+        if (value.profile_id) |id| {
+            const profile_id = std.mem.span(id);
+            if (profile_id.len == uuid.string_length) {
+                log_context.profile_id = profile_id[0..uuid.string_length].*;
+            }
+        }
+
+        line.context = null;
+        if (log_context.category != null or log_context.profile_id != null) {
+            line.context = log_context;
+        }
+    }
+    dispatch.emit(line);
 }
 
 fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
@@ -280,7 +291,6 @@ fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return false;
-    if (logger.pending_bytes == 0) return true;
     var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
     defer threaded.deinit();
     logger.flushFile(threaded.io(), std.mem.span(path)) catch return false;
@@ -298,7 +308,7 @@ fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
 }
 
 comptime {
-    @export(&partoutLog, .{ .name = "partout_log" });
+    @export(&partoutLogAppend, .{ .name = "partout_log_append" });
     @export(&partoutLogUpdate, .{ .name = "partout_log_update" });
     @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
     @export(&partoutLogLive, .{ .name = "partout_log_live" });
@@ -309,16 +319,15 @@ comptime {
 fn currentLogLine(level: c_int, message: [:0]const u8) api.LogLine {
     return .{
         .context = currentContext(),
-        .level = level,
+        .level = @fromBackingInt(@intCast(level)),
         .message = message,
-        .timestamp_ms = if (is_persistence_enabled) @as(i64, portable_c.pp_time_unix_seconds()) * 1000 else 0,
+        .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
     };
 }
 
 fn dispatchForLevel(level: c_int) ?LogDispatch {
     mutex.lock();
     defer mutex.unlock();
-    if (!is_persistence_enabled and log_dispatch.callback == null) return null;
     const logger = if (local_logger) |*value| value else return null;
     if (level < 0 or level > @backingInt(logger.options.max_level)) return null;
     return log_dispatch;
@@ -334,25 +343,27 @@ const LogDispatch = struct {
 
     /// The borrowed message must have a trailing NUL for the C callback.
     fn emit(self: LogDispatch, record: api.LogLine) void {
-        if (is_persistence_enabled) {
-            mutex.lock();
-            defer mutex.unlock();
-            // Formatting may reinitialize logging; do not enqueue stale private text.
-            if (self.generation == log_dispatch.generation) {
-                if (local_logger) |*logger| _ = logger.append(record) catch false;
-            }
+        mutex.lock();
+        // Formatting may reinitialize logging; do not enqueue stale private text.
+        if (self.generation == log_dispatch.generation) {
+            if (local_logger) |*logger| _ = logger.append(record) catch false;
         }
+        mutex.unlock();
         // Host code can reenter logging. Storage failures must not suppress it.
         const callback = self.callback orelse return;
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
         var profile_id: ?[*:0]const u8 = null;
+        var category: ?[:0]const u8 = null;
+        defer if (category) |value| std.heap.c_allocator.free(value);
         if (record.context) |context| {
+            if (context.category) |value| category = std.heap.c_allocator.dupeSentinel(u8, value, 0) catch return;
             if (context.profile_id) |id| {
                 @memcpy(&terminated_id, &id);
                 profile_id = &terminated_id;
             }
         }
-        callback(self.callback_ctx, profile_id, record.level, record.message.ptr[0..record.message.len :0].ptr);
+        const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = if (category) |value| value.ptr else null };
+        callback(self.callback_ctx, record.level.raw(), if (profile_id != null or category != null) &context else null, record.message.ptr[0..record.message.len :0].ptr);
     }
 };
 
@@ -397,7 +408,7 @@ pub const LocalLogger = struct {
     pub fn deinit(self: *LocalLogger) void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.deinit(self.allocator);
-        for (self.history.items) |line| self.allocator.free(line.message);
+        for (self.history.items) |line| line.deinit(self.allocator);
         self.history.deinit(self.allocator);
         if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
@@ -409,7 +420,7 @@ pub const LocalLogger = struct {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.clearRetainingCapacity();
         self.pending_bytes = 0;
-        for (self.history.items) |line| self.allocator.free(line.message);
+        for (self.history.items) |line| line.deinit(self.allocator);
         self.history.clearRetainingCapacity();
         self.history_bytes = 0;
         const path = self.path orelse return;
@@ -420,11 +431,9 @@ pub const LocalLogger = struct {
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
-        const level = std.enums.fromInt(Level, record.level) orelse return error.InvalidLevel;
-        if (record.level > @backingInt(self.options.max_level)) return false;
-        if (!std.unicode.utf8ValidateSlice(record.message) or
-            std.mem.indexOfScalar(u8, record.message, '\r') != null)
-            return error.InvalidMessage;
+        const level: Level = @fromBackingInt(@intCast(record.level.raw()));
+        if (record.level.raw() > @backingInt(self.options.max_level)) return false;
+        if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
         var profile: []const u8 = Format.global_profile;
         if (record.context) |*context| {
             if (context.profile_id) |*id| profile = id;
@@ -435,18 +444,35 @@ pub const LocalLogger = struct {
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
-        if (record.message.len <= self.options.max_history_bytes) {
+        if (historySize(record) <= self.options.max_history_bytes) {
             var line = record;
             line.message = try self.allocator.dupe(u8, record.message);
             errdefer self.allocator.free(line.message);
+            if (line.context) |*context| {
+                if (context.category) |category| context.category = try self.allocator.dupe(u8, category);
+            }
+            errdefer if (line.context) |context| context.deinit(self.allocator);
             try self.history.append(self.allocator, line);
-            self.history_bytes += line.message.len;
+            self.history_bytes += historySize(line);
             self.trimHistory(record.timestamp_ms);
         }
-        if (text.len > self.options.max_pending_bytes - self.pending_bytes) return error.PendingFull;
+        if (text.len > self.options.max_pending_bytes - self.pending_bytes) {
+            const path = self.path orelse return error.PendingFull;
+            var threaded = std.Io.Threaded.init(self.allocator, .{});
+            defer threaded.deinit();
+            try self.flushFile(threaded.io(), path);
+        }
         try self.pending.append(self.allocator, text);
         self.pending_bytes += text.len;
         return true;
+    }
+
+    fn historySize(line: api.LogLine) usize {
+        var category_len: usize = 0;
+        if (line.context) |context| {
+            if (context.category) |category| category_len = category.len;
+        }
+        return line.message.len + category_len;
     }
 
     fn trimHistory(self: *LocalLogger, now_ms: i64) void {
@@ -457,8 +483,8 @@ pub const LocalLogger = struct {
             else
                 false;
             if (expired) {
-                self.history_bytes -= line.message.len;
-                self.allocator.free(line.message);
+                self.history_bytes -= historySize(line);
+                line.deinit(self.allocator);
             } else {
                 self.history.items[kept] = line;
                 kept += 1;
@@ -467,8 +493,8 @@ pub const LocalLogger = struct {
         self.history.items.len = kept;
         while (self.history.items.len > self.options.max_history_lines or self.history_bytes > self.options.max_history_bytes) {
             const line = self.history.orderedRemove(0);
-            self.history_bytes -= line.message.len;
-            self.allocator.free(line.message);
+            self.history_bytes -= historySize(line);
+            line.deinit(self.allocator);
         }
     }
 
@@ -478,7 +504,7 @@ pub const LocalLogger = struct {
         var lines: std.ArrayList(api.LogLine) = .empty;
         defer lines.deinit(allocator);
         for (self.history.items) |line| {
-            if (line.timestamp_ms < since_ms or line.level > @backingInt(max_level)) continue;
+            if (line.timestamp_ms < since_ms or line.level.raw() > @backingInt(max_level)) continue;
             try lines.append(allocator, line);
         }
         return util.encodeJsonValueZ(allocator, lines.items);
@@ -488,7 +514,6 @@ pub const LocalLogger = struct {
     /// records leave the queue; retries overwrite from the last acknowledged offset.
     /// This does not guarantee durability across process crashes or power loss.
     pub fn flushFile(self: *LocalLogger, io: std.Io, path: []const u8) !void {
-        if (self.pending_bytes == 0) return;
         const dir = try std.Io.Dir.cwd().createDirPathOpen(io, std.fs.path.dirname(path) orelse ".", .{ .open_options = .{ .iterate = true } });
         defer dir.close(io);
         const filename = std.fs.path.basename(path);
@@ -503,6 +528,12 @@ pub const LocalLogger = struct {
             self.path = owned_path;
             self.file_offset = file_offset;
         }
+        // Diagnostics may delete or truncate the current file between flushes.
+        const size = if (dir.statFile(io, filename, .{})) |stat| stat.size else |err| switch (err) {
+            error.FileNotFound => 0,
+            else => return err,
+        };
+        self.file_offset = @min(self.file_offset, size);
         defer self.pruneFiles(io, dir, filename) catch {};
         var written: usize = 0;
         defer {

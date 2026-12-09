@@ -48,7 +48,7 @@ bool LogContext::operator==(const LogContext& other) const
 {
     return
 
-    profileId == other.profileId;
+    category == other.category && profileId == other.profileId;
 }
 
 bool LogContext::operator!=(const LogContext& other) const
@@ -59,6 +59,8 @@ bool LogContext::operator!=(const LogContext& other) const
 void to_json(nlohmann::json& j, const LogContext& o)
 {
     j = nlohmann::json::object();
+    if (o.category.has_value())
+        j["category"] = o.category.value();
     if (o.profileId.has_value())
         j["profileId"] = o.profileId.value();
 
@@ -68,6 +70,12 @@ void from_json(const nlohmann::json& j, LogContext& o)
 {
     if (!j.is_object()) throw std::invalid_argument("Expected LogContext object");
     LogContext parsed{};
+
+    if (j.find("category") != j.end() && !j.at("category").is_null()) {
+        std::string temporary_category;
+        ReadJsonValue(j.at("category"), temporary_category);
+        parsed.category = std::move(temporary_category);
+    }
 
     if (j.find("profileId") != j.end() && !j.at("profileId").is_null()) {
         std::string temporary_profileId;

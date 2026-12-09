@@ -36,8 +36,9 @@ static char *readfile(const char *path)
     return text;
 }
 
-static void log_message(void *ctx, const char *profile_id, int level, const char *message)
+static void log_message(void *ctx, int level, const partout_log_context *log_context, const char *message)
 {
+    const char *profile_id = log_context ? log_context->profile_id : NULL;
     (void)ctx;
     const char *levels[] = { "FAULT", "ERROR", "NOTICE", "INFO", "DEBUG" };
     const char *label = level >= PartoutLogLevelFault && level <= PartoutLogLevelDebug
@@ -65,14 +66,12 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     const char *filename = argv[1];
-    const partout_init_args init_args = {
-        .logging = {
-            .level = PartoutLogLevelDebug,
-            .private_data = true,
-            .callback = log_message
-        }
+    const partout_log_options log_options = {
+        .level = PartoutLogLevelDebug,
+        .private_data = true,
+        .callback = log_message
     };
-    partout_init(&init_args);
+    partout_log_init(&log_options);
     puts(partout_version());
 
     char *profile = readfile(filename);
