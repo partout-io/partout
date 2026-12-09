@@ -5,7 +5,7 @@
 public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
     public let url: URL
     private let options: LoggingOptions
-    private let lock = NSLock()
+    private let lock = SemaphoreMutex()
     private var lines: [LogLine] = []
     private var level: LogLevel
     private var privateData = false

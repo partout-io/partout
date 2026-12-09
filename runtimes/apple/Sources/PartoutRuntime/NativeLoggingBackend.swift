@@ -8,7 +8,7 @@
 public final class NativeLoggingBackend: LoggingBackend, Sendable {
     public let url: URL
 
-    private static let loggerLock = NSLock()
+    private static let loggerLock = SemaphoreMutex()
     nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
 
     public init(url: URL, options: LoggingOptions, privateData: Bool = false) throws {
