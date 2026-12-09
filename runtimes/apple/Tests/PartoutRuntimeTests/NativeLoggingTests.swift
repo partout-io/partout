@@ -31,7 +31,7 @@ struct NativeLoggingTests {
         let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10))
         PartoutLogger.register(PartoutLogger(backend: backend, logsPrivateData: true))
         pp_log_g(.runtime, .info, "swift message")
-        partout_log(3, "native message")
+        partout_log_append(3, "native message")
         let messages = backend.currentLines(sinceLast: 60, maxLevel: .debug).map(\.message)
         #expect(messages.filter { $0 == "swift message" }.count == 1)
         #expect(messages.filter { $0 == "native message" }.count == 1)

@@ -12,7 +12,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         if !privateData { try LoggingFiles.reset(at: url) }
         var age = UInt64(max(0, options.maxAge ?? 0))
         withUnsafePointer(to: &age) { agePointer in
-            var args = partout_init_args(logging: partout_logging_options(
+            var args = partout_logging_options(
                 level: Int32(options.maxLevel.rawValue),
                 private_data: privateData,
                 max_file_bytes: options.maxSize,
@@ -25,8 +25,8 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
                     NativeLoggingBackend.destination.append(level, NativeLoggingBackend.formatted(String(cString: message), profileId: id))
                 },
                 ctx: nil
-            ))
-            partout_init(&args)
+            )
+            partout_log_init(&args)
         }
         guard url.filePath().withCString({ partout_log_flush($0) }) else {
             throw PartoutError(.ioFailure)
@@ -40,7 +40,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
     }
 
     public func append(_ level: LogLevel, message: String) {
-        message.withCString { partout_log(Int32(level.rawValue), $0) }
+        message.withCString { partout_log_append(Int32(level.rawValue), $0) }
     }
 
     public func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {

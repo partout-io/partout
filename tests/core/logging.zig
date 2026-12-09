@@ -522,16 +522,16 @@ test "runtime text is persisted and forwarded unchanged" {
         defer tmp.cleanup();
         const path = try logFilePath(tmp.dir);
         defer std.testing.allocator.free(path);
-        var args = std.mem.zeroes(partout_c.partout_init_args);
-        args.logging.level = partout_c.PartoutLogLevelInfo;
-        args.logging.private_data = private_data;
-        args.logging.callback = @ptrCast(&Callback.log);
-        partout_c.partout_init(&args);
+        var args = std.mem.zeroes(partout_c.partout_logging_options);
+        args.level = partout_c.PartoutLogLevelInfo;
+        args.private_data = private_data;
+        args.callback = @ptrCast(&Callback.log);
+        partout_c.partout_log_init(&args);
         defer logging.deinit();
         const message = "caller-formatted secret 🐈\r\nsecond line";
-        partout_c.partout_log(partout_c.PartoutLogLevelInfo, message);
-        partout_c.partout_log(partout_c.PartoutLogLevelDebug, "filtered");
-        partout_c.partout_log(-1, "invalid");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, message);
+        partout_c.partout_log_append(partout_c.PartoutLogLevelDebug, "filtered");
+        partout_c.partout_log_append(-1, "invalid");
         try std.testing.expectEqualStrings(message, CapturingLogger.lastMessage());
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
         const text = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
@@ -824,12 +824,12 @@ test "native persistence prunes archives using copied retention options" {
             try file.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
         }
         var seconds = age orelse 0;
-        var args = std.mem.zeroes(partout_c.partout_init_args);
-        args.logging.level = partout_c.PartoutLogLevelInfo;
-        args.logging.max_age_seconds = if (age != null) &seconds else null;
-        partout_c.partout_init(&args);
+        var args = std.mem.zeroes(partout_c.partout_logging_options);
+        args.level = partout_c.PartoutLogLevelInfo;
+        args.max_age_seconds = if (age != null) &seconds else null;
+        partout_c.partout_log_init(&args);
         seconds = std.math.maxInt(u64); // The caller retains ownership of this value.
-        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "flush");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "flush");
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
         if (age != null) {
             try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
@@ -922,16 +922,16 @@ test "runtime logging limits override defaults through init" {
         .{ .file_bytes = 0, .history_lines = 0, .history_bytes = 0, .retained = 4 },
     };
     for (cases) |case| {
-        var args = std.mem.zeroes(partout_c.partout_init_args);
-        args.logging.level = partout_c.PartoutLogLevelInfo;
-        args.logging.max_file_bytes = case.file_bytes;
-        args.logging.max_history_lines = case.history_lines;
-        args.logging.max_history_bytes = case.history_bytes;
-        partout_c.partout_init(&args);
+        var args = std.mem.zeroes(partout_c.partout_logging_options);
+        args.level = partout_c.PartoutLogLevelInfo;
+        args.max_file_bytes = case.file_bytes;
+        args.max_history_lines = case.history_lines;
+        args.max_history_bytes = case.history_bytes;
+        partout_c.partout_log_init(&args);
         defer logging.deinit();
-        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "aa");
-        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "bb");
-        partout_c.partout_log(partout_c.PartoutLogLevelInfo, "cc");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "aa");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "bb");
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, "cc");
         const json = partout_c.partout_log_live(0, partout_c.PartoutLogLevelInfo);
         try std.testing.expect(json != null);
         defer std.heap.c_allocator.free(std.mem.span(json));

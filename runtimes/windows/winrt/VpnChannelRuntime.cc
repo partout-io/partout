@@ -40,7 +40,7 @@ struct VpnChannelRuntime::Impl {
     VpnChannel channel;
     std::string profile;
     std::string cache_dir;
-    partout_init_args init_args;
+    partout_logging_options init_args;
     partout_daemon_options options;
     Models::TunnelControllerOptions controller_options;
     std::atomic_bool canceled{false};
@@ -152,10 +152,10 @@ VpnChannelRuntime::Impl::Impl(
     if (!channel || profile.empty()) {
         throw hresult_invalid_argument();
     }
-    init_args.logging.level = static_cast<int>(initialization.log_level);
-    init_args.logging.private_data = initialization.logs_private_data;
-    init_args.logging.callback = initialization.logger_fn;
-    init_args.logging.ctx = initialization.logger_ctx;
+    init_args.level = static_cast<int>(initialization.log_level);
+    init_args.private_data = initialization.logs_private_data;
+    init_args.callback = initialization.logger_fn;
+    init_args.ctx = initialization.logger_ctx;
     options.starts_immediately = daemon_options.starts_immediately;
     options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
     options.cache_dir = daemon_options.cache_dir ? cache_dir.c_str() : nullptr;
@@ -181,7 +181,7 @@ void VpnChannelRuntime::Impl::Start() {
         startup_status = StartupStatus::waiting;
     }
     Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: connect requested");
-    partout_init(&init_args);
+    partout_log_init(&init_args);
     Log::SetLogger(&init_args);
     try {
         Models::TaggedProfile decoded;
@@ -370,9 +370,9 @@ void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view mes
         channel.LogDiagnosticMessage(hstring{message});
     } catch (...) {}
     try {
-        if (init_args.logging.callback) {
+        if (init_args.callback) {
             const auto text = to_string(hstring{message});
-            init_args.logging.callback(init_args.logging.ctx, nullptr, level, text.c_str());
+            init_args.callback(init_args.ctx, nullptr, level, text.c_str());
         }
     } catch (...) {}
 }

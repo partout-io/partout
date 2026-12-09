@@ -49,14 +49,14 @@ Java_io_partout_PartoutWrapper_partoutInit(
         jboolean logs_private_data
 ) {
     (void)thiz;
-    partout_init_args args = { 0 };
+    partout_logging_options args = { 0 };
     const char *jni_tag = (*env)->GetStringUTFChars(env, tag, NULL);
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
-    args.logging.level = PartoutLogLevelDebug;
-    args.logging.private_data = logs_private_data;
-    args.logging.callback = android_logger;
-    args.logging.ctx = (void *)c_tag;
-    partout_init(&args);
+    args.level = PartoutLogLevelDebug;
+    args.private_data = logs_private_data;
+    args.callback = android_logger;
+    args.ctx = (void *)c_tag;
+    partout_log_init(&args);
     if (jni_tag) (*env)->ReleaseStringUTFChars(env, tag, jni_tag);
     // XXX: The tag must outlive the call, so we agree on leaking
     // this tiny allocation once. It's acceptable compared to

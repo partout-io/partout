@@ -151,7 +151,7 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
 
 /// Writes a borrowed C string to local storage and the runtime callback.
 pub fn writeCString(level: Level, message: [*:0]const u8) void {
-    partoutLog(@backingInt(level), message);
+    partoutLogAppend(@backingInt(level), message);
 }
 
 /// Forwards borrowed strings with explicit identity, without changing thread context.
@@ -247,7 +247,7 @@ fn writeDuration(
 // MARK: Runtime C ABI
 
 /// C ABI entry point used by foreign callers to forward a log message.
-fn partoutLog(
+fn partoutLogAppend(
     level: c_int,
     message: [*:0]const u8,
 ) callconv(.c) void {
@@ -294,7 +294,7 @@ fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
 }
 
 comptime {
-    @export(&partoutLog, .{ .name = "partout_log" });
+    @export(&partoutLogAppend, .{ .name = "partout_log_append" });
     @export(&partoutLogUpdate, .{ .name = "partout_log_update" });
     @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
     @export(&partoutLogLive, .{ .name = "partout_log_live" });

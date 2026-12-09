@@ -294,10 +294,10 @@ void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LU
 
 int main() {
     int unimplemented_logs = 0;
-    partout_init_args logging{};
-    logging.logging.level = PartoutLogLevelNotice;
-    logging.logging.ctx = &unimplemented_logs;
-    logging.logging.callback = [](void *context, const char *, int level, const char *message) {
+    partout_logging_options logging{};
+    logging.level = PartoutLogLevelNotice;
+    logging.ctx = &unimplemented_logs;
+    logging.callback = [](void *context, const char *, int level, const char *message) {
         if (level == PartoutLogLevelError && std::string(message).find(" failed: ") != std::string::npos) {
             last_error = message;
         }
@@ -305,7 +305,7 @@ int main() {
         assert(level == PartoutLogLevelNotice);
         ++*static_cast<int *>(context);
     };
-    partout_init(&logging);
+    partout_log_init(&logging);
     assert(!partout_daemon_bindings_set_platform(nullptr));
     partout_daemon_bindings bindings{};
     const auto onStatus = [](void *, const char *) {};
@@ -404,5 +404,5 @@ int main() {
     }
     NetworkSettingsDestroy(context);
     WSACleanup();
-    partout_init(nullptr);
+    partout_log_init(nullptr);
 }
