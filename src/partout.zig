@@ -74,7 +74,7 @@ pub export fn partout_version() callconv(.c) [*:0]const u8 {
 
 pub export fn partout_log_init(args_pointer: ?*const partout_c.partout_log_options) callconv(.c) void {
     const args = args_pointer orelse return;
-    var options = log.LocalLogger.default_options;
+    var options = log.default_options;
     options.max_level = api.LogLevel.parseFromRaw(args.level) orelse .debug;
     options.max_age = args.max_age_seconds;
     if (args.format) |value| options.format = std.mem.span(value);

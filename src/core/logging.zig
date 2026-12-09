@@ -29,6 +29,17 @@ pub const Level = enum(c_int) {
     debug = 4,
 };
 
+/// Default logging configuration, copied by the local logger.
+pub const default_options: api.LogOptions = .{
+    .format = "%m",
+    .max_level = .debug,
+    .max_size = 5 * 1024 * 1024,
+    .max_age = 0,
+    .max_history_lines = 1000,
+    .max_history_bytes = 256 * 1024,
+    .max_pending_bytes = 256 * 1024,
+};
+
 /// Logger callback registered by the host application.
 ///
 /// Context and its strings, including the formatted message, are borrowed.
@@ -395,15 +406,6 @@ pub const LocalLogger = struct {
     };
 
     pub const Options = api.LogOptions;
-
-    pub const default_options: Options = .{
-        .format = "%m",
-        .max_level = .info,
-        .max_size = 5 * 1024 * 1024,
-        .max_history_lines = 1000,
-        .max_pending_bytes = 256 * 1024,
-        .max_history_bytes = 256 * 1024,
-    };
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
         if (options.max_pending_bytes == 0 or options.max_size == 0 or
