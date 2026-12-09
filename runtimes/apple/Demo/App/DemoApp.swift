@@ -8,11 +8,9 @@ import SwiftUI
 @main
 struct DemoApp: App {
     init() {
-        var loggerBuilder = PartoutLogger.Builder()
-        loggerBuilder.logsModules = true
-        loggerBuilder.maxLevel = Demo.Log.maxLevel
+        var backend: (any LoggingBackend)?
         do {
-            loggerBuilder.backend = try NativeLoggingBackend(
+            backend = try NativeLoggingBackend(
                 url: Demo.Log.appURL,
                 options: .init(
                     maxLevel: Demo.Log.maxLevel,
@@ -23,8 +21,7 @@ struct DemoApp: App {
         } catch {
             NSLog("Unable to initialize native logging: \(error)")
         }
-        loggerBuilder.localMapper = Demo.Log.formattedLine
-        PartoutLogger.register(loggerBuilder.build())
+        PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsModules: true))
     }
 
     var body: some Scene {

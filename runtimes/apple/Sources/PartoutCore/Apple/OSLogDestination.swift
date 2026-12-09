@@ -5,7 +5,7 @@
 @preconcurrency import OSLog
 
 /// A logger destination based on `OSLog`.
-public struct OSLogDestination: LoggerDestination {
+public struct OSLogDestination: Sendable {
     private static var subsystem: String {
         PartoutCore.identifier
     }

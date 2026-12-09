@@ -42,13 +42,6 @@ extension PartoutLogger {
         _ message: @autoclosure () -> String
     ) {
         guard level <= maxLevel else { return }
-        let ctxMessage = willPrint(ctx, message())
-        if hasLocalLogger {
-            appendLog(level, message: ctxMessage)
-        } else if let destination = destination(for: category) {
-            destination.append(level, ctxMessage)
-        } else if assertsMissingLoggingCategory {
-            assertionFailure("LoggingCategory not registered: \(category.rawValue)")
-        }
+        backend?.append(level, message: willPrint(ctx, message()))
     }
 }

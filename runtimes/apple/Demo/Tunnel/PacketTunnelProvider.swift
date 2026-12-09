@@ -28,13 +28,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 minDataCountDelta: 0
             )
 
-            var loggerBuilder = PartoutLogger.Builder()
-            LoggerCategory.allCases.forEach {
-                loggerBuilder.setDestination(OSLogDestination($0), for: [$0])
-            }
-            loggerBuilder.logsModules = true
-            loggerBuilder.maxLevel = Demo.Log.maxLevel
-            loggerBuilder.backend = try NativeLoggingBackend(
+            let backend = try NativeLoggingBackend(
                 url: Demo.Log.tunnelURL,
                 options: .init(
                     maxLevel: Demo.Log.maxLevel,
@@ -42,8 +36,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     maxBufferedLines: Demo.Log.maxBufferedLines
                 )
             )
-            loggerBuilder.localMapper = Demo.Log.formattedLine
-            PartoutLogger.register(loggerBuilder.build())
+            PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsModules: true))
 
             let ctx = PartoutLoggerContext(profile.id)
             self.ctx = ctx
@@ -81,7 +74,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
 private extension PacketTunnelProvider {
     func flushLog() {
-        PartoutLogger.default.flushLog()
+        PartoutLogger.default.backend?.save()
         Task {
             try? await Task.sleep(milliseconds: Demo.Log.saveInterval)
             flushLog()

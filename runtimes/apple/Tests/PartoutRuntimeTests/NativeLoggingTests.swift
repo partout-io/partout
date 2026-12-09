@@ -28,27 +28,24 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let destination = Capture()
         let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10))
-        var builder = PartoutLogger.Builder()
-        builder.backend = backend
-        builder.localMapper = { "mapped: \($0.message)" }
-        builder.setDestination(destination, for: [.runtime, .core])
-        builder.logsModules = true
-        PartoutLogger.register(builder.build())
+        PartoutLogger.register(PartoutLogger(backend: backend, logsModules: true))
         pp_log_g(.runtime, .info, "swift message")
         partout_log(3, "native message")
-        let logger = PartoutLogger.default
-        let messages = logger.currentLogLines(sinceLast: 60, maxLevel: .debug).map(\.message)
+        let messages = backend.currentLines(sinceLast: 60, maxLevel: .debug).map(\.message)
         #expect(messages.filter { $0 == "swift message" }.count == 1)
         #expect(messages.filter { $0 == "native message" }.count == 1)
-        #expect(destination.messages.isEmpty) // OS output goes through the native callback only.
-        #expect(logger.currentLog(sinceLast: 60, maxLevel: .debug).contains("mapped: swift message"))
-        PartoutLogger.setMaxLevel(.info)
+        let snapshot = PartoutLogger.default
+        PartoutLogger.update(maxLevel: .info)
+        #expect(snapshot.maxLevel == .debug)
+        #expect(PartoutLogger.default.maxLevel == .info)
         pp_log_g(.runtime, .debug, "filtered")
-        PartoutLogger.setMaxLevel(.debug)
-        #expect(PartoutLogger.default.currentLogLines(sinceLast: 60, maxLevel: .debug).map(\.message) == messages)
-        logger.flushLog()
+        PartoutLogger.update(maxLevel: .debug)
+        PartoutLogger.update()
+        PartoutLogger.update(maxLevel: .debug, logsModules: true)
+        #expect(backend.currentLines(sinceLast: 60, maxLevel: .debug).map(\.message) == messages)
+        #expect(PartoutLogger.default.backend === backend)
+        backend.save()
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.components(separatedBy: "swift message").count == 2)
         #expect(text.components(separatedBy: "native message").count == 2)
@@ -60,20 +57,18 @@ struct NativeLoggingTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
         let options = LoggingOptions(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10)
-        var builder = PartoutLogger.Builder()
         let previous = try NativeLoggingBackend(url: url, options: options)
-        builder.backend = previous
-        builder.logsModules = true
-        PartoutLogger.register(builder.build())
+        PartoutLogger.register(PartoutLogger(backend: previous, logsModules: true))
         previous.append(.info, message: "persisted secret")
         previous.save()
         previous.append(.info, message: "pending secret")
-        builder.logsModules = false
-        PartoutLogger.register(builder.build())
-        #expect(PartoutLogger.default.currentLogLines(sinceLast: 60, maxLevel: .debug).isEmpty)
+        PartoutLogger.update(logsModules: false)
+        #expect(!PartoutLogger.default.logsModules)
+        #expect(PartoutLogger.default.backend === previous)
+        #expect(previous.currentLines(sinceLast: 60, maxLevel: .debug).isEmpty)
         #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
         PartoutLogger.default.appendLog(.info, message: "public")
-        PartoutLogger.default.flushLog()
+        previous.save()
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.contains("public"))
         #expect(!text.contains("secret"))
@@ -123,20 +118,5 @@ struct NativeLoggingTests {
         #expect(try String(contentsOf: url, encoding: .utf8).contains("second"))
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         #expect(files.contains { $0.lastPathComponent.hasPrefix("tunnel.log.") })
-    }
-}
-
-private final class Capture: LoggerDestination, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String] = []
-    var messages: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return values
-    }
-    func append(_ level: DebugLog.Level, _ msg: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        values.append(msg)
     }
 }
