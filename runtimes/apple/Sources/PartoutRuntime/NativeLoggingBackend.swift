@@ -20,7 +20,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
                 max_history_bytes: 0,
                 max_age_seconds: options.maxAge == nil ? nil : agePointer,
                 callback: { _, profileId, rawLevel, message in
-                    guard let level = DebugLog.Level(rawValue: Int(rawLevel)), let message else { return }
+                    guard let level = LogLevel(rawValue: Int(rawLevel)), let message else { return }
                     let id = profileId.flatMap { UUID(uuidString: String(cString: $0)) }
                     NativeLoggingBackend.destination.append(level, NativeLoggingBackend.formatted(String(cString: message), profileId: id))
                 },
@@ -33,22 +33,22 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
-    public func configure(level: DebugLog.Level, privateData: Bool) throws {
+    public func configure(level: LogLevel, privateData: Bool) throws {
         guard partout_log_update(Int32(level.rawValue), privateData) else {
             throw PartoutError(.ioFailure)
         }
     }
 
-    public func append(_ level: DebugLog.Level, message: String) {
+    public func append(_ level: LogLevel, message: String) {
         message.withCString { partout_log(Int32(level.rawValue), $0) }
     }
 
-    public func currentLines(sinceLast: TimeInterval, maxLevel: DebugLog.Level) -> [DebugLog.Line] {
+    public func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {
         do {
-            return try PartoutRuntime().liveLog(since: Date(timeIntervalSinceNow: -sinceLast), maxLevel: maxLevel).compactMap { line in
-                guard let level = DebugLog.Level(rawValue: line.level) else { return nil }
-                return DebugLog.Line(timestamp: line.timestamp, level: level,
-                                     message: Self.formatted(line.message, profileId: line.context?.profileId))
+            return try PartoutRuntime().liveLog(since: Date(timeIntervalSinceNow: -sinceLast), maxLevel: maxLevel).map { line in
+                var line = line
+                line.message = Self.formatted(line.message, profileId: line.context?.profileId)
+                return line
             }
         } catch {
             NSLog("Partout: Unable to fetch live log: \(error)")

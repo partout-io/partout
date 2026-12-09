@@ -264,9 +264,7 @@ private extension ContentView {
             debugLog = []
             return
         }
-        debugLog = log
-            .lines
-            .map(Demo.Log.formattedLine)
+        debugLog = log.map(Demo.Log.formattedLine)
     }
 }
 

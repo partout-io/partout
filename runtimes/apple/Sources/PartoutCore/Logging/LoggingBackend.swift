@@ -4,9 +4,9 @@
 
 public protocol LoggingBackend: AnyObject, Sendable {
     var url: URL { get }
-    func configure(level: DebugLog.Level, privateData: Bool) throws
-    func append(_ level: DebugLog.Level, message: String)
-    func currentLines(sinceLast: TimeInterval, maxLevel: DebugLog.Level) -> [DebugLog.Line]
+    func configure(level: LogLevel, privateData: Bool) throws
+    func append(_ level: LogLevel, message: String)
+    func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine]
     func save()
 }
 

@@ -305,7 +305,7 @@ comptime {
 fn currentLogLine(level: c_int, message: [:0]const u8) api.LogLine {
     return .{
         .context = currentContext(),
-        .level = level,
+        .level = @fromBackingInt(@intCast(level)),
         .message = message,
         .timestamp_ms = @as(i64, portable_c.pp_time_unix_seconds()) * 1000,
     };
@@ -345,7 +345,7 @@ const LogDispatch = struct {
                 profile_id = &terminated_id;
             }
         }
-        callback(self.callback_ctx, profile_id, record.level, record.message.ptr[0..record.message.len :0].ptr);
+        callback(self.callback_ctx, profile_id, record.level.raw(), record.message.ptr[0..record.message.len :0].ptr);
     }
 };
 
@@ -413,8 +413,8 @@ pub const LocalLogger = struct {
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
-        const level = std.enums.fromInt(Level, record.level) orelse return error.InvalidLevel;
-        if (record.level > @backingInt(self.options.max_level)) return false;
+        const level: Level = @fromBackingInt(@intCast(record.level.raw()));
+        if (record.level.raw() > @backingInt(self.options.max_level)) return false;
         if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
         var profile: []const u8 = Format.global_profile;
         if (record.context) |*context| {
@@ -474,7 +474,7 @@ pub const LocalLogger = struct {
         var lines: std.ArrayList(api.LogLine) = .empty;
         defer lines.deinit(allocator);
         for (self.history.items) |line| {
-            if (line.timestamp_ms < since_ms or line.level > @backingInt(max_level)) continue;
+            if (line.timestamp_ms < since_ms or line.level.raw() > @backingInt(max_level)) continue;
             try lines.append(allocator, line);
         }
         return util.encodeJsonValueZ(allocator, lines.items);

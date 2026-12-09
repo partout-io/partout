@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 public struct LoggingOptions: Codable, Sendable {
-    public let maxLevel: DebugLog.Level
+    public let maxLevel: LogLevel
 
     public let maxSize: UInt64
 
@@ -14,7 +14,7 @@ public struct LoggingOptions: Codable, Sendable {
     public let maxAge: TimeInterval?
 
     public init(
-        maxLevel: DebugLog.Level,
+        maxLevel: LogLevel,
         maxSize: UInt64,
         maxBufferedLines: Int,
         maxAge: TimeInterval? = nil

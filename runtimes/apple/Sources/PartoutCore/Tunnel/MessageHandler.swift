@@ -5,13 +5,13 @@
 /// The I/O interface of a message handler.
 public enum Message {
     public enum Input: Hashable, Codable, Sendable {
-        case debugLog(sinceLast: TimeInterval, maxLevel: DebugLog.Level)
+        case debugLog(sinceLast: TimeInterval, maxLevel: LogLevel)
 
         case environment(excludingKeys: Set<String>? = nil)
     }
 
     public enum Output: Hashable, Codable, Sendable {
-        case debugLog(log: DebugLog)
+        case debugLog(log: [LogLine])
 
         case environment(StaticTunnelEnvironment)
     }

@@ -6,8 +6,8 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
     public let url: URL
     private let options: LoggingOptions
     private let lock = NSLock()
-    private var lines: [DebugLog.Line] = []
-    private var level: DebugLog.Level
+    private var lines: [LogLine] = []
+    private var level: LogLevel
     private var privateData = false
 
     public init(url: URL = URL(fileURLWithPath: "unused"), options: LoggingOptions = .init(maxLevel: .debug, maxSize: 0, maxBufferedLines: 5000)) {
@@ -16,7 +16,7 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         level = options.maxLevel
     }
 
-    public func configure(level: DebugLog.Level, privateData: Bool) throws {
+    public func configure(level: LogLevel, privateData: Bool) throws {
         lock.lock()
         defer { lock.unlock() }
         if self.privateData && !privateData { lines.removeAll() }
@@ -24,16 +24,16 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         self.privateData = privateData
     }
 
-    public func append(_ level: DebugLog.Level, message: String) {
+    public func append(_ level: LogLevel, message: String) {
         lock.lock()
         defer { lock.unlock() }
         guard level <= self.level else { return }
-        lines.append(.init(timestamp: Date(), level: level, message: message))
+        lines.append(.init(level: level, message: message, timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
         let excess = lines.count - max(1, options.maxBufferedLines)
         if excess > 0 { lines.removeFirst(excess) }
     }
 
-    public func currentLines(sinceLast: TimeInterval, maxLevel: DebugLog.Level) -> [DebugLog.Line] {
+    public func currentLines(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] {
         lock.lock()
         defer { lock.unlock() }
         let since = Date(timeIntervalSinceNow: -sinceLast)

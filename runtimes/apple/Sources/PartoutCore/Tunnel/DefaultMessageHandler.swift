@@ -20,7 +20,7 @@ public struct DefaultMessageHandler: MessageHandler {
         switch input {
         case .debugLog(let sinceLast, let maxLevel):
             let lines = ctx.logger.backend?.currentLines(sinceLast: sinceLast, maxLevel: maxLevel) ?? []
-            return .debugLog(log: DebugLog(lines: lines))
+            return .debugLog(log: lines)
         case .environment(let keys):
             let values = environment.snapshot(excludingKeys: keys)
             let env = StaticTunnelEnvironment(profileId: ctx.profileId, values: values)

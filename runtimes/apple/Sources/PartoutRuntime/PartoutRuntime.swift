@@ -21,7 +21,7 @@ public final class PartoutRuntime: Sendable {
 
     public init() {}
 
-    public func liveLog(since: Date, maxLevel: DebugLog.Level) throws -> [LogLine] {
+    public func liveLog(since: Date, maxLevel: LogLevel) throws -> [LogLine] {
         let milliseconds = since.timeIntervalSince1970 * 1000
         guard milliseconds.isFinite,
               milliseconds >= Double(Int64.min), milliseconds < Double(Int64.max) else {

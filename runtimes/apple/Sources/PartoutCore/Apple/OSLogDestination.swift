@@ -19,12 +19,12 @@ public struct OSLogDestination: Sendable {
         logger = Logger(subsystem: Self.subsystem, category: category.rawValue)
     }
 
-    public func append(_ level: DebugLog.Level, _ msg: String) {
+    public func append(_ level: LogLevel, _ msg: String) {
         logger.log(level: level.osLogType, "\(msg, privacy: .public)")
     }
 }
 
-private extension DebugLog.Level {
+private extension LogLevel {
     var osLogType: OSLogType {
         switch self {
         case .fault:

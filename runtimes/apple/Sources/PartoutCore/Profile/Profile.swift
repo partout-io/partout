@@ -207,7 +207,7 @@ public enum ProfilesEvent: Sendable {
 // MARK: - Logging
 
 extension Profile {
-    public func log(_ category: LoggerCategory, _ level: DebugLog.Level, withPreamble preamble: String) {
+    public func log(_ category: LoggerCategory, _ level: LogLevel, withPreamble preamble: String) {
         let ctx = PartoutLoggerContext(id)
         pp_log(ctx, category, level, "\(preamble)")
         pp_log(ctx, category, level, "\tID: \(id)")

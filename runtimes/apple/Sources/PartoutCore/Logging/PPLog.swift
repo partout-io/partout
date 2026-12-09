@@ -6,7 +6,7 @@
 public func pp_log_id(
     _ profileId: Profile.ID?,
     _ category: LoggerCategory,
-    _ level: DebugLog.Level,
+    _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
     let ctx: PartoutLoggerContext = profileId.map {
@@ -18,7 +18,7 @@ public func pp_log_id(
 /// Logs to the global context.
 public func pp_log_g(
     _ category: LoggerCategory,
-    _ level: DebugLog.Level,
+    _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
     pp_log(.global, category, level, message())
@@ -28,7 +28,7 @@ public func pp_log_g(
 public func pp_log(
     _ ctx: PartoutLoggerContext,
     _ category: LoggerCategory,
-    _ level: DebugLog.Level,
+    _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
     ctx.logger.log(ctx, category, level, message())
@@ -38,7 +38,7 @@ extension PartoutLogger {
     func log(
         _ ctx: PartoutLoggerContext,
         _ category: LoggerCategory,
-        _ level: DebugLog.Level,
+        _ level: LogLevel,
         _ message: @autoclosure () -> String
     ) {
         guard level <= maxLevel else { return }

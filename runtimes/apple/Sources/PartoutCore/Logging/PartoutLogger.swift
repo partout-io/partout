@@ -27,14 +27,14 @@ public struct PartoutLogger: Sendable {
 
     public let backend: (any LoggingBackend)?
     public let willPrint: PrintFunction
-    public private(set) var maxLevel: DebugLog.Level
+    public private(set) var maxLevel: LogLevel
     public private(set) var logsAddresses: Bool
     public private(set) var logsModules: Bool
     public private(set) var logsRawBytes: Bool
 
     public init(
         backend: (any LoggingBackend)? = nil,
-        maxLevel: DebugLog.Level = .debug,
+        maxLevel: LogLevel = .debug,
         logsAddresses: Bool = false,
         logsModules: Bool = false,
         logsRawBytes: Bool = false,
@@ -48,7 +48,7 @@ public struct PartoutLogger: Sendable {
         self.willPrint = willPrint
     }
 
-    public func appendLog(_ level: DebugLog.Level, message: String) {
+    public func appendLog(_ level: LogLevel, message: String) {
         guard level <= maxLevel else { return }
         backend?.append(level, message: message)
     }
@@ -71,7 +71,7 @@ extension PartoutLogger {
 
     /// Updates Swift redaction and native filtering without replacing the backend.
     public static func update(
-        maxLevel: DebugLog.Level? = nil,
+        maxLevel: LogLevel? = nil,
         logsAddresses: Bool? = nil,
         logsModules: Bool? = nil,
         logsRawBytes: Bool? = nil

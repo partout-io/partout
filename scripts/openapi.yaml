@@ -291,6 +291,21 @@ components:
           description: Optional profile identity.
           $ref: "#/components/schemas/UniqueID"
       type: object
+    LogLevel:
+      description: Log severity, ordered from most to least severe.
+      enum:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+      type: integer
+      x-enum-varnames:
+        - fault
+        - error
+        - notice
+        - info
+        - debug
     LogLine:
       description: A runtime-redacted live log record.
       additionalProperties: false
@@ -299,8 +314,8 @@ components:
           description: Optional identity associated with this record.
           $ref: "#/components/schemas/LogContext"
         level:
-          type: integer
           description: Severity from 0 (fault) through 4 (debug).
+          $ref: "#/components/schemas/LogLevel"
         message:
           type: string
         timestampMs:
