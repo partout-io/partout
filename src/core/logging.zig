@@ -341,25 +341,18 @@ const LogDispatch = struct {
     callback: ?Callback = null,
     callback_ctx: ?*anyopaque = null,
 
-    /// The borrowed message must have a trailing NUL for the C callback.
     fn emit(self: LogDispatch, record: api.LogLine) void {
-        var formatted: ?[]u8 = null;
-        defer if (formatted) |text| std.heap.c_allocator.free(text);
+        var text: [:0]u8 = undefined;
         {
             mutex.lock();
             defer mutex.unlock();
             // Do not persist records prepared under an earlier logging configuration.
-            if (self.generation == log_dispatch.generation) {
-                if (local_logger) |*logger| {
-                    var text: ?[]const u8 = record.message;
-                    if (!std.mem.eql(u8, logger.options.format, "%m")) {
-                        formatted = logger.formatLine(std.heap.c_allocator, record) catch null;
-                        text = formatted;
-                    }
-                    if (text) |value| _ = logger.appendFormatted(record, value) catch false;
-                }
-            }
+            if (self.generation != log_dispatch.generation) return;
+            const logger = if (local_logger) |*value| value else return;
+            text = logger.formatLine(std.heap.c_allocator, record) catch return;
+            _ = logger.appendFormatted(record, text) catch false;
         }
+        defer std.heap.c_allocator.free(text);
 
         // Host code can reenter logging. Storage failures must not suppress it.
         const callback = self.callback orelse return;
@@ -379,13 +372,7 @@ const LogDispatch = struct {
             .category = if (category) |value| value.ptr else null,
         };
         const callback_context = if (profile_id != null or category != null) &context else null;
-        const terminated = if (formatted) |text|
-            std.heap.c_allocator.dupeSentinel(u8, text, 0) catch null
-        else
-            null;
-        defer if (terminated) |text| std.heap.c_allocator.free(text);
-        const message = if (terminated) |text| text.ptr else record.message.ptr[0..record.message.len :0].ptr;
-        callback(self.callback_ctx, record.level.raw(), callback_context, message);
+        callback(self.callback_ctx, record.level.raw(), callback_context, text.ptr);
     }
 };
 
@@ -496,7 +483,7 @@ pub const LocalLogger = struct {
         self: *const LocalLogger,
         allocator: std.mem.Allocator,
         line: api.LogLine,
-    ) ![]u8 {
+    ) ![:0]u8 {
         var output: std.Io.Writer.Allocating = .init(allocator);
         defer output.deinit();
         const writer = &output.writer;
@@ -533,7 +520,7 @@ pub const LocalLogger = struct {
             }
             remaining = remaining[2..];
         }
-        return output.toOwnedSlice();
+        return output.toOwnedSliceSentinel(0);
     }
 
     fn historySize(line: api.LogLine) usize {
@@ -572,14 +559,14 @@ pub const LocalLogger = struct {
         self.trimHistory(now_ms);
         var lines: std.ArrayList(api.LogLine) = .empty;
         defer {
-            for (lines.items) |line| allocator.free(line.message);
+            for (lines.items) |line| allocator.free(line.message[0..line.message.len :0]);
             lines.deinit(allocator);
         }
         for (self.history.items) |line| {
             if (line.timestamp_ms < since_ms or line.level.raw() > @backingInt(max_level)) continue;
             var output = line;
             output.message = try self.formatLine(allocator, line);
-            errdefer allocator.free(output.message);
+            errdefer allocator.free(output.message[0..output.message.len :0]);
             try lines.append(allocator, output);
         }
         return util.encodeJsonValueZ(allocator, lines.items);

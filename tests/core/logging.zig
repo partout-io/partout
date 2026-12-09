@@ -175,44 +175,13 @@ test "profile modules log active and inactive prefixes" {
     try std.testing.expect(ProfileLogger.saw_active_on_demand);
 }
 
-test "sentinel log messages cross the C callback without copying" {
-    const TestLogger = struct {
-        var message_address: usize = 0;
-
-        fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, message: [*:0]const u8) callconv(.c) void {
-            message_address = @intFromPtr(message);
-        }
-    };
-
-    const message: [:0]const u8 = "borrowed";
-    logging.init(.{ .max_level = .debug }, false, TestLogger.log, null);
+test "default format forwards Swift and C messages unchanged" {
+    logging.init(.{ .max_level = .debug }, false, CapturingLogger.log, null);
     defer logging.deinit();
-
-    const scope = logging.enter("abcdef12-1111-1111-1111-111111111111".*);
-    defer scope.leave();
-    logging.write(.notice, message);
-
-    try std.testing.expectEqual(@intFromPtr(message.ptr), TestLogger.message_address);
-}
-
-test "C log messages are forwarded without scanning or copying" {
-    const TestLogger = struct {
-        var message_address: usize = 0;
-
-        fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, message: [*:0]const u8) callconv(.c) void {
-            message_address = @intFromPtr(message);
-        }
-    };
-
-    const message: [:0]const u8 = "borrowed";
-    logging.init(.{ .max_level = .debug }, false, TestLogger.log, null);
-    defer logging.deinit();
-
-    const scope = logging.enter("abcdef12-1111-1111-1111-111111111111".*);
-    defer scope.leave();
-    logging.writeCString(.notice, message.ptr);
-
-    try std.testing.expectEqual(@intFromPtr(message.ptr), TestLogger.message_address);
+    logging.write(.notice, "sentinel message");
+    try std.testing.expectEqualStrings("sentinel message", CapturingLogger.lastMessage());
+    logging.writeCString(.notice, "C message");
+    try std.testing.expectEqualStrings("C message", CapturingLogger.lastMessage());
 }
 
 test "duration helpers log compact time representations" {
