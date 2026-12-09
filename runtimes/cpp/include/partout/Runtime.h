@@ -22,8 +22,6 @@ struct LogOptions final {
     void *logger_ctx = nullptr;
 };
 
-PARTOUT_RUNTIME_API void InitializeLog(const LogOptions &options);
-
 enum class CryptoBackend { Default, OpenSSL, MbedTLS, Native };
 
 struct DaemonOptions final {
@@ -34,6 +32,8 @@ struct DaemonOptions final {
     std::uint64_t min_data_count_delta = 0;
     CryptoBackend crypto = CryptoBackend::Default;
 };
+
+PARTOUT_RUNTIME_API void InitializeLog(const LogOptions &options);
 
 // Throws PartoutError for ABI failures, preserving the structured payload.
 // Malformed responses throw PartoutError(decoding); what() never contains configuration data.
