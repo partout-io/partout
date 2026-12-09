@@ -29,13 +29,18 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * Identity associated with a log record.
+ * Metadata associated with a log record.
  *
+ * @param category Optional logging category.
  * @param profileId Optional profile identity.
  */
 @Serializable
 
 data class LogContext (
+
+    /* Optional logging category. */
+    @SerialName(value = "category")
+    val category: kotlin.String? = null,
 
     /* Optional profile identity. */
     @SerialName(value = "profileId")

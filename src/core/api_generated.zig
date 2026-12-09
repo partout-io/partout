@@ -1052,6 +1052,7 @@ pub const IPSocketType = enum {
 pub const JSONValue = RawJsonValue;
 
 pub const LogContext = struct {
+    category: ?[]const u8 = null,
     profile_id: ?uuid.UUID = null,
 
     pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogContext {
@@ -1074,6 +1075,7 @@ pub const LogContext = struct {
         const object = objectValue(value) orelse return error.InvalidModel;
         var result = LogContext{};
         errdefer result.deinit(allocator);
+        result.category = try parseOptionalJsonField([]const u8, allocator, object, "category", error_info);
         result.profile_id = try parseOptionalJsonField(uuid.UUID, allocator, object, "profileId", error_info);
         return result;
     }
@@ -1085,11 +1087,16 @@ pub const LogContext = struct {
     }
 
     pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
+        if (self.category) |*value| deinitJson([]const u8, allocator, value);
         if (self.profile_id) |*value| deinitJson(uuid.UUID, allocator, value);
     }
 
     pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
         try jw.beginObject();
+        if (self.category) |value| {
+            try jw.objectField("category");
+            try writeJson(jw, value);
+        }
         if (self.profile_id) |value| {
             try jw.objectField("profileId");
             try writeJson(jw, value);

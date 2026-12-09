@@ -24,11 +24,11 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         self.privateData = privateData
     }
 
-    public func append(_ level: LogLevel, category: LoggerCategory? = nil, message: String) {
+    public func append(_ level: LogLevel, context: LogContext? = nil, message: String) {
         lock.lock()
         defer { lock.unlock() }
         guard level <= self.level else { return }
-        lines.append(.init(level: level, message: message, timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
+        lines.append(.init(context: context, level: level, message: message, timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
         let excess = lines.count - max(1, options.maxBufferedLines)
         if excess > 0 { lines.removeFirst(excess) }
     }

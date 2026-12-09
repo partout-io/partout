@@ -51,15 +51,15 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
-    public func append(_ level: LogLevel, category: LoggerCategory? = nil, message: String) {
-        message.withCString { message in
-            if let category {
-                category.rawValue.withCString { category in
-                    var context = partout_log_context(profile_id: nil, category: category)
-                    partout_log_append(Int32(level.rawValue), &context, message)
-                }
-            } else {
-                partout_log_append(Int32(level.rawValue), nil, message)
+    public func append(_ level: LogLevel, context: LogContext? = nil, message: String) {
+        guard let context else {
+            partout_log_append(Int32(level.rawValue), nil, message)
+            return
+        }
+        context.category.withCString { category in
+            (context.profileId?.uuidString).withCString { profileId in
+                var context = partout_log_context(profile_id: profileId, category: category)
+                partout_log_append(Int32(level.rawValue), &context, message)
             }
         }
     }
@@ -126,5 +126,12 @@ private extension LogLevel {
         case .debug:
             return .debug
         }
+    }
+}
+
+private extension Optional where Wrapped == String {
+    func withCString<Result>(_ body: (UnsafePointer<CChar>?) -> Result) -> Result {
+        guard let value = self else { return body(nil) }
+        return value.withCString(body)
     }
 }

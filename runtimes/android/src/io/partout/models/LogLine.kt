@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  * @param level Severity from 0 (fault) through 4 (debug).
  * @param message 
  * @param timestampMs 
- * @param context Optional identity associated with this record.
+ * @param context Optional metadata associated with this record.
  */
 @Serializable
 
@@ -52,7 +52,7 @@ data class LogLine (
     @SerialName(value = "timestampMs")
     val timestampMs: kotlin.Long,
 
-    /* Optional identity associated with this record. */
+    /* Optional metadata associated with this record. */
     @SerialName(value = "context")
     val context: LogContext? = null
 

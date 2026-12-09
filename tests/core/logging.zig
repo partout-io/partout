@@ -1117,3 +1117,21 @@ test "native logger resumes after diagnostics deletes or truncates the current f
         try std.testing.expectEqualStrings("0 [info] [GLOBAL] new\n", contents);
     }
 }
+
+test "live history owns category strings and counts their bytes" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, .{ .max_history_bytes = 14 });
+    defer logger.deinit();
+    var category = "runtime".*;
+    _ = try logger.append(.{ .context = .{ .category = &category }, .level = .info, .message = "message", .timestamp_ms = 1 });
+    @memset(&category, 'x');
+    try std.testing.expectEqualStrings("runtime", logger.history.items[0].context.?.category.?);
+    try std.testing.expectEqual(@as(usize, 14), logger.history_bytes);
+    _ = try logger.append(.{ .context = .{ .category = "other" }, .level = .info, .message = "second", .timestamp_ms = 2 });
+    try std.testing.expectEqual(@as(usize, 1), logger.history.items.len);
+    try std.testing.expectEqual(@as(usize, 11), logger.history_bytes);
+    const json = try logger.liveJSON(std.testing.allocator, 0, .info, 2);
+    defer std.testing.allocator.free(json);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"category\":\"other\"") != null);
+    try logger.reset(std.testing.io);
+    try std.testing.expectEqual(@as(usize, 0), logger.history_bytes);
+}

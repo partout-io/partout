@@ -147,7 +147,7 @@ pub fn writef(level: Level, comptime fmt: []const u8, args: anytype) void {
     const allocator = arena.allocator();
     const prepared = prepareArguments(allocator, args, dispatch.private_data) catch return;
     const message = allocator.printSentinel(fmt, prepared, 0) catch return;
-    dispatch.emit(currentLogLine(@backingInt(level), message), null);
+    dispatch.emit(currentLogLine(@backingInt(level), message));
 }
 
 /// Writes a borrowed C string to local storage and the runtime callback.
@@ -236,7 +236,7 @@ fn writeDuration(
     if (minutes > 0) writer.print("{d}m", .{minutes}) catch unreachable;
     if (seconds > 0 or total_seconds == 0) writer.print("{d}s", .{seconds}) catch unreachable;
     writer.writeByte(0) catch unreachable;
-    dispatch.emit(currentLogLine(@backingInt(level), buffer[0 .. writer.end - 1 :0]), null);
+    dispatch.emit(currentLogLine(@backingInt(level), buffer[0 .. writer.end - 1 :0]));
 }
 
 // MARK: Runtime C ABI
@@ -250,13 +250,14 @@ fn partoutLogAppend(
     const dispatch = dispatchForLevel(level) orelse return;
     var line = currentLogLine(level, std.mem.span(message));
     if (context) |value| {
-        line.context = null;
+        var log_context: api.LogContext = .{ .category = if (value.category) |category| std.mem.span(category) else null };
         if (value.profile_id) |id| {
             const profile_id = std.mem.span(id);
-            if (profile_id.len == uuid.string_length) line.context = .{ .profile_id = profile_id[0..uuid.string_length].* };
+            if (profile_id.len == uuid.string_length) log_context.profile_id = profile_id[0..uuid.string_length].*;
         }
+        line.context = if (log_context.category != null or log_context.profile_id != null) log_context else null;
     }
-    dispatch.emit(line, if (context) |value| value.category else null);
+    dispatch.emit(line);
 }
 
 fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
@@ -332,7 +333,7 @@ const LogDispatch = struct {
     callback_ctx: ?*anyopaque = null,
 
     /// The borrowed message must have a trailing NUL for the C callback.
-    fn emit(self: LogDispatch, record: api.LogLine, category: ?[*:0]const u8) void {
+    fn emit(self: LogDispatch, record: api.LogLine) void {
         mutex.lock();
         // Formatting may reinitialize logging; do not enqueue stale private text.
         if (self.generation == log_dispatch.generation) {
@@ -343,13 +344,16 @@ const LogDispatch = struct {
         const callback = self.callback orelse return;
         var terminated_id: [uuid.string_length:0]u8 = @splat(0);
         var profile_id: ?[*:0]const u8 = null;
+        var category: ?[:0]const u8 = null;
+        defer if (category) |value| std.heap.c_allocator.free(value);
         if (record.context) |context| {
+            if (context.category) |value| category = std.heap.c_allocator.dupeSentinel(u8, value, 0) catch return;
             if (context.profile_id) |id| {
                 @memcpy(&terminated_id, &id);
                 profile_id = &terminated_id;
             }
         }
-        const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = category };
+        const context: partout_c.partout_log_context = .{ .profile_id = profile_id, .category = if (category) |value| value.ptr else null };
         callback(self.callback_ctx, record.level.raw(), if (profile_id != null or category != null) &context else null, record.message.ptr[0..record.message.len :0].ptr);
     }
 };
@@ -395,7 +399,7 @@ pub const LocalLogger = struct {
     pub fn deinit(self: *LocalLogger) void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.deinit(self.allocator);
-        for (self.history.items) |line| self.allocator.free(line.message);
+        for (self.history.items) |line| line.deinit(self.allocator);
         self.history.deinit(self.allocator);
         if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
@@ -407,7 +411,7 @@ pub const LocalLogger = struct {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.clearRetainingCapacity();
         self.pending_bytes = 0;
-        for (self.history.items) |line| self.allocator.free(line.message);
+        for (self.history.items) |line| line.deinit(self.allocator);
         self.history.clearRetainingCapacity();
         self.history_bytes = 0;
         const path = self.path orelse return;
@@ -431,12 +435,16 @@ pub const LocalLogger = struct {
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
-        if (record.message.len <= self.options.max_history_bytes) {
+        if (historySize(record) <= self.options.max_history_bytes) {
             var line = record;
             line.message = try self.allocator.dupe(u8, record.message);
             errdefer self.allocator.free(line.message);
+            if (line.context) |*context| {
+                if (context.category) |category| context.category = try self.allocator.dupe(u8, category);
+            }
+            errdefer if (line.context) |context| context.deinit(self.allocator);
             try self.history.append(self.allocator, line);
-            self.history_bytes += line.message.len;
+            self.history_bytes += historySize(line);
             self.trimHistory(record.timestamp_ms);
         }
         if (text.len > self.options.max_pending_bytes - self.pending_bytes) {
@@ -450,6 +458,11 @@ pub const LocalLogger = struct {
         return true;
     }
 
+    fn historySize(line: api.LogLine) usize {
+        const category = if (line.context) |context| context.category orelse "" else "";
+        return line.message.len + category.len;
+    }
+
     fn trimHistory(self: *LocalLogger, now_ms: i64) void {
         var kept: usize = 0;
         for (self.history.items) |line| {
@@ -458,8 +471,8 @@ pub const LocalLogger = struct {
             else
                 false;
             if (expired) {
-                self.history_bytes -= line.message.len;
-                self.allocator.free(line.message);
+                self.history_bytes -= historySize(line);
+                line.deinit(self.allocator);
             } else {
                 self.history.items[kept] = line;
                 kept += 1;
@@ -468,8 +481,8 @@ pub const LocalLogger = struct {
         self.history.items.len = kept;
         while (self.history.items.len > self.options.max_history_lines or self.history_bytes > self.options.max_history_bytes) {
             const line = self.history.orderedRemove(0);
-            self.history_bytes -= line.message.len;
-            self.allocator.free(line.message);
+            self.history_bytes -= historySize(line);
+            line.deinit(self.allocator);
         }
     }
 

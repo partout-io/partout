@@ -42,8 +42,8 @@ private final class CategoryBackend: LoggingBackend, @unchecked Sendable {
     var category: LoggerCategory?
 
     func update(level: LogLevel, privateData: Bool) throws {}
-    func append(_ level: LogLevel, category: LoggerCategory?, message: String) {
-        self.category = category
+    func append(_ level: LogLevel, context: LogContext?, message: String) {
+        self.category = context?.category.map { LoggerCategory(rawValue: $0) }
     }
     func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] { [] }
     func flush() {}

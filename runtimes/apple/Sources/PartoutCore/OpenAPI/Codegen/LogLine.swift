@@ -8,7 +8,7 @@
 /** A runtime-redacted live log record. */
 public struct LogLine: Sendable, Codable, Hashable {
 
-    /** Optional identity associated with this record. */
+    /** Optional metadata associated with this record. */
     public var context: LogContext?
     /** Severity from 0 (fault) through 4 (debug). */
     public var level: LogLevel

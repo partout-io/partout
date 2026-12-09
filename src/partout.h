@@ -75,8 +75,8 @@ void partout_log_init(const partout_log_options *options);
 /* Accepts severity and text already formatted/redacted by the caller.
  * context and its strings are borrowed for this call. NULL uses the current Zig
  * profile context; a supplied context overrides it (NULL profile_id means global).
- * profile_id must be a UUID string. category is forwarded only to the callback;
- * it does not change persisted messages or live-history records.
+ * profile_id must be a UUID string. Context is retained in live-history records;
+ * category does not change the persisted message format.
  * After options.level filtering, invokes options.callback if provided.
  * Accepted messages are also queued for local persistence. A full queue is
  * flushed synchronously if a file path has been established.

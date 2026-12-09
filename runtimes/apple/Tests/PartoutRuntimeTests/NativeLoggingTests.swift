@@ -8,6 +8,22 @@ import Testing
 @Suite(.serialized)
 struct NativeLoggingTests {
     @Test
+    func retainsCategoryAndProfileContext() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let backend = try NativeLoggingBackend(url: directory.appendingPathComponent("log"), options: .init())
+        let context = LogContext(category: "custom", profileId: UUID())
+        backend.append(.info, context: context, message: "message")
+        let line = try #require(backend.live(sinceLast: 60, maxLevel: .debug).last)
+        #expect(line.context == context)
+        #expect(line.message == "[\(context.profileId!.uuidString.prefix(8))] message")
+        backend.append(.info, context: LogContext(category: "global"), message: "global")
+        #expect(backend.live(sinceLast: 60, maxLevel: .debug).last?.context == LogContext(category: "global"))
+        backend.append(.info, message: "uncategorized")
+        #expect(backend.live(sinceLast: 60, maxLevel: .debug).last?.context == nil)
+    }
+
+    @Test
     func initializationReportsResetAndFlushFailures() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

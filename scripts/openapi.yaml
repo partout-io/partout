@@ -284,9 +284,12 @@ components:
     JSONValue:
       type: object
     LogContext:
-      description: Identity associated with a log record.
+      description: Metadata associated with a log record.
       additionalProperties: false
       properties:
+        category:
+          description: Optional logging category.
+          type: string
         profileId:
           description: Optional profile identity.
           $ref: "#/components/schemas/UniqueID"
@@ -311,7 +314,7 @@ components:
       additionalProperties: false
       properties:
         context:
-          description: Optional identity associated with this record.
+          description: Optional metadata associated with this record.
           $ref: "#/components/schemas/LogContext"
         level:
           description: Severity from 0 (fault) through 4 (debug).
