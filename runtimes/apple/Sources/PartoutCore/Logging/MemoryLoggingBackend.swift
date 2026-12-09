@@ -24,7 +24,7 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         self.privateData = privateData
     }
 
-    public func append(_ level: LogLevel, message: String, category: LoggerCategory? = nil) {
+    public func append(_ level: LogLevel, category: LoggerCategory? = nil, message: String) {
         lock.lock()
         defer { lock.unlock() }
         guard level <= self.level else { return }

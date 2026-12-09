@@ -51,7 +51,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
-    public func append(_ level: LogLevel, message: String, category: LoggerCategory? = nil) {
+    public func append(_ level: LogLevel, category: LoggerCategory? = nil, message: String) {
         message.withCString { message in
             if let category {
                 category.rawValue.withCString { category in
