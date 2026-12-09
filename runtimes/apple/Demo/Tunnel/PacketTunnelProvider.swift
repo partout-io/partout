@@ -33,7 +33,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     format: "%t - %c %m",
                     maxLevel: Demo.Log.maxLevel,
                     maxSize: Demo.Log.maxSize,
-                    maxBufferedLines: Demo.Log.maxBufferedLines
+                    maxHistoryLines: Demo.Log.maxHistoryLines
                 ),
                 privateData: false
             )

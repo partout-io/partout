@@ -30,7 +30,7 @@ public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
         defer { lock.unlock() }
         guard level <= self.level else { return }
         lines.append(.init(context: context, level: level, message: message, timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
-        let excess = lines.count - max(1, Int(clamping: options.maxBufferedLines))
+        let excess = lines.count - max(1, Int(clamping: options.maxHistoryLines))
         if excess > 0 { lines.removeFirst(excess) }
     }
 

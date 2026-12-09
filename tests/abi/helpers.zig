@@ -21,7 +21,7 @@ test "ABI structs stay C-sized" {
     try std.testing.expect(@offsetOf(LoggingOptions, "max_history_bytes") == @offsetOf(LoggingOptions, "max_history_lines") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_pending_bytes") == @offsetOf(LoggingOptions, "max_history_bytes") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_age_seconds") == @offsetOf(LoggingOptions, "max_pending_bytes") + @sizeOf(u64));
-    try std.testing.expect(@offsetOf(LoggingOptions, "callback") == @offsetOf(LoggingOptions, "max_age_seconds") + @sizeOf(?*const u64));
+    try std.testing.expect(@offsetOf(LoggingOptions, "callback") == @offsetOf(LoggingOptions, "max_age_seconds") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "ctx") == @offsetOf(LoggingOptions, "callback") + @sizeOf(?*anyopaque));
     try std.testing.expect(@sizeOf(CompletionCode) == @sizeOf(c_int));
 }

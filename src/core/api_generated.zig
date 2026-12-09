@@ -1212,12 +1212,12 @@ pub const LogLine = struct {
 
 pub const LogOptions = struct {
     format: []const u8 = "",
-    max_age: ?u64 = null,
-    max_buffered_lines: u64 = 0,
-    max_history_bytes: u64 = 0,
     max_level: LogLevel,
-    max_pending_bytes: u64 = 0,
     max_size: u64 = 0,
+    max_age: u64 = 0,
+    max_history_lines: u64 = 0,
+    max_history_bytes: u64 = 0,
+    max_pending_bytes: u64 = 0,
 
     pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogOptions {
         return parseWithErrorInfo(allocator, text, null);
@@ -1237,20 +1237,20 @@ pub const LogOptions = struct {
     pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogOptions {
         resetJsonErrorInfo(error_info);
         const object = objectValue(value) orelse return error.InvalidModel;
-        const explicit_4 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
-        var owns_explicit_4 = true;
-        errdefer if (owns_explicit_4) deinitJson(LogLevel, allocator, &explicit_4);
+        const explicit_1 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
+        var owns_explicit_1 = true;
+        errdefer if (owns_explicit_1) deinitJson(LogLevel, allocator, &explicit_1);
         var result = LogOptions{
-            .max_level = explicit_4,
+            .max_level = explicit_1,
         };
-        owns_explicit_4 = false;
+        owns_explicit_1 = false;
         errdefer result.deinit(allocator);
         result.format = try parseJsonField([]const u8, allocator, object, "format", error_info);
-        result.max_age = try parseOptionalJsonField(u64, allocator, object, "maxAge", error_info);
-        result.max_buffered_lines = try parseJsonField(u64, allocator, object, "maxBufferedLines", error_info);
+        result.max_size = try parseJsonField(u64, allocator, object, "maxSize", error_info);
+        result.max_age = try parseJsonField(u64, allocator, object, "maxAge", error_info);
+        result.max_history_lines = try parseJsonField(u64, allocator, object, "maxHistoryLines", error_info);
         result.max_history_bytes = try parseJsonField(u64, allocator, object, "maxHistoryBytes", error_info);
         result.max_pending_bytes = try parseJsonField(u64, allocator, object, "maxPendingBytes", error_info);
-        result.max_size = try parseJsonField(u64, allocator, object, "maxSize", error_info);
         return result;
     }
 
@@ -1262,32 +1262,30 @@ pub const LogOptions = struct {
 
     pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
         deinitJson([]const u8, allocator, &self.format);
-        if (self.max_age) |*value| deinitJson(u64, allocator, value);
-        deinitJson(u64, allocator, &self.max_buffered_lines);
-        deinitJson(u64, allocator, &self.max_history_bytes);
         deinitJson(LogLevel, allocator, &self.max_level);
-        deinitJson(u64, allocator, &self.max_pending_bytes);
         deinitJson(u64, allocator, &self.max_size);
+        deinitJson(u64, allocator, &self.max_age);
+        deinitJson(u64, allocator, &self.max_history_lines);
+        deinitJson(u64, allocator, &self.max_history_bytes);
+        deinitJson(u64, allocator, &self.max_pending_bytes);
     }
 
     pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
         try jw.beginObject();
         try jw.objectField("format");
         try writeJson(jw, self.format);
-        if (self.max_age) |value| {
-            try jw.objectField("maxAge");
-            try writeJson(jw, value);
-        }
-        try jw.objectField("maxBufferedLines");
-        try writeJson(jw, self.max_buffered_lines);
-        try jw.objectField("maxHistoryBytes");
-        try writeJson(jw, self.max_history_bytes);
         try jw.objectField("maxLevel");
         try writeJson(jw, self.max_level);
-        try jw.objectField("maxPendingBytes");
-        try writeJson(jw, self.max_pending_bytes);
         try jw.objectField("maxSize");
         try writeJson(jw, self.max_size);
+        try jw.objectField("maxAge");
+        try writeJson(jw, self.max_age);
+        try jw.objectField("maxHistoryLines");
+        try writeJson(jw, self.max_history_lines);
+        try jw.objectField("maxHistoryBytes");
+        try writeJson(jw, self.max_history_bytes);
+        try jw.objectField("maxPendingBytes");
+        try writeJson(jw, self.max_pending_bytes);
         try jw.endObject();
     }
 };

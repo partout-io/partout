@@ -400,14 +400,14 @@ pub const LocalLogger = struct {
         .format = "%m",
         .max_level = .info,
         .max_size = 5 * 1024 * 1024,
-        .max_buffered_lines = 1000,
+        .max_history_lines = 1000,
         .max_pending_bytes = 256 * 1024,
         .max_history_bytes = 256 * 1024,
     };
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
         if (options.max_pending_bytes == 0 or options.max_size == 0 or
-            options.max_buffered_lines == 0 or options.max_history_bytes == 0)
+            options.max_history_lines == 0 or options.max_history_bytes == 0)
             return error.InvalidOptions;
         var owned_options = options;
         owned_options.format = try allocator.dupe(u8, options.format);
@@ -534,10 +534,8 @@ pub const LocalLogger = struct {
     fn trimHistory(self: *LocalLogger, now_ms: i64) void {
         var kept: usize = 0;
         for (self.history.items) |line| {
-            const expired = if (self.options.max_age) |age|
-                @as(i128, line.timestamp_ms) < @as(i128, now_ms) - @as(i128, age) * 1000
-            else
-                false;
+            const expired = self.options.max_age != 0 and
+                @as(i128, line.timestamp_ms) < @as(i128, now_ms) - @as(i128, self.options.max_age) * 1000;
             if (expired) {
                 self.history_bytes -= historySize(line);
                 line.deinit(self.allocator);
@@ -547,7 +545,7 @@ pub const LocalLogger = struct {
             }
         }
         self.history.items.len = kept;
-        while (self.history.items.len > self.options.max_buffered_lines or self.history_bytes > self.options.max_history_bytes) {
+        while (self.history.items.len > self.options.max_history_lines or self.history_bytes > self.options.max_history_bytes) {
             const line = self.history.orderedRemove(0);
             self.history_bytes -= historySize(line);
             line.deinit(self.allocator);
@@ -629,7 +627,8 @@ pub const LocalLogger = struct {
     }
 
     fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
-        const max_age = self.options.max_age orelse return;
+        const max_age = self.options.max_age;
+        if (max_age == 0) return;
         const cutoff = std.Io.Clock.real.now(io).nanoseconds - @as(i96, max_age) * std.time.ns_per_s;
         var iterator = dir.iterate();
         while (try iterator.next(io)) |entry| {

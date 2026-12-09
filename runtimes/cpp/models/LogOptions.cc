@@ -48,7 +48,7 @@ bool LogOptions::operator==(const LogOptions& other) const
 {
     return
 
-    format == other.format && maxLevel == other.maxLevel && maxAge == other.maxAge && maxBufferedLines == other.maxBufferedLines && maxHistoryBytes == other.maxHistoryBytes && maxPendingBytes == other.maxPendingBytes && maxSize == other.maxSize;
+    format == other.format && maxLevel == other.maxLevel && maxSize == other.maxSize && maxAge == other.maxAge && maxHistoryLines == other.maxHistoryLines && maxHistoryBytes == other.maxHistoryBytes && maxPendingBytes == other.maxPendingBytes;
 }
 
 bool LogOptions::operator!=(const LogOptions& other) const
@@ -63,16 +63,16 @@ void to_json(nlohmann::json& j, const LogOptions& o)
         j["format"] = o.format;
 
         j["maxLevel"] = o.maxLevel;
-    if (o.maxAge.has_value())
-        j["maxAge"] = o.maxAge.value();
 
-        j["maxBufferedLines"] = o.maxBufferedLines;
+        j["maxSize"] = o.maxSize;
+
+        j["maxAge"] = o.maxAge;
+
+        j["maxHistoryLines"] = o.maxHistoryLines;
 
         j["maxHistoryBytes"] = o.maxHistoryBytes;
 
         j["maxPendingBytes"] = o.maxPendingBytes;
-
-        j["maxSize"] = o.maxSize;
 
 }
 
@@ -84,18 +84,15 @@ void from_json(const nlohmann::json& j, LogOptions& o)
 
     ReadJsonValue(j.at("maxLevel"), parsed.maxLevel);
 
-    if (j.find("maxAge") != j.end() && !j.at("maxAge").is_null()) {
-        int64_t temporary_maxAge;
-        ReadJsonValue(j.at("maxAge"), temporary_maxAge);
-        parsed.maxAge = std::move(temporary_maxAge);
-    }
-    ReadJsonValue(j.at("maxBufferedLines"), parsed.maxBufferedLines);
+    ReadJsonValue(j.at("maxSize"), parsed.maxSize);
+
+    ReadJsonValue(j.at("maxAge"), parsed.maxAge);
+
+    ReadJsonValue(j.at("maxHistoryLines"), parsed.maxHistoryLines);
 
     ReadJsonValue(j.at("maxHistoryBytes"), parsed.maxHistoryBytes);
 
     ReadJsonValue(j.at("maxPendingBytes"), parsed.maxPendingBytes);
-
-    ReadJsonValue(j.at("maxSize"), parsed.maxSize);
 
     o = std::move(parsed);
 }

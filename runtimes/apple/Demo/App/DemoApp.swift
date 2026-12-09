@@ -16,7 +16,7 @@ struct DemoApp: App {
                     format: "%t - %m",
                     maxLevel: Demo.Log.maxLevel,
                     maxSize: Demo.Log.maxSize,
-                    maxBufferedLines: Demo.Log.maxBufferedLines
+                    maxHistoryLines: Demo.Log.maxHistoryLines
                 ),
                 privateData: true
             )

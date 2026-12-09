@@ -66,9 +66,9 @@ typedef struct {
     uint64_t max_history_lines;
     uint64_t max_history_bytes;
     uint64_t max_pending_bytes;
-    /* Optional archive age in seconds, copied during initialization.
-     * NULL disables pruning; the current file is always preserved. */
-    const uint64_t *max_age_seconds;
+    /* Maximum age in seconds for archives and live history; zero disables age-based
+     * pruning. The current file is always preserved. */
+    uint64_t max_age_seconds;
     partout_logger_cb callback;
     void *ctx;
 } partout_log_options;

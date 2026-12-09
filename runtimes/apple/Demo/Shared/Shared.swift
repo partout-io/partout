@@ -54,7 +54,7 @@ extension Demo {
 
         static let maxSize: UInt64 = 10000
 
-        static let maxBufferedLines: UInt64 = 1000
+        static let maxHistoryLines: UInt64 = 1000
 
         static let saveInterval = 60000
 

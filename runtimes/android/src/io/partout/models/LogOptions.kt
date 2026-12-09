@@ -34,11 +34,11 @@ import kotlinx.serialization.Contextual
  *
  * @param format Log line format shared by persisted and live output.
  * @param maxLevel Maximum level beyond which messages are filtered out.
- * @param maxBufferedLines Maximum retained live-history entries (at least one).
+ * @param maxSize Maximum file size in bytes; zero uses the native default.
+ * @param maxAge Maximum age in seconds of archived files and live history; zero disables age-based pruning.
+ * @param maxHistoryLines Maximum retained live-history entries (at least one).
  * @param maxHistoryBytes Maximum retained live-history bytes.
  * @param maxPendingBytes Maximum queued bytes before flushing.
- * @param maxSize Maximum file size in bytes; zero uses the native default.
- * @param maxAge Optional maximum age in seconds of archived files and live history.
  */
 @Serializable
 
@@ -52,9 +52,17 @@ data class LogOptions (
     @Contextual @SerialName(value = "maxLevel")
     val maxLevel: LogLevel,
 
+    /* Maximum file size in bytes; zero uses the native default. */
+    @SerialName(value = "maxSize")
+    val maxSize: kotlin.Long,
+
+    /* Maximum age in seconds of archived files and live history; zero disables age-based pruning. */
+    @SerialName(value = "maxAge")
+    val maxAge: kotlin.Long,
+
     /* Maximum retained live-history entries (at least one). */
-    @SerialName(value = "maxBufferedLines")
-    val maxBufferedLines: kotlin.Long,
+    @SerialName(value = "maxHistoryLines")
+    val maxHistoryLines: kotlin.Long,
 
     /* Maximum retained live-history bytes. */
     @SerialName(value = "maxHistoryBytes")
@@ -62,15 +70,7 @@ data class LogOptions (
 
     /* Maximum queued bytes before flushing. */
     @SerialName(value = "maxPendingBytes")
-    val maxPendingBytes: kotlin.Long,
-
-    /* Maximum file size in bytes; zero uses the native default. */
-    @SerialName(value = "maxSize")
-    val maxSize: kotlin.Long,
-
-    /* Optional maximum age in seconds of archived files and live history. */
-    @SerialName(value = "maxAge")
-    val maxAge: kotlin.Long? = null
+    val maxPendingBytes: kotlin.Long
 
 ) {
 

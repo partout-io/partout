@@ -594,17 +594,17 @@ test "local logger reuses API options and preserves native defaults and integer 
     try std.testing.expectEqualStrings("%m", defaults.format);
     try std.testing.expectEqual(api.LogLevel.info, defaults.max_level);
     try std.testing.expectEqual(@as(u64, 5 * 1024 * 1024), defaults.max_size);
-    try std.testing.expectEqual(@as(u64, 1000), defaults.max_buffered_lines);
+    try std.testing.expectEqual(@as(u64, 1000), defaults.max_history_lines);
     try std.testing.expectEqual(@as(u64, 256 * 1024), defaults.max_pending_bytes);
     try std.testing.expectEqual(@as(u64, 256 * 1024), defaults.max_history_bytes);
-    try std.testing.expect(defaults.max_age == null);
+    try std.testing.expect(defaults.max_age == 0);
 
     var options = defaults;
-    options.max_buffered_lines = std.math.maxInt(u64);
+    options.max_history_lines = std.math.maxInt(u64);
     options.max_age = std.math.maxInt(u64);
     var decoded = try options.clone(std.testing.allocator);
     defer decoded.deinit(std.testing.allocator);
-    try std.testing.expectEqual(options.max_buffered_lines, decoded.max_buffered_lines);
+    try std.testing.expectEqual(options.max_history_lines, decoded.max_history_lines);
     try std.testing.expectEqual(options.max_age, decoded.max_age);
     var logger = try logging.LocalLogger.init(std.testing.allocator, decoded);
     defer logger.deinit();
@@ -893,7 +893,7 @@ test "local logger resumes Swift current file and retains its archive" {
     try std.testing.expectEqualStrings("keep", notes);
 }
 
-test "native persistence prunes archives using copied retention options" {
+test "native persistence prunes archives using scalar retention options" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
@@ -901,21 +901,20 @@ test "native persistence prunes archives using copied retention options" {
     logging.init(logOptions(.{ .max_level = .info }), false, null, null);
     defer logging.deinit();
     const archive = "tunnel.log.1700000000.12345678-1234-4234-8234-123456789ABC";
-    for ([_]?u64{ null, 3600, null, 0 }) |age| {
+    for ([_]u64{ 0, 3600, 0, 1 }) |age| {
         {
             const file = try tmp.dir.createFile(std.testing.io, archive, .{});
             defer file.close(std.testing.io);
             try file.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
         }
-        var seconds = age orelse 0;
         var args = std.mem.zeroes(partout_c.partout_log_options);
         args.level = partout_c.PartoutLogLevelInfo;
-        args.max_age_seconds = if (age != null) &seconds else null;
+        args.max_age_seconds = age;
         partout_c.partout_log_init(&args);
-        seconds = std.math.maxInt(u64); // The caller retains ownership of this value.
+        args.max_age_seconds = std.math.maxInt(u64); // Initialization copies the settings.
         partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "flush");
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
-        if (age != null) {
+        if (age != 0) {
             try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
         } else {
             _ = try tmp.dir.statFile(std.testing.io, archive, .{});
@@ -924,12 +923,21 @@ test "native persistence prunes archives using copied retention options" {
     }
 }
 
+test "zero maximum age keeps old live history" {
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_age = 0 }));
+    defer logger.deinit();
+    _ = try logger.append(.{ .level = .info, .message = "retained", .timestamp_ms = 1 });
+    const json = try logger.liveJSON(std.testing.allocator, 0, .info, 6000);
+    defer std.testing.allocator.free(json);
+    try std.testing.expect(std.mem.indexOf(u8, json, "retained") != null);
+}
+
 test "live history survives flush and filters by time severity and retention" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
-    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_level = .debug, .max_buffered_lines = 3, .max_age = 2 }));
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_level = .debug, .max_history_lines = 3, .max_age = 2 }));
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "old", .timestamp_ms = 1000 });
     _ = try logger.append(.{ .level = .debug, .message = "debug", .timestamp_ms = 2000 });
@@ -1193,7 +1201,7 @@ test "live history owns category strings and counts their bytes" {
 test "category history cleans up after allocation failures" {
     const Test = struct {
         fn run(allocator: std.mem.Allocator) !void {
-            var logger = try logging.LocalLogger.init(allocator, logOptions(.{ .max_buffered_lines = 1, .format = "%c%m" }));
+            var logger = try logging.LocalLogger.init(allocator, logOptions(.{ .max_history_lines = 1, .format = "%c%m" }));
             defer logger.deinit();
             _ = try logger.append(.{ .context = .{ .category = "first" }, .level = .info, .message = "one" });
             _ = try logger.append(.{ .context = .{ .category = "second" }, .level = .info, .message = "two" });

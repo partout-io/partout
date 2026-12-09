@@ -12,25 +12,25 @@ public struct LogOptions: Sendable, Codable, Hashable {
     public var format: String
     /** Maximum level beyond which messages are filtered out. */
     public var maxLevel: LogLevel
-    /** Optional maximum age in seconds of archived files and live history. */
-    public var maxAge: ModelUInt64?
+    /** Maximum file size in bytes; zero uses the native default. */
+    public var maxSize: ModelUInt64
+    /** Maximum age in seconds of archived files and live history; zero disables age-based pruning. */
+    public var maxAge: ModelUInt64
     /** Maximum retained live-history entries (at least one). */
-    public var maxBufferedLines: ModelUInt64
+    public var maxHistoryLines: ModelUInt64
     /** Maximum retained live-history bytes. */
     public var maxHistoryBytes: ModelUInt64
     /** Maximum queued bytes before flushing. */
     public var maxPendingBytes: ModelUInt64
-    /** Maximum file size in bytes; zero uses the native default. */
-    public var maxSize: ModelUInt64
 
-    public init(format: String, maxLevel: LogLevel, maxAge: ModelUInt64? = nil, maxBufferedLines: ModelUInt64, maxHistoryBytes: ModelUInt64, maxPendingBytes: ModelUInt64, maxSize: ModelUInt64) {
+    public init(format: String, maxLevel: LogLevel, maxSize: ModelUInt64, maxAge: ModelUInt64, maxHistoryLines: ModelUInt64, maxHistoryBytes: ModelUInt64, maxPendingBytes: ModelUInt64) {
         self.format = format
         self.maxLevel = maxLevel
+        self.maxSize = maxSize
         self.maxAge = maxAge
-        self.maxBufferedLines = maxBufferedLines
+        self.maxHistoryLines = maxHistoryLines
         self.maxHistoryBytes = maxHistoryBytes
         self.maxPendingBytes = maxPendingBytes
-        self.maxSize = maxSize
     }
 }
 

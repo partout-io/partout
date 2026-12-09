@@ -76,10 +76,10 @@ pub export fn partout_log_init(args_pointer: ?*const partout_c.partout_log_optio
     const args = args_pointer orelse return;
     var options = log.LocalLogger.default_options;
     options.max_level = api.LogLevel.parseFromRaw(args.level) orelse .debug;
-    options.max_age = if (args.max_age_seconds) |value| value.* else null;
+    options.max_age = args.max_age_seconds;
     if (args.format) |value| options.format = std.mem.span(value);
     if (args.max_file_bytes != 0) options.max_size = args.max_file_bytes;
-    if (args.max_history_lines != 0) options.max_buffered_lines = args.max_history_lines;
+    if (args.max_history_lines != 0) options.max_history_lines = args.max_history_lines;
     if (args.max_history_bytes != 0) options.max_history_bytes = args.max_history_bytes;
     if (args.max_pending_bytes != 0) options.max_pending_bytes = args.max_pending_bytes;
     log.init(options, args.private_data, args.callback, args.ctx);

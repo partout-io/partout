@@ -338,10 +338,13 @@ components:
         maxLevel:
           description: Maximum level beyond which messages are filtered out.
           $ref: "#/components/schemas/LogLevel"
-        maxAge:
-          description: Optional maximum age in seconds of archived files and live history.
+        maxSize:
+          description: Maximum file size in bytes; zero uses the native default.
           $ref: "#/components/schemas/UInt64"
-        maxBufferedLines:
+        maxAge:
+          description: Maximum age in seconds of archived files and live history; zero disables age-based pruning.
+          $ref: "#/components/schemas/UInt64"
+        maxHistoryLines:
           description: Maximum retained live-history entries (at least one).
           $ref: "#/components/schemas/UInt64"
         maxHistoryBytes:
@@ -350,14 +353,12 @@ components:
         maxPendingBytes:
           description: Maximum queued bytes before flushing.
           $ref: "#/components/schemas/UInt64"
-        maxSize:
-          description: Maximum file size in bytes; zero uses the native default.
-          $ref: "#/components/schemas/UInt64"
       required:
         - format
         - maxLevel
         - maxSize
-        - maxBufferedLines
+        - maxAge
+        - maxHistoryLines
         - maxHistoryBytes
         - maxPendingBytes
       type: object

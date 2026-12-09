@@ -12,7 +12,7 @@ const debug_log_options: api.LogOptions = .{
     .format = "%m",
     .max_level = .debug,
     .max_size = 5 * 1024 * 1024,
-    .max_buffered_lines = 1000,
+    .max_history_lines = 1000,
     .max_history_bytes = 256 * 1024,
     .max_pending_bytes = 256 * 1024,
 };

@@ -21,7 +21,6 @@
 #include <partout/models/Helpers.h>
 #include <string>
 #include <partout/models/LogLevel.h>
-#include <optional>
 
 namespace Partout::Models
 {
@@ -31,11 +30,11 @@ struct  LogOptions
 
     std::string format;
     Partout::Models::LogLevel maxLevel;
-    std::optional<int64_t> maxAge;
-    int64_t maxBufferedLines;
+    int64_t maxSize;
+    int64_t maxAge;
+    int64_t maxHistoryLines;
     int64_t maxHistoryBytes;
     int64_t maxPendingBytes;
-    int64_t maxSize;
 
     PARTOUT_API bool operator==(const LogOptions& other) const;
     PARTOUT_API bool operator!=(const LogOptions& other) const;
