@@ -115,6 +115,8 @@ bool pp_file_is_directory(const char *path);
 
 /* Return seconds since the Unix epoch, or zero if unavailable. */
 uint32_t pp_time_unix_seconds(void);
+/* Writes local HH:mm:ss plus the terminating NUL. */
+bool pp_time_local_hms(int64_t seconds, char * _Nonnull output);
 
 /* Report a fatal Zig error without pulling in Zig's default I/O backend. */
 void pp_panic(const char *message);
