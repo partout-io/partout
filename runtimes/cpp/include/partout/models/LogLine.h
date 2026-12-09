@@ -20,6 +20,7 @@
 
 #include <partout/models/Helpers.h>
 #include <partout/models/LogContext.h>
+#include <partout/models/LogLevel.h>
 #include <string>
 #include <optional>
 
@@ -30,7 +31,7 @@ struct  LogLine
 {
 
     std::optional<Partout::Models::LogContext> context;
-    int32_t level;
+    Partout::Models::LogLevel level;
     std::string message;
     int64_t timestampMs;
 

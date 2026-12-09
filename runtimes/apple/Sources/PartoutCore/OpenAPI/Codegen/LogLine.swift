@@ -11,11 +11,11 @@ public struct LogLine: Sendable, Codable, Hashable {
     /** Optional identity associated with this record. */
     public var context: LogContext?
     /** Severity from 0 (fault) through 4 (debug). */
-    public var level: Int
+    public var level: LogLevel
     public var message: String
     public var timestampMs: Int64
 
-    public init(context: LogContext? = nil, level: Int, message: String, timestampMs: Int64) {
+    public init(context: LogContext? = nil, level: LogLevel, message: String, timestampMs: Int64) {
         self.context = context
         self.level = level
         self.message = message
