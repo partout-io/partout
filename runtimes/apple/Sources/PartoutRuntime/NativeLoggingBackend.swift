@@ -7,13 +7,20 @@
 /// One process-wide native logger, initialized at application or tunnel startup.
 public final class NativeLoggingBackend: LoggingBackend, Sendable {
     public let url: URL
+    private let persists: Bool
 
     private static let loggerLock = SemaphoreMutex()
     nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
 
-    public init(url: URL, options: LogOptions, privateData: Bool = false) throws {
+    public init(url: URL, options: LogOptions, privateData: Bool = false) {
         self.url = url
-        if !privateData { try PartoutLogger.reset(at: url) }
+        do {
+            if !privateData { try PartoutLogger.reset(at: url) }
+            persists = true
+        } catch {
+            NSLog("Partout: Unable to reset log; persistence disabled: \(error)")
+            persists = false
+        }
         options.format.withCString { formatPointer in
             var args = partout_log_options(
                 level: Int32(options.maxLevel.rawValue),
@@ -29,9 +36,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
             )
             partout_log_init(&args)
         }
-        guard url.filePath().withCString({ partout_log_flush($0) }) else {
-            throw PartoutError(.ioFailure)
-        }
+        flush()
     }
 
     public func update(level: LogLevel, privateData: Bool) throws {
@@ -76,6 +81,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
     }
 
     public func flush() {
+        guard persists else { return }
         guard url.filePath().withCString({ partout_log_flush($0) }) else {
             NSLog("Partout: Unable to flush log")
             return
