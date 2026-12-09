@@ -92,8 +92,9 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
     }
 
     public func flush() {
-        if !url.filePath().withCString({ partout_log_flush($0) }) {
+        guard url.filePath().withCString({ partout_log_flush($0) }) else {
             NSLog("Partout: Unable to flush log")
+            return
         }
     }
 
