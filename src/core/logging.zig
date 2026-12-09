@@ -343,8 +343,23 @@ const LogDispatch = struct {
 
     /// The borrowed message must have a trailing NUL for the C callback.
     fn emit(self: LogDispatch, record: api.LogLine) void {
-        const formatted = self.appendAndFormat(record);
+        var formatted: ?[]u8 = null;
         defer if (formatted) |text| std.heap.c_allocator.free(text);
+        {
+            mutex.lock();
+            defer mutex.unlock();
+            // Argument formatting may have reinitialized logging.
+            if (self.generation == log_dispatch.generation) {
+                if (local_logger) |*logger| {
+                    var text: ?[]const u8 = record.message;
+                    if (!std.mem.eql(u8, logger.options.format, "%m")) {
+                        formatted = logger.formatLine(std.heap.c_allocator, record) catch null;
+                        text = formatted;
+                    }
+                    if (text) |value| _ = logger.appendFormatted(record, value) catch false;
+                }
+            }
+        }
 
         // Host code can reenter logging. Storage failures must not suppress it.
         const callback = self.callback orelse return;
@@ -364,24 +379,13 @@ const LogDispatch = struct {
             .category = if (category) |value| value.ptr else null,
         };
         const callback_context = if (profile_id != null or category != null) &context else null;
-        const message: [*:0]const u8 = if (formatted) |text|
-            @ptrCast(text.ptr)
+        const terminated = if (formatted) |text|
+            std.heap.c_allocator.dupeSentinel(u8, text, 0) catch null
         else
-            record.message.ptr[0..record.message.len :0].ptr;
+            null;
+        defer if (terminated) |text| std.heap.c_allocator.free(text);
+        const message = if (terminated) |text| text.ptr else record.message.ptr[0..record.message.len :0].ptr;
         callback(self.callback_ctx, record.level.raw(), callback_context, message);
-    }
-
-    fn appendAndFormat(self: LogDispatch, record: api.LogLine) ?[]u8 {
-        mutex.lock();
-        defer mutex.unlock();
-        // Argument formatting may have reinitialized logging; do not persist stale records.
-        if (self.generation != log_dispatch.generation) return null;
-        const logger = if (local_logger) |*value| value else return null;
-        _ = logger.append(record) catch false;
-
-        // The default format can borrow the original, already terminated message.
-        if (self.callback == null or std.mem.eql(u8, logger.options.format, "%m")) return null;
-        return logger.formatLine(std.heap.c_allocator, record, 0) catch null;
     }
 };
 
@@ -453,7 +457,15 @@ pub const LocalLogger = struct {
     pub fn append(self: *LocalLogger, record: api.LogLine) !bool {
         if (record.level.raw() > @backingInt(self.options.max_level)) return false;
         if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
-        const text = try self.formatLine(self.allocator, record, '\n');
+        const text = try self.formatLine(self.allocator, record);
+        defer self.allocator.free(text);
+        return self.appendFormatted(record, text);
+    }
+
+    fn appendFormatted(self: *LocalLogger, record: api.LogLine, formatted: []const u8) !bool {
+        if (record.level.raw() > @backingInt(self.options.max_level)) return false;
+        if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
+        const text = try self.allocator.print("{s}\n", .{formatted});
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
@@ -484,7 +496,6 @@ pub const LocalLogger = struct {
         self: *const LocalLogger,
         allocator: std.mem.Allocator,
         line: api.LogLine,
-        terminator: ?u8,
     ) ![]u8 {
         var output: std.Io.Writer.Allocating = .init(allocator);
         defer output.deinit();
@@ -522,7 +533,6 @@ pub const LocalLogger = struct {
             }
             remaining = remaining[2..];
         }
-        if (terminator) |byte| writer.writeByte(byte) catch return error.OutOfMemory;
         return output.toOwnedSlice();
     }
 
@@ -568,7 +578,7 @@ pub const LocalLogger = struct {
         for (self.history.items) |line| {
             if (line.timestamp_ms < since_ms or line.level.raw() > @backingInt(max_level)) continue;
             var output = line;
-            output.message = try self.formatLine(allocator, line, null);
+            output.message = try self.formatLine(allocator, line);
             errdefer allocator.free(output.message);
             try lines.append(allocator, output);
         }
