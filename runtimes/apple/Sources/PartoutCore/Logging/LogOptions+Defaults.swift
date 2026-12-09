@@ -2,17 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-public struct LoggingOptions: Codable, Sendable {
-    public let maxLevel: LogLevel
-
-    public let maxSize: UInt64
-
-    /// Maximum retained live-history entries (at least one).
-    public let maxBufferedLines: Int
-
-    /// Maximum age of archived files and retained live-history entries.
-    public let maxAge: TimeInterval?
-
+extension LogOptions {
     public init(
         maxLevel: LogLevel = .debug,
         maxSize: UInt64 = 0,

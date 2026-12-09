@@ -1210,6 +1210,73 @@ pub const LogLine = struct {
     }
 };
 
+pub const LogOptions = struct {
+    max_age: ?f64 = null,
+    max_buffered_lines: i32 = 0,
+    max_level: LogLevel,
+    max_size: u64 = 0,
+
+    pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!LogOptions {
+        return parseWithErrorInfo(allocator, text, null);
+    }
+
+    pub fn parseWithErrorInfo(allocator: std.mem.Allocator, text: []const u8, error_info: ?*JsonErrorInfo) DecodeError!LogOptions {
+        resetJsonErrorInfo(error_info);
+        var parsed = try util.parseJsonValue(allocator, text);
+        defer parsed.deinit();
+        return parseValueWithErrorInfo(allocator, parsed.value, error_info);
+    }
+
+    pub fn parseValue(allocator: std.mem.Allocator, value: std.json.Value) DecodeError!LogOptions {
+        return parseValueWithErrorInfo(allocator, value, null);
+    }
+
+    pub fn parseValueWithErrorInfo(allocator: std.mem.Allocator, value: std.json.Value, error_info: ?*JsonErrorInfo) DecodeError!LogOptions {
+        resetJsonErrorInfo(error_info);
+        const object = objectValue(value) orelse return error.InvalidModel;
+        const explicit_2 = try parseJsonField(LogLevel, allocator, object, "maxLevel", error_info);
+        var owns_explicit_2 = true;
+        errdefer if (owns_explicit_2) deinitJson(LogLevel, allocator, &explicit_2);
+        var result = LogOptions{
+            .max_level = explicit_2,
+        };
+        owns_explicit_2 = false;
+        errdefer result.deinit(allocator);
+        result.max_age = try parseOptionalJsonField(f64, allocator, object, "maxAge", error_info);
+        result.max_buffered_lines = try parseJsonField(i32, allocator, object, "maxBufferedLines", error_info);
+        result.max_size = try parseJsonField(u64, allocator, object, "maxSize", error_info);
+        return result;
+    }
+
+    pub fn clone(self: @This(), allocator: std.mem.Allocator) DecodeError!@This() {
+        const encoded = try util.encodeJsonValue(allocator, self);
+        defer allocator.free(encoded);
+        return parse(allocator, encoded);
+    }
+
+    pub fn deinit(self: *const @This(), allocator: std.mem.Allocator) void {
+        if (self.max_age) |*value| deinitJson(f64, allocator, value);
+        deinitJson(i32, allocator, &self.max_buffered_lines);
+        deinitJson(LogLevel, allocator, &self.max_level);
+        deinitJson(u64, allocator, &self.max_size);
+    }
+
+    pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
+        try jw.beginObject();
+        if (self.max_age) |value| {
+            try jw.objectField("maxAge");
+            try writeJson(jw, value);
+        }
+        try jw.objectField("maxBufferedLines");
+        try writeJson(jw, self.max_buffered_lines);
+        try jw.objectField("maxLevel");
+        try writeJson(jw, self.max_level);
+        try jw.objectField("maxSize");
+        try writeJson(jw, self.max_size);
+        try jw.endObject();
+    }
+};
+
 pub const ModuleType = enum {
     Custom,
     DNS,

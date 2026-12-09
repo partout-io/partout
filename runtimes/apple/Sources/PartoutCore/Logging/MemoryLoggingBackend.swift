@@ -4,13 +4,13 @@
 
 public final class MemoryLoggingBackend: LoggingBackend, @unchecked Sendable {
     public let url: URL
-    private let options: LoggingOptions
+    private let options: LogOptions
     private let lock = SemaphoreMutex()
     private var lines: [LogLine] = []
     private var level: LogLevel
     private var privateData = false
 
-    public init(url: URL = URL(fileURLWithPath: "unused"), options: LoggingOptions = .init()) {
+    public init(url: URL = URL(fileURLWithPath: "unused"), options: LogOptions = .init()) {
         self.url = url
         self.options = options
         level = options.maxLevel

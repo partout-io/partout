@@ -328,6 +328,26 @@ components:
         - message
         - timestampMs
       type: object
+    LogOptions:
+      description: Local logging limits. Swift initialization defaults to debug, 0 file bytes, 5000 history entries, and no maximum age.
+      additionalProperties: false
+      properties:
+        maxAge:
+          description: Optional maximum age in seconds of archived files and live history.
+          type: number
+        maxBufferedLines:
+          description: Maximum retained live-history entries (at least one).
+          type: integer
+        maxLevel:
+          $ref: "#/components/schemas/LogLevel"
+        maxSize:
+          description: Maximum file size in bytes; zero uses the native default.
+          $ref: "#/components/schemas/UInt64"
+      required:
+        - maxLevel
+        - maxSize
+        - maxBufferedLines
+      type: object
     ModuleType:
       enum:
         - Custom

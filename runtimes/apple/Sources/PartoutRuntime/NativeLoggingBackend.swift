@@ -11,7 +11,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
     private static let loggerLock = SemaphoreMutex()
     nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
 
-    public init(url: URL, options: LoggingOptions, privateData: Bool = false) throws {
+    public init(url: URL, options: LogOptions, privateData: Bool = false) throws {
         self.url = url
         if !privateData { try PartoutLogger.reset(at: url) }
         var age = UInt64(max(0, options.maxAge ?? 0))
