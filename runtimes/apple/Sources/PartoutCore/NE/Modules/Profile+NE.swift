@@ -27,7 +27,7 @@ extension Profile {
         var neSettings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: tunnelRemoteAddress)
 
         pp_log(ctx, .ne, .info, "Build NetworkExtension settings from Profile")
-        pp_log(ctx, .ne, .info, "\tTunnel remote address: \(tunnelRemoteAddress.asSensitiveAddress(ctx))")
+        pp_log(ctx, .ne, .info, "\tTunnel remote address: \(tunnelRemoteAddress.asSensitive(ctx))")
 
         // 1. Gather active modules
 
@@ -120,10 +120,10 @@ extension Profile {
                         }
                         let route = NEIPv4Route(destinationAddress: addr, subnetMask: "255.255.255.255")
                         if routesThroughVPN {
-                            pp_log(ctx, .ne, .info, "\t\tInclude \(addr.asSensitiveAddress(ctx))")
+                            pp_log(ctx, .ne, .info, "\t\tInclude \(addr.asSensitive(ctx))")
                             settings.includedRoutes = (settings.includedRoutes ?? []) + [route]
                         } else {
-                            pp_log(ctx, .ne, .info, "\t\tExclude \(addr.asSensitiveAddress(ctx))")
+                            pp_log(ctx, .ne, .info, "\t\tExclude \(addr.asSensitive(ctx))")
                             settings.excludedRoutes = (settings.excludedRoutes ?? []) + [route]
                         }
                         neSettings.ipv4Settings = settings
@@ -133,10 +133,10 @@ extension Profile {
                         }
                         let route = NEIPv6Route(destinationAddress: addr, networkPrefixLength: 128)
                         if routesThroughVPN {
-                            pp_log(ctx, .ne, .info, "\t\tInclude \(addr.asSensitiveAddress(ctx))")
+                            pp_log(ctx, .ne, .info, "\t\tInclude \(addr.asSensitive(ctx))")
                             settings.includedRoutes = (settings.includedRoutes ?? []) + [route]
                         } else {
-                            pp_log(ctx, .ne, .info, "\t\tExclude \(addr.asSensitiveAddress(ctx))")
+                            pp_log(ctx, .ne, .info, "\t\tExclude \(addr.asSensitive(ctx))")
                             settings.excludedRoutes = (settings.excludedRoutes ?? []) + [route]
                         }
                         neSettings.ipv6Settings = settings

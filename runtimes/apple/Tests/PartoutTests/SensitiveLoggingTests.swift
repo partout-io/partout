@@ -14,7 +14,7 @@ extension PartoutErrorTests {
             defer { PartoutLogger.register(previous) }
             PartoutLogger.register(PartoutLogger(logsPrivateData: logsPrivateData))
             let sut = try #require(Address(rawValue: "1.1.1.1"))
-            #expect(sut.asSensitiveAddress(.global) == sut.debugDescription(withSensitiveData: logsPrivateData))
+            #expect(sut.asSensitive(.global) == sut.debugDescription(withSensitiveData: logsPrivateData))
         }
 
         @Test

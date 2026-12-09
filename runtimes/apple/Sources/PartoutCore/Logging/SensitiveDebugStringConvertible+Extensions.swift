@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 extension SensitiveDebugStringConvertible {
-    public func asSensitiveAddress(_ ctx: PartoutLoggerContext) -> String {
+    public func asSensitive(_ ctx: PartoutLoggerContext) -> String {
         debugDescription(withSensitiveData: ctx.logger.logsPrivateData)
     }
 }
