@@ -14,7 +14,7 @@ int main() {
 #ifdef PARTOUT_SDK_CPP_RUNTIME
     const auto version = Partout::Runtime::Version();
     if (version.empty()) return 1;
-    Partout::Runtime::Initialize({});
+    Partout::Runtime::InitializeLog({});
 #ifdef _WIN32
     try {
         // Validate runtime linkage without creating an OS VPN connection.

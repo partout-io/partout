@@ -14,7 +14,7 @@ int main() {
     try {
         // Resolves runtime methods against the combined shared library.
         // Rejects an absent channel before touching OS VPN configuration.
-        Partout::Runtime::InitializationOptions initialization{};
+        Partout::Runtime::LogOptions initialization{};
         initialization.log_level = Partout::Runtime::LogLevel::Info;
         Partout::Runtime::DaemonOptions options{};
         options.cache_dir = std::string("temporary-cache");

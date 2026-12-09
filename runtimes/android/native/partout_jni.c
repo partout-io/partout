@@ -42,7 +42,7 @@ static void android_logger(void *ctx, const char *profile_id, int level, const c
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutWrapper_partoutInit(
+Java_io_partout_PartoutWrapper_partoutLogInit(
         JNIEnv *env,
         jobject thiz,
         jstring tag,

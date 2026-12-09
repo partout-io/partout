@@ -40,8 +40,8 @@ struct VpnChannelRuntime::Impl {
     VpnChannel channel;
     std::string profile;
     std::string cache_dir;
-    partout_log_options log_options;
-    partout_daemon_options daemon_options;
+    partout_log_options c_log_options;
+    partout_daemon_options c_daemon_options;
     Models::TunnelControllerOptions controller_options;
     std::atomic_bool canceled{false};
     bool daemon_started = false;
@@ -55,8 +55,8 @@ struct VpnChannelRuntime::Impl {
     std::condition_variable startup_changed;
     StartupStatus startup_status = StartupStatus::waiting;
 
-    Impl(VpnChannel const &value, const std::string &profile_json, const Runtime::InitializationOptions &initialization,
-         const Runtime::DaemonOptions &daemon_options_value, Models::TunnelControllerOptions controller_options_value
+    Impl(VpnChannel const &value, const std::string &profile_json, const Runtime::LogOptions &log_options,
+         const Runtime::DaemonOptions &daemon_options, Models::TunnelControllerOptions controller_options_value
     );
     ~Impl();
 
@@ -71,7 +71,7 @@ struct VpnChannelRuntime::Impl {
 
 VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
                                      const std::string &profile,
-                                     const Runtime::InitializationOptions &log_options,
+                                     const Runtime::LogOptions &log_options,
                                      const Runtime::DaemonOptions &daemon_options,
                                      Models::TunnelControllerOptions controller_options
 ) try
@@ -142,29 +142,29 @@ void VpnChannelRuntime::Cancel() noexcept {
 VpnChannelRuntime::Impl::Impl(
     VpnChannel const &value,
     const std::string &profile_json,
-    const Runtime::InitializationOptions &initialization,
-    const Runtime::DaemonOptions &daemon_options_value,
+    const Runtime::LogOptions &log_options,
+    const Runtime::DaemonOptions &daemon_options,
     Models::TunnelControllerOptions controller_options_value
 )
     : channel(value), profile(profile_json),
-      cache_dir(daemon_options_value.cache_dir.value_or(std::string())),
-      log_options{}, daemon_options{}, controller_options(std::move(controller_options_value)) {
+      cache_dir(daemon_options.cache_dir.value_or(std::string())),
+      c_log_options{}, c_daemon_options{}, controller_options(std::move(controller_options_value)) {
     if (!channel || profile.empty()) {
         throw hresult_invalid_argument();
     }
-    log_options.level = static_cast<int>(initialization.log_level);
-    log_options.private_data = initialization.logs_private_data;
-    log_options.callback = initialization.logger_fn;
-    log_options.ctx = initialization.logger_ctx;
-    daemon_options.starts_immediately = daemon_options_value.starts_immediately;
-    daemon_options.cancels_unrecoverable = daemon_options_value.cancels_unrecoverable;
-    daemon_options.cache_dir = daemon_options_value.cache_dir ? cache_dir.c_str() : nullptr;
-    daemon_options.min_data_count_delta = daemon_options_value.min_data_count_delta;
-    switch (daemon_options_value.crypto) {
-        case Runtime::CryptoBackend::Default: daemon_options.crypto = PartoutCryptoDefault; break;
-        case Runtime::CryptoBackend::OpenSSL: daemon_options.crypto = PartoutCryptoOpenSSL; break;
-        case Runtime::CryptoBackend::MbedTLS: daemon_options.crypto = PartoutCryptoMbedTLS; break;
-        case Runtime::CryptoBackend::Native: daemon_options.crypto = PartoutCryptoNative; break;
+    c_log_options.level = static_cast<int>(log_options.log_level);
+    c_log_options.private_data = log_options.logs_private_data;
+    c_log_options.callback = log_options.logger_fn;
+    c_log_options.ctx = log_options.logger_ctx;
+    c_daemon_options.starts_immediately = daemon_options.starts_immediately;
+    c_daemon_options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
+    c_daemon_options.cache_dir = daemon_options.cache_dir ? cache_dir.c_str() : nullptr;
+    c_daemon_options.min_data_count_delta = daemon_options.min_data_count_delta;
+    switch (daemon_options.crypto) {
+        case Runtime::CryptoBackend::Default: c_daemon_options.crypto = PartoutCryptoDefault; break;
+        case Runtime::CryptoBackend::OpenSSL: c_daemon_options.crypto = PartoutCryptoOpenSSL; break;
+        case Runtime::CryptoBackend::MbedTLS: c_daemon_options.crypto = PartoutCryptoMbedTLS; break;
+        case Runtime::CryptoBackend::Native: c_daemon_options.crypto = PartoutCryptoNative; break;
         default: throw hresult_invalid_argument();
     }
 }
@@ -181,8 +181,8 @@ void VpnChannelRuntime::Impl::Start() {
         startup_status = StartupStatus::waiting;
     }
     Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: connect requested");
-    partout_log_init(&log_options);
-    Log::SetLogger(&log_options);
+    partout_log_init(&c_log_options);
+    Log::SetLogger(&c_log_options);
     try {
         Models::TaggedProfile decoded;
         try {
@@ -236,7 +236,7 @@ void VpnChannelRuntime::Impl::Start() {
         loop = std::make_unique<RuntimeLoop>();
         partout_daemon_start_args args{};
         args.profile = connection_profile.c_str();
-        args.options = daemon_options;
+        args.options = c_daemon_options;
         partout_winrt_callbacks callbacks{};
         callbacks.context = loop.get();
         callbacks.connect = [](
@@ -370,9 +370,9 @@ void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view mes
         channel.LogDiagnosticMessage(hstring{message});
     } catch (...) {}
     try {
-        if (log_options.callback) {
+        if (c_log_options.callback) {
             const auto text = to_string(hstring{message});
-            log_options.callback(log_options.ctx, nullptr, level, text.c_str());
+            c_log_options.callback(c_log_options.ctx, nullptr, level, text.c_str());
         }
     } catch (...) {}
 }

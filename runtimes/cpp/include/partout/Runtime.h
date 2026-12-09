@@ -13,7 +13,7 @@ PARTOUT_RUNTIME_API std::string Version();
 
 enum class LogLevel { Fault, Error, Notice, Info, Debug };
 
-struct InitializationOptions final {
+struct LogOptions final {
     LogLevel log_level = LogLevel::Debug;
     bool logs_private_data = false;
     // Strings are borrowed during the call. The context must remain alive while
@@ -22,7 +22,7 @@ struct InitializationOptions final {
     void *logger_ctx = nullptr;
 };
 
-PARTOUT_RUNTIME_API void Initialize(const InitializationOptions &options);
+PARTOUT_RUNTIME_API void InitializeLog(const LogOptions &options);
 
 enum class CryptoBackend { Default, OpenSSL, MbedTLS, Native };
 
