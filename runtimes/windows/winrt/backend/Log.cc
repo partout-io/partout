@@ -10,7 +10,7 @@
 namespace {
 
 std::mutex logger_mutex;
-partout_logging_options core_logger{};
+partout_log_options core_logger{};
 
 void WriteMessage(partout_log_level level, const char *format, va_list args) noexcept {
     if (!format) return;
@@ -23,7 +23,7 @@ void WriteMessage(partout_log_level level, const char *format, va_list args) noe
     try {
         std::vector<char> message(static_cast<size_t>(size) + 1);
         if (std::vsnprintf(message.data(), message.size(), format, args) != size) return;
-        partout_logging_options sink{};
+        partout_log_options sink{};
         {
             std::lock_guard lock(logger_mutex);
             sink = core_logger;
@@ -43,9 +43,9 @@ void WriteMessage(partout_log_level level, const char *format, va_list args) noe
 
 namespace Partout::Log {
 
-void SetLogger(const partout_logging_options *args) {
+void SetLogger(const partout_log_options *args) {
     std::lock_guard lock(logger_mutex);
-    core_logger = args ? *args : partout_logging_options{};
+    core_logger = args ? *args : partout_log_options{};
 }
 
 void Write(partout_log_level level, const char *format, ...) {

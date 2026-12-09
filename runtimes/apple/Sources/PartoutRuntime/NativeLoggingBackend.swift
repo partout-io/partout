@@ -12,7 +12,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         if !privateData { try LoggingFiles.reset(at: url) }
         var age = UInt64(max(0, options.maxAge ?? 0))
         withUnsafePointer(to: &age) { agePointer in
-            var args = partout_logging_options(
+            var args = partout_log_options(
                 level: Int32(options.maxLevel.rawValue),
                 private_data: privateData,
                 max_file_bytes: options.maxSize,

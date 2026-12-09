@@ -294,7 +294,7 @@ void TestModuleResolution(const Partout::Wintun::NetworkSettingsAPI &api, NET_LU
 
 int main() {
     int unimplemented_logs = 0;
-    partout_logging_options logging{};
+    partout_log_options logging{};
     logging.level = PartoutLogLevelNotice;
     logging.ctx = &unimplemented_logs;
     logging.callback = [](void *context, const char *, int level, const char *message) {

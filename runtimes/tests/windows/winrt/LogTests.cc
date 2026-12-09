@@ -26,7 +26,7 @@ void Fail(void *, const char *, int, const char *) {
 } // namespace
 
 int main() {
-    partout_logging_options args{};
+    partout_log_options args{};
     args.level = PartoutLogLevelDebug;
     args.callback = Receive;
     args.ctx = &received;

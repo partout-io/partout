@@ -49,7 +49,7 @@ Java_io_partout_PartoutWrapper_partoutInit(
         jboolean logs_private_data
 ) {
     (void)thiz;
-    partout_logging_options args = { 0 };
+    partout_log_options args = { 0 };
     const char *jni_tag = (*env)->GetStringUTFChars(env, tag, NULL);
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
     args.level = PartoutLogLevelDebug;

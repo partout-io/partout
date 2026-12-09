@@ -72,7 +72,7 @@ pub export fn partout_version() callconv(.c) [*:0]const u8 {
     return version.number.ptr;
 }
 
-pub export fn partout_log_init(args_pointer: ?*const partout_c.partout_logging_options) callconv(.c) void {
+pub export fn partout_log_init(args_pointer: ?*const partout_c.partout_log_options) callconv(.c) void {
     const args = args_pointer orelse return;
     var options: log.LocalLogger.Options = .{
         .max_level = std.enums.fromInt(log.Level, args.level) orelse .debug,

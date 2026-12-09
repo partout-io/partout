@@ -23,7 +23,7 @@ std::string Version() {
 }
 
 void Initialize(const InitializationOptions &options) {
-    partout_logging_options args{};
+    partout_log_options args{};
     args.level = static_cast<int>(options.log_level);
     args.private_data = options.logs_private_data;
     args.callback = options.logger_fn;

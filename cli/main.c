@@ -65,12 +65,12 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     const char *filename = argv[1];
-    const partout_logging_options init_args = {
+    const partout_log_options log_options = {
         .level = PartoutLogLevelDebug,
         .private_data = true,
         .callback = log_message
     };
-    partout_log_init(&init_args);
+    partout_log_init(&log_options);
     puts(partout_version());
 
     char *profile = readfile(filename);

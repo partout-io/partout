@@ -10,7 +10,7 @@ const helpers = @import("source").abi_helpers;
 const api = core.api;
 const partout_c = helpers.partout_c;
 const CompletionCode = partout_c.partout_completion_code;
-const LoggingOptions = partout_c.partout_logging_options;
+const LoggingOptions = partout_c.partout_log_options;
 
 test "ABI structs stay C-sized" {
     try std.testing.expect(@offsetOf(LoggingOptions, "level") == 0);

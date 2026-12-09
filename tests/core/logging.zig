@@ -522,7 +522,7 @@ test "runtime text is persisted and forwarded unchanged" {
         defer tmp.cleanup();
         const path = try logFilePath(tmp.dir);
         defer std.testing.allocator.free(path);
-        var args = std.mem.zeroes(partout_c.partout_logging_options);
+        var args = std.mem.zeroes(partout_c.partout_log_options);
         args.level = partout_c.PartoutLogLevelInfo;
         args.private_data = private_data;
         args.callback = @ptrCast(&Callback.log);
@@ -824,7 +824,7 @@ test "native persistence prunes archives using copied retention options" {
             try file.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
         }
         var seconds = age orelse 0;
-        var args = std.mem.zeroes(partout_c.partout_logging_options);
+        var args = std.mem.zeroes(partout_c.partout_log_options);
         args.level = partout_c.PartoutLogLevelInfo;
         args.max_age_seconds = if (age != null) &seconds else null;
         partout_c.partout_log_init(&args);
@@ -922,7 +922,7 @@ test "runtime logging limits override defaults through init" {
         .{ .file_bytes = 0, .history_lines = 0, .history_bytes = 0, .retained = 4 },
     };
     for (cases) |case| {
-        var args = std.mem.zeroes(partout_c.partout_logging_options);
+        var args = std.mem.zeroes(partout_c.partout_log_options);
         args.level = partout_c.PartoutLogLevelInfo;
         args.max_file_bytes = case.file_bytes;
         args.max_history_lines = case.history_lines;

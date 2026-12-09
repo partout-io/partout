@@ -59,12 +59,12 @@ typedef struct {
     const uint64_t *max_age_seconds;
     partout_logger_cb callback;
     void *ctx;
-} partout_logging_options;
+} partout_log_options;
 
 /* Initializes LocalLogger and registers the optional runtime callback.
  * Reinitialization discards buffered records; flush first to preserve them.
  * Keep options.ctx alive until callbacks using it have finished. */
-void partout_log_init(const partout_logging_options *options);
+void partout_log_init(const partout_log_options *options);
 
 /* Accepts severity and text already formatted/redacted by the caller.
  * After options.level filtering, invokes options.callback if provided.
