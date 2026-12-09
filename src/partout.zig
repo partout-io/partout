@@ -78,6 +78,7 @@ pub export fn partout_log_init(args_pointer: ?*const partout_c.partout_log_optio
         .max_level = std.enums.fromInt(log.Level, args.level) orelse .debug,
         .max_age_seconds = if (args.max_age_seconds) |value| value.* else null,
     };
+    if (args.format) |value| options.format = std.mem.span(value);
     if (args.max_file_bytes != 0) options.max_file_bytes = args.max_file_bytes;
     if (args.max_history_lines != 0) options.max_history_lines = args.max_history_lines;
     if (args.max_history_bytes != 0) options.max_history_bytes = args.max_history_bytes;
