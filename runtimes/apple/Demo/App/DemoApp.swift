@@ -16,7 +16,8 @@ struct DemoApp: App {
                     maxLevel: Demo.Log.maxLevel,
                     maxSize: Demo.Log.maxSize,
                     maxBufferedLines: Demo.Log.maxBufferedLines
-                )
+                ),
+                privateData: true
             )
         } catch {
             NSLog("Unable to initialize native logging: \(error)")

@@ -34,7 +34,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     maxLevel: Demo.Log.maxLevel,
                     maxSize: Demo.Log.maxSize,
                     maxBufferedLines: Demo.Log.maxBufferedLines
-                )
+                ),
+                privateData: true
             )
             PartoutLogger.register(PartoutLogger(backend: backend, maxLevel: Demo.Log.maxLevel, logsPrivateData: true))
 

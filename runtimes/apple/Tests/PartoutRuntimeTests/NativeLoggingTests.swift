@@ -44,7 +44,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10))
+        let backend = try NativeLoggingBackend(url: url, options: .init(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10), privateData: true)
         PartoutLogger.register(PartoutLogger(backend: backend, logsPrivateData: true))
         pp_log_g(.runtime, .info, "swift message")
         partout_log_append(3, nil, "native message")
@@ -73,7 +73,7 @@ struct NativeLoggingTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
         let options = LogOptions(maxLevel: .debug, maxSize: 1024, maxBufferedLines: 10)
-        let previous = try NativeLoggingBackend(url: url, options: options)
+        let previous = try NativeLoggingBackend(url: url, options: options, privateData: true)
         PartoutLogger.register(PartoutLogger(backend: previous, logsPrivateData: true))
         previous.append(.info, message: "persisted secret")
         previous.flush()

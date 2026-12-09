@@ -56,10 +56,10 @@ extension PartoutLogger {
         queue.sync { globalLogger }
     }
 
+    /// Installs the façade; configure its backend before registration.
     public static func register(_ logger: PartoutLogger) {
         queue.sync {
             globalLogger = logger
-            globalLogger.updateBackend()
         }
     }
 
