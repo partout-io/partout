@@ -605,7 +605,7 @@ test "local logger filters before validating or buffering and copies identity" {
     var message = "hello".*;
     try std.testing.expect(try logger.append(.{ .context = .{ .profile_id = "11111111-1111-1111-1111-111111111111".* }, .level = .info, .message = &message, .timestamp_ms = 123 }));
     message[0] = 'X';
-    try std.testing.expectEqualStrings("123 [info] [11111111-1111-1111-1111-111111111111] hello\n", logger.pending.items[0]);
+    try std.testing.expectEqualStrings("123 [info] [11111111] hello\n", logger.pending.items[0]);
     try std.testing.expectError(error.InvalidMessage, logger.append(.{ .level = .info, .message = "\xff", .timestamp_ms = 0 }));
 }
 

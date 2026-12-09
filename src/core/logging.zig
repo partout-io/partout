@@ -436,7 +436,7 @@ pub const LocalLogger = struct {
         if (!std.unicode.utf8ValidateSlice(record.message)) return error.InvalidMessage;
         var profile: []const u8 = Format.global_profile;
         if (record.context) |*context| {
-            if (context.profile_id) |*id| profile = id;
+            if (context.profile_id) |*id| profile = id[0..8];
         }
         const text = try self.allocator.print(Format.record, .{
             record.timestamp_ms, @tagName(level), profile, record.message,
