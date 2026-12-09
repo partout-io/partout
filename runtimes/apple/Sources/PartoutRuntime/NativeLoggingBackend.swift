@@ -2,9 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
+@preconcurrency import OSLog
+
 /// One process-wide native logger, initialized at application or tunnel startup.
 public final class NativeLoggingBackend: LoggingBackend, Sendable {
     public let url: URL
+
+    private static let loggerLock = NSLock()
+    nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
 
     public init(url: URL, options: LoggingOptions, privateData: Bool = false) throws {
         self.url = url
@@ -19,10 +24,17 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
                 max_history_bytes: 0,
                 max_age_seconds: options.maxAge == nil ? nil : agePointer,
                 callback: { _, rawLevel, context, message in
-                    guard let level = LogLevel(rawValue: Int(rawLevel)), let message else { return }
-                    let id = context?.pointee.profile_id.flatMap { UUID(uuidString: String(cString: $0)) }
-                    let category = context?.pointee.category.map { LoggerCategory(rawValue: String(cString: $0)) } ?? .core
-                    OSLogDestination(category).append(level, NativeLoggingBackend.formatted(String(cString: message), profileId: id))
+                    guard let level = LogLevel(rawValue: Int(rawLevel)),
+                          let message else { return }
+                    let id = context?.pointee.profile_id.flatMap {
+                        UUID(uuidString: String(cString: $0))
+                    }
+                    let category = context?.pointee.category.map {
+                        LoggerCategory(rawValue: String(cString: $0))
+                    } ?? .core
+                    let text = NativeLoggingBackend.formatted(String(cString: message), profileId: id)
+                    NativeLoggingBackend.osLogger(for: category)
+                        .log(level: level.osLogType, "\(text, privacy: .public)")
                 },
                 ctx: nil
             )
@@ -71,8 +83,34 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
         }
     }
 
+    private static func osLogger(for category: LoggerCategory) -> Logger {
+        loggerLock.lock()
+        defer { loggerLock.unlock() }
+        if let logger = loggers[category] { return logger }
+        let logger = Logger(subsystem: PartoutCore.identifier, category: category.rawValue)
+        loggers[category] = logger
+        return logger
+    }
+
     private static func formatted(_ message: String, profileId: UUID?) -> String {
         guard let profileId else { return message }
         return "[\(profileId.uuidString.prefix(8))] \(message)"
+    }
+}
+
+private extension LogLevel {
+    var osLogType: OSLogType {
+        switch self {
+        case .fault:
+            return .fault
+        case .error:
+            return .error
+        case .notice:
+            return .default
+        case .info:
+            return .info
+        case .debug:
+            return .debug
+        }
     }
 }
