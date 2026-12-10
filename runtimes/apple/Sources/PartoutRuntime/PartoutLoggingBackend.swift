@@ -5,12 +5,12 @@
 @preconcurrency import OSLog
 
 /// Apple adapter for the process-wide native logger.
-public final class NativeLoggingBackend: LoggingBackend, Sendable {
+public final class PartoutLoggingBackend: LoggingBackend, Sendable {
     private let url: URL
     private let persists: Bool
 
     public static func configure(url: URL, options: LogOptions, privateData: Bool = false) {
-        let backend = NativeLoggingBackend(url: url, options: options, privateData: privateData)
+        let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData)
         PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
     }
 

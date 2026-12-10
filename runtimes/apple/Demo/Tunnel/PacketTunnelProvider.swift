@@ -27,7 +27,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 minDataCountDelta: 0
             )
 
-            NativeLoggingBackend.configure(
+            PartoutLoggingBackend.configure(
                 url: Demo.Log.tunnelURL,
                 options: .withDefaults(
                     format: "%t - %c %m",

@@ -6,13 +6,13 @@ import PartoutRuntime
 import Testing
 
 @Suite(.serialized)
-struct NativeLoggingTests {
+struct PartoutLoggingBackendTests {
     @Test(arguments: [false, true])
     func privacyResetWaitsForFormattingAndSubmission(usesContext: Bool) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("log")
-        NativeLoggingBackend.configure(url: url, options: .withDefaults(), privateData: true)
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: true)
         let logger = PartoutLogger.shared
         let context = LogContext.global
         let formatted = DispatchSemaphore(value: 0)
@@ -62,7 +62,7 @@ struct NativeLoggingTests {
     func configuredFormatMatchesPersistedAndLiveText(format: String) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        NativeLoggingBackend.configure(url: directory.appendingPathComponent("log"), options: .withDefaults(format: format))
+        PartoutLoggingBackend.configure(url: directory.appendingPathComponent("log"), options: .withDefaults(format: format))
         let profileId = UUID(uuidString: "abcdef12-1111-1111-1111-111111111111")!
         PartoutLogger.shared.appendLog(.info, context: LogContext(profileId: profileId), message: "native")
         pp_log_id(profileId, .runtime, .info, "swift profile")
@@ -85,7 +85,7 @@ struct NativeLoggingTests {
     func retainsCategoryAndProfileContext() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        NativeLoggingBackend.configure(url: directory.appendingPathComponent("log"), options: .withDefaults(format: "%c %m"))
+        PartoutLoggingBackend.configure(url: directory.appendingPathComponent("log"), options: .withDefaults(format: "%c %m"))
         let context = LogContext(category: "custom", profileId: UUID())
         PartoutLogger.shared.appendLog(.info, context: context, message: "message")
         let line = try #require(PartoutLogger.shared.live(60, .debug).last)
@@ -103,7 +103,7 @@ struct NativeLoggingTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let options = LogOptions.withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10)
-        NativeLoggingBackend.configure(url: directory, options: options)
+        PartoutLoggingBackend.configure(url: directory, options: options)
         PartoutLogger.shared.appendLog(.info, message: "after failed reset")
         PartoutLogger.shared.flush()
         #expect(PartoutLogger.shared.live(60, .debug).last?.message == "after failed reset")
@@ -115,7 +115,7 @@ struct NativeLoggingTests {
         let file = directory.appendingPathComponent("file")
         try "not a directory".write(to: file, atomically: true, encoding: .utf8)
         for privateData in [false, true] {
-            NativeLoggingBackend.configure(url: file.appendingPathComponent("log"), options: options, privateData: privateData)
+            PartoutLoggingBackend.configure(url: file.appendingPathComponent("log"), options: options, privateData: privateData)
             PartoutLogger.shared.appendLog(.info, message: "still logging")
             #expect(PartoutLogger.shared.live(60, .debug).last?.message == "still logging")
         }
@@ -126,7 +126,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        NativeLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10), privateData: true)
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10), privateData: true)
         pp_log_g(.runtime, .info, "swift message")
         partout_log_append(3, nil, "native message")
         let messages = PartoutLogger.shared.live(60, .debug).map(\.message)
@@ -152,7 +152,7 @@ struct NativeLoggingTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
         let options = LogOptions.withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10)
-        NativeLoggingBackend.configure(url: url, options: options, privateData: true)
+        PartoutLoggingBackend.configure(url: url, options: options, privateData: true)
         PartoutLogger.shared.appendLog(.info, message: "persisted secret")
         PartoutLogger.shared.flush()
         PartoutLogger.shared.appendLog(.info, message: "pending secret")
@@ -173,7 +173,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("log")
-        NativeLoggingBackend.configure(url: url, options: .withDefaults(), privateData: true)
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: true)
         #expect(PartoutLogger.shared.maxLevel == .debug)
         #expect(PartoutLogger.shared.logsPrivateData)
         try FileManager.default.removeItem(at: url)
@@ -195,7 +195,7 @@ struct NativeLoggingTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("tunnel.log")
         try "previous secret".write(to: url, atomically: true, encoding: .utf8)
-        NativeLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .fault, maxSize: 1024, maxHistoryLines: 10), privateData: true)
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .fault, maxSize: 1024, maxHistoryLines: 10), privateData: true)
         PartoutLogger.shared.update(.fault, true)
         PartoutLogger.shared.update(.fault, false)
         #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
@@ -206,7 +206,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        NativeLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1_000_000, maxHistoryLines: 5000, maxPendingBytes: 2048))
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 1_000_000, maxHistoryLines: 5000, maxPendingBytes: 2048))
         PartoutLogger.shared.update(.debug, true)
         let message = String(repeating: "x", count: 1024)
         for index in 0..<400 {
@@ -223,7 +223,7 @@ struct NativeLoggingTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("tunnel.log")
-        NativeLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 6, maxHistoryLines: 1))
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(maxLevel: .debug, maxSize: 6, maxHistoryLines: 1))
         PartoutLogger.shared.update(.debug, true)
         PartoutLogger.shared.appendLog(.info, message: "first")
         PartoutLogger.shared.appendLog(.info, message: "second")

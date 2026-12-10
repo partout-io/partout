@@ -8,7 +8,7 @@ import SwiftUI
 @main
 struct DemoApp: App {
     init() {
-        NativeLoggingBackend.configure(
+        PartoutLoggingBackend.configure(
             url: Demo.Log.appURL,
             options: .withDefaults(
                 format: "%t - %m",
