@@ -97,41 +97,34 @@ struct PartoutLoggingBackendTests {
         #expect(PartoutLogger.shared.live(60, .debug).last?.context == nil)
     }
 
-    @Test(arguments: [false, true], [false, true])
-    func startupResetRespectsPolicyAndPrivacy(resetOnStart: Bool, privateData: Bool) throws {
+    @Test(arguments: [false, true])
+    func startupPreservesExistingLogs(privateData: Bool) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("log")
         try "previous session\n".write(to: url, atomically: true, encoding: .utf8)
-        PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: privateData, resetOnStart: resetOnStart)
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: privateData)
         PartoutLogger.shared.appendLog(.info, message: "current session")
         PartoutLogger.shared.flush()
         let text = try String(contentsOf: url, encoding: .utf8)
-        #expect(text.contains("previous session") == (!resetOnStart || privateData))
+        #expect(text.contains("previous session"))
         #expect(text.contains("current session"))
-        if !resetOnStart {
-            PartoutLogger.shared.update(nil, true)
-            PartoutLogger.shared.update(nil, false)
-            #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
-        }
+        PartoutLogger.shared.update(nil, true)
+        PartoutLogger.shared.update(nil, false)
+        #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
     }
 
     @Test
-    func initializationKeepsLiveLoggingAfterResetAndFlushFailures() throws {
+    func initializationKeepsLiveLoggingAfterFlushFailures() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let options = LogOptions.withDefaults(maxLevel: .debug, maxSize: 1024, maxHistoryLines: 10)
         PartoutLoggingBackend.configure(url: directory, options: options)
-        PartoutLogger.shared.appendLog(.info, message: "after failed reset")
+        PartoutLogger.shared.appendLog(.info, message: "after failed flush")
         PartoutLogger.shared.flush()
-        #expect(PartoutLogger.shared.live(60, .debug).last?.message == "after failed reset")
-        // Even if the path becomes writable, persistence stays disabled for this session.
-        try FileManager.default.removeItem(at: directory)
-        PartoutLogger.shared.flush()
-        #expect(!FileManager.default.fileExists(atPath: directory.path))
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #expect(PartoutLogger.shared.live(60, .debug).last?.message == "after failed flush")
         let file = directory.appendingPathComponent("file")
         try "not a directory".write(to: file, atomically: true, encoding: .utf8)
         for privateData in [false, true] {
