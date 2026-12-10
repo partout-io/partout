@@ -244,11 +244,9 @@ private extension ContentView {
 
     func fetchDebugLog() async throws {
         guard vpn.status != .inactive else {
-            if PartoutLogger.default.backend != nil {
-                debugLog = try String(contentsOf: Demo.Log.tunnelURL)
-                    .split(separator: "\n")
-                    .map(String.init)
-            }
+            debugLog = try String(contentsOf: Demo.Log.tunnelURL)
+                .split(separator: "\n")
+                .map(String.init)
             return
         }
 

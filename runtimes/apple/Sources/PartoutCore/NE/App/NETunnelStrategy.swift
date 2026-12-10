@@ -6,7 +6,7 @@
 
 /// A tunnel strategy based on `NETunnelProviderManager`.
 public actor NETunnelStrategy {
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let bundleIdentifier: String
 
@@ -31,7 +31,7 @@ public actor NETunnelStrategy {
     private var mutationTail: Task<Void, Never>?
 
     public init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         bundleIdentifier: String,
         source: AsyncStream<ProfilesEvent>,
         coder: NEProtocolCoder,
@@ -48,7 +48,7 @@ public actor NETunnelStrategy {
     }
 
     init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         bundleIdentifier: String,
         source: AsyncStream<ProfilesEvent>,
         coder: NEProtocolCoder,

@@ -27,43 +27,74 @@ struct PartoutLoggerTests {
     }
 
     @Test
-    func forwardsCategory() {
-        let backend = CategoryBackend()
-        let logger = PartoutLogger(backend: backend)
-        logger.log(.global, .runtime, .info, "message")
-        #expect(backend.category == .runtime)
-        logger.appendLog(.info, message: "uncategorized")
-        #expect(backend.category == nil)
+    func doesNotFormatWithoutDestination() {
+        let logger = PartoutLogger()
+        let context = LogContext(category: LoggerCategory.runtime.rawValue)
+        var evaluated = false
+        func message() -> String { evaluated = true; return "unused" }
+        logger.appendLog(.info, context: context, message: message())
+        logger.appendLog(.info, message: message())
+        #expect(!evaluated)
     }
 
     @Test
-    func filtersBeforeEvaluatingAndPreservesContext() throws {
-        let backend = MemoryLoggingBackend()
-        let logger = PartoutLogger(backend: backend, maxLevel: .info)
-        var evaluated = false
+    func supportsRecursiveLoggingAndRedaction() {
+        let capture = LogCapture()
+        let logger = PartoutLogger(backend: capture, logsPrivateData: true)
+        let context = LogContext(category: LoggerCategory.runtime.rawValue)
         func message() -> String {
-            evaluated = true
-            return "redacted"
+            logger.appendLog(.debug, context: context, message: "nested".debugDescription(withSensitiveData: logger.logsPrivateData))
+            return "outer".debugDescription(withSensitiveData: logger.logsPrivateData)
         }
-        logger.log(.global, .runtime, .debug, message())
+        logger.appendLog(.info, context: context, message: message())
+        #expect(capture.message == "outer")
+    }
+
+    @Test
+    func discardsTextWhenFormatterDisablesPrivacy() {
+        let capture = LogCapture()
+        let logger = PartoutLogger(backend: capture, logsPrivateData: true)
+        let context = LogContext(category: LoggerCategory.runtime.rawValue)
+        func message() -> String {
+            let text = "secret".debugDescription(withSensitiveData: logger.logsPrivateData)
+            logger.update(nil, false)
+            return text
+        }
+        logger.appendLog(.info, context: context, message: message())
+        #expect(capture.message == nil)
+        logger.appendLog(.info, context: context, message: "secret".debugDescription(withSensitiveData: logger.logsPrivateData))
+        #expect(capture.message == PartoutLogger.redactedValue)
+    }
+
+    @Test
+    func filtersBeforeFormattingAndForwardsContext() {
+        let capture = LogCapture()
+        let logger = PartoutLogger(backend: capture, maxLevel: .info)
+        var evaluated = false
+        func message() -> String { evaluated = true; return "message" }
+        logger.appendLog(.debug, context: .global, message: message())
         #expect(!evaluated)
-        let profileId = UUID()
-        logger.log(PartoutLoggerContext(profileId), .runtime, .info, message())
+        let id = UUID()
+        logger.appendLog(.info, context: LogContext(category: LoggerCategory.runtime.rawValue, profileId: id), message: message())
         #expect(evaluated)
-        let lines = backend.live(sinceLast: 60, maxLevel: .debug)
-        #expect(lines.map(\.message) == ["redacted"])
-        #expect(lines.first?.context?.profileId == profileId)
+        #expect(capture.context?.profileId == id)
+        #expect(capture.context?.category == LoggerCategory.runtime.rawValue)
+        #expect(capture.message == "message")
+        logger.appendLog(.info, message: "uncategorized")
+        #expect(capture.context == nil)
+        #expect(capture.message == "uncategorized")
     }
 }
 
-private final class CategoryBackend: LoggingBackend, @unchecked Sendable {
-    let url = URL(fileURLWithPath: "unused")
-    var category: LoggerCategory?
+private final class LogCapture: LoggingBackend, @unchecked Sendable {
+    var context: LogContext?
+    var message: String?
 
-    func update(level: LogLevel, privateData: Bool) throws {}
     func append(_ level: LogLevel, context: LogContext?, message: String) {
-        self.category = context?.category.map { LoggerCategory(rawValue: $0) }
+        self.context = context
+        self.message = message
     }
+    func update(level: LogLevel, privateData: Bool) { message = nil }
     func live(sinceLast: TimeInterval, maxLevel: LogLevel) -> [LogLine] { [] }
     func flush() {}
 }

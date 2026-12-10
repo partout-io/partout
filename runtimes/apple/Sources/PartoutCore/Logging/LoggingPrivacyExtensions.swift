@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-extension SensitiveDebugStringConvertible {
-    public func asSensitive(_ ctx: PartoutLoggerContext) -> String {
-        debugDescription(withSensitiveData: ctx.logger.logsPrivateData)
-    }
+extension PartoutLogger {
+    public static let redactedValue = "<redacted>"
+
+    public static let malformedValue = "<malformed>"
 }
 
 // MARK: - Foundation
@@ -28,10 +28,44 @@ extension URL: SensitiveDebugStringConvertible {
     }
 }
 
+// MARK: - LoggableModule
+
+/// Formats modules and builders for logging.
+public struct LoggableModule {
+    private let summary: String
+    private let detailedDescription: () -> String
+
+    public init(_ ctx: LogContext, _ module: Module) {
+        summary = "\(module.moduleType):\(module.id)"
+        detailedDescription = {
+            if let sensitive = module as? SensitiveDebugStringConvertible {
+                return sensitive.debugDescription(withSensitiveData: true)
+            }
+            if let encodable = module as? Encodable {
+                return encodable.asJSON(ctx, withSensitiveData: true) ?? PartoutLogger.malformedValue
+            }
+            return module.moduleType.debugDescription
+        }
+    }
+
+    public init(_ builder: any ModuleBuilder) {
+        summary = "\(builder.moduleType):\(builder.id)"
+        detailedDescription = { String(reflecting: builder) }
+    }
+}
+
+extension LoggableModule: SensitiveDebugStringConvertible {
+    public func debugDescription(withSensitiveData: Bool) -> String {
+        withSensitiveData ? detailedDescription() : summary
+    }
+}
+
 // MARK: - Encoder
 
 extension CodingUserInfoKey {
-    public static let redactingSensitiveData = CodingUserInfoKey(rawValue: "redactingSensitiveData")!
+    public static let redactingSensitiveData = CodingUserInfoKey(
+        rawValue: "redactingSensitiveData"
+    )!
 }
 
 extension Encoder {
@@ -47,14 +81,8 @@ extension SensitiveDebugStringConvertible {
     }
 }
 
-extension PartoutLogger {
-    public static let redactedValue = "<redacted>"
-
-    public static let malformedValue = "<malformed>"
-}
-
 extension Encodable {
-    public func asJSON(_ ctx: PartoutLoggerContext, withSensitiveData: Bool, sortingKeys: Bool = false) -> String? {
+    public func asJSON(_ ctx: LogContext, withSensitiveData: Bool, sortingKeys: Bool = false) -> String? {
         do {
             let encoder = JSONEncoder.shared()
             if !withSensitiveData {

@@ -6,5 +6,5 @@ import NetworkExtension
 
 /// Able to apply its own settings to `NEPacketTunnelNetworkSettings`.
 public protocol NESettingsApplying {
-    func apply(_ ctx: PartoutLoggerContext, to settings: inout NEPacketTunnelNetworkSettings)
+    func apply(_ ctx: LogContext, to settings: inout NEPacketTunnelNetworkSettings)
 }

@@ -7,7 +7,7 @@ import PartoutNative_C
 
 /// A controller based on `NEPacketTunnelProvider`.
 final class PartoutTunnelController: Sendable {
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
     nonisolated(unsafe)
     private weak var provider: NEPacketTunnelProvider?
     private let options: TunnelControllerOptions
@@ -18,7 +18,7 @@ final class PartoutTunnelController: Sendable {
     private nonisolated(unsafe) var delegate: partout_controller_delegate?
 
     init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         provider: NEPacketTunnelProvider,
         options: TunnelControllerOptions,
         environment: any TunnelEnvironmentWriter

@@ -4,12 +4,12 @@
 
 /// A default implementation of ``MessageHandler``.
 public struct DefaultMessageHandler: MessageHandler {
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let environment: TunnelEnvironment
 
     public init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         environment: TunnelEnvironment
     ) {
         self.ctx = ctx
@@ -19,7 +19,7 @@ public struct DefaultMessageHandler: MessageHandler {
     public func handleMessage(_ input: Message.Input) async throws -> Message.Output? {
         switch input {
         case .debugLog(let sinceLast, let maxLevel):
-            let lines = ctx.logger.backend?.live(sinceLast: sinceLast, maxLevel: maxLevel) ?? []
+            let lines = PartoutLogger.shared.live(sinceLast, maxLevel)
             return .debugLog(log: lines)
         case .environment(let keys):
             let values = environment.snapshot(excludingKeys: keys)

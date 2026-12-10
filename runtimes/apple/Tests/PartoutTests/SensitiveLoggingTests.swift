@@ -5,30 +5,24 @@
 @testable import PartoutCore
 import Testing
 
-// Shares serialization with the other tests that change global logging privacy.
-extension PartoutErrorTests {
-    struct SensitiveLoggingTests {
-        @Test(arguments: [false, true])
-        func addressDescriptionFollowsPrivacy(logsPrivateData: Bool) throws {
-            let previous = PartoutLogger.default
-            defer { PartoutLogger.register(previous) }
-            PartoutLogger.register(PartoutLogger(logsPrivateData: logsPrivateData))
-            let sut = try #require(Address(rawValue: "1.1.1.1"))
-            #expect(sut.asSensitive(.global) == sut.debugDescription(withSensitiveData: logsPrivateData))
-        }
+struct SensitiveLoggingTests {
+    @Test(arguments: [false, true])
+    func addressDescriptionFollowsPrivacy(logsPrivateData: Bool) throws {
+        let sut = try #require(Address(rawValue: "1.1.1.1"))
+        #expect(sut.debugDescription(withSensitiveData: logsPrivateData) == (logsPrivateData ? "1.1.1.1" : PartoutLogger.redactedValue))
+    }
 
-        @Test
-        func givenData_whenAsSensitive_thenOmitsSensitiveData() throws {
-            let sut = Data(hex: "12345678abcdef")
-            #expect(sut.debugDescription(withSensitiveData: true) == "[7 bytes, 12345678abcdef]")
-            #expect(sut.debugDescription(withSensitiveData: false) == "[7 bytes]")
-        }
+    @Test
+    func givenData_whenAsSensitive_thenOmitsSensitiveData() throws {
+        let sut = Data(hex: "12345678abcdef")
+        #expect(sut.debugDescription(withSensitiveData: true) == "[7 bytes, 12345678abcdef]")
+        #expect(sut.debugDescription(withSensitiveData: false) == "[7 bytes]")
+    }
 
-        @Test
-        func givenString_whenAsSensitive_thenOmitsSensitiveData() throws {
-            let sut = "some string"
-            #expect(sut.debugDescription(withSensitiveData: true) == sut)
-            #expect(sut.debugDescription(withSensitiveData: false) == PartoutLogger.redactedValue)
-        }
+    @Test
+    func givenString_whenAsSensitive_thenOmitsSensitiveData() throws {
+        let sut = "some string"
+        #expect(sut.debugDescription(withSensitiveData: true) == sut)
+        #expect(sut.debugDescription(withSensitiveData: false) == PartoutLogger.redactedValue)
     }
 }

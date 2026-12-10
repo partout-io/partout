@@ -5,7 +5,7 @@
 import NetworkExtension
 
 extension DNSModule: NESettingsApplying {
-    public func apply(_ ctx: PartoutLoggerContext, to settings: inout NEPacketTunnelNetworkSettings) {
+    public func apply(_ ctx: LogContext, to settings: inout NEPacketTunnelNetworkSettings) {
         let dnsSettings: NEDNSSettings
         let rawDomains: [String]
 
@@ -27,19 +27,19 @@ extension DNSModule: NESettingsApplying {
                     return
                 }
                 dnsSettings = NEDNSSettings(servers: rawServers)
-                pp_log(ctx, .ne, .info, "\t\tServers: \(servers.map { $0.asSensitive(ctx) })")
+                pp_log(ctx, .ne, .info, "\t\tServers: \(servers.map { $0.asSensitive() })")
             case .https(let url):
                 let specificSettings = NEDNSOverHTTPSSettings(servers: rawServers)
                 specificSettings.serverURL = url
                 dnsSettings = specificSettings
-                pp_log(ctx, .ne, .info, "\t\tServers: \(servers.map { $0.asSensitive(ctx) })")
-                pp_log(ctx, .ne, .info, "\t\tDoH URL: \(url.absoluteString.asSensitive(ctx))")
+                pp_log(ctx, .ne, .info, "\t\tServers: \(servers.map { $0.asSensitive() })")
+                pp_log(ctx, .ne, .info, "\t\tDoH URL: \(url.absoluteString.asSensitive())")
             case .tls(let hostname):
                 let specificSettings = NEDNSOverTLSSettings(servers: rawServers)
                 specificSettings.serverName = hostname
                 dnsSettings = specificSettings
-                pp_log(ctx, .ne, .info, "\t\tServers: \(servers.map { $0.asSensitive(ctx) })")
-                pp_log(ctx, .ne, .info, "\t\tDoT hostname: \(hostname.asSensitive(ctx))")
+                pp_log(ctx, .ne, .info, "\t\tServers: \(servers.map { $0.asSensitive() })")
+                pp_log(ctx, .ne, .info, "\t\tDoT hostname: \(hostname.asSensitive())")
             @unknown default:
                 break
             }
@@ -47,12 +47,12 @@ extension DNSModule: NESettingsApplying {
             // Main domain (if set)
             domainName.map {
                 dnsSettings.domainName = $0.rawValue
-                pp_log(ctx, .ne, .info, "\t\tDomain: \($0.asSensitive(ctx))")
+                pp_log(ctx, .ne, .info, "\t\tDomain: \($0.asSensitive())")
             }
         }
 
         // Apply domains with the given policy
-        let domainsDescription = rawDomains.map { $0.asSensitive(ctx) }
+        let domainsDescription = rawDomains.map { $0.asSensitive() }
         let searchDomains = rawDomains
         //
         // Credit for .matchDomains:

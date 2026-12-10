@@ -5,7 +5,7 @@
 import NetworkExtension
 
 public final class PartoutProviderRuntime: Sendable {
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
     public let profile: Profile
     public let environment: UserDefaultsEnvironment
     private let controller: PartoutTunnelController
@@ -26,7 +26,7 @@ public final class PartoutProviderRuntime: Sendable {
         cryptoBackend: CryptoBackend? = nil,
         featureFlags: Set<DaemonFeatureFlag> = []
     ) throws {
-        ctx = PartoutLoggerContext(profile.id)
+        ctx = LogContext(profileId: profile.id)
         self.profile = profile
         let environment = UserDefaultsEnvironment(profileId: profile.id, defaults: defaults)
         self.environment = environment
@@ -52,7 +52,7 @@ public final class PartoutProviderRuntime: Sendable {
         pp_log(ctx, .runtime, .notice, "Start runtime")
 
         let profileJSON = try JSONEncoder.shared().encodeJSON(profile.asTaggedProfile)
-        let loggedProfileJSON = profileJSON.asSensitive(ctx)
+        let loggedProfileJSON = profileJSON.asSensitive()
         pp_log(ctx, .runtime, .debug, "Profile JSON: \(loggedProfileJSON)")
 
         let retainedController = Unmanaged.passRetained(controller)

@@ -4,15 +4,17 @@
 
 @preconcurrency import OSLog
 
-/// One process-wide native logger, initialized at application or tunnel startup.
-public final class NativeLoggingBackend: LoggingBackend, Sendable {
-    public let url: URL
+/// Apple adapter for the process-wide native logger.
+public final class PartoutLoggingBackend: LoggingBackend, Sendable {
+    private let url: URL
     private let persists: Bool
 
-    private static let loggerLock = SemaphoreMutex()
-    nonisolated(unsafe) private static var loggers: [LoggerCategory: Logger] = [:]
+    public static func configure(url: URL, options: LogOptions, privateData: Bool = false) {
+        let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData)
+        PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
+    }
 
-    public init(url: URL, options: LogOptions, privateData: Bool = false) {
+    private init(url: URL, options: LogOptions, privateData: Bool = false) {
         self.url = url
         do {
             if !privateData { try PartoutLogger.reset(at: url) }
@@ -95,17 +97,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
             LoggerCategory(rawValue: String(cString: $0))
         } ?? .core
         let text = String(cString: message)
-        NativeLoggingBackend.osLogger(for: category)
-            .log(level: level.osLogType, "\(text, privacy: .public)")
-    }
-
-    private static func osLogger(for category: LoggerCategory) -> Logger {
-        loggerLock.lock()
-        defer { loggerLock.unlock() }
-        if let logger = loggers[category] { return logger }
-        let logger = Logger(subsystem: PartoutCore.identifier, category: category.rawValue)
-        loggers[category] = logger
-        return logger
+        category.logger.log(level: level.osLogType, "\(text, privacy: .public)")
     }
 }
 

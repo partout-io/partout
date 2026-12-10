@@ -2,83 +2,74 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-/// The context of a log message.
-public struct PartoutLoggerContext: Sendable {
-    public static let global = PartoutLoggerContext()
+/// Serializes Swift formatting, submission, and runtime configuration updates.
+public final class PartoutLogger: @unchecked Sendable {
+    public static let shared = PartoutLogger()
 
-    public var logger: PartoutLogger {
-        .default
-    }
-
-    public let profileId: Profile.ID?
-
-    private init() {
-        profileId = nil
-    }
-
-    public init(_ profileId: Profile.ID) {
-        self.profileId = profileId
-    }
-}
-
-/// Swift formatting/redaction settings and access to the logging backend.
-public struct PartoutLogger: Sendable {
-    public let backend: (any LoggingBackend)?
-    public private(set) var maxLevel: LogLevel
-    public private(set) var logsPrivateData: Bool
+    private let lock = NSRecursiveLock()
+    private var _backend: (any LoggingBackend)?
+    private var _settings: (level: LogLevel, privateData: Bool)
 
     public init(
         backend: (any LoggingBackend)? = nil,
         maxLevel: LogLevel = .debug,
         logsPrivateData: Bool = false
     ) {
-        self.backend = backend
-        self.maxLevel = maxLevel
-        self.logsPrivateData = logsPrivateData
+        _backend = backend
+        _settings = (maxLevel, logsPrivateData)
     }
 
-    public func appendLog(_ level: LogLevel, message: String) {
-        guard level <= maxLevel else { return }
-        backend?.append(level, context: nil, message: message)
-    }
-}
-
-extension PartoutLogger {
-    private static let queue = DispatchQueue(label: "PartoutLogger")
-    nonisolated(unsafe) private static var globalLogger = PartoutLogger()
-
-    public static var `default`: PartoutLogger {
-        queue.sync { globalLogger }
+    public var backend: (any LoggingBackend)? {
+        lock.withLock { _backend }
     }
 
-    /// Installs the façade; configure its backend before registration.
-    public static func register(_ logger: PartoutLogger) {
-        queue.sync {
-            globalLogger = logger
+    public var settings: (level: LogLevel, privateData: Bool) {
+        get { lock.withLock { _settings } }
+        set { update(newValue.level, newValue.privateData) }
+    }
+
+    public var maxLevel: LogLevel { settings.level }
+    public var logsPrivateData: Bool { settings.privateData }
+
+    /// Installs an already-configured backend at startup.
+    public func configure(backend: (any LoggingBackend)?, maxLevel: LogLevel, logsPrivateData: Bool) {
+        lock.withLock {
+            _backend = backend
+            _settings = (maxLevel, logsPrivateData)
         }
     }
 
-    /// Updates Swift redaction and native filtering without replacing the backend.
-    public static func update(
-        maxLevel: LogLevel? = nil,
-        logsPrivateData: Bool? = nil
-    ) {
-        queue.sync {
-            let previous = globalLogger
-            if let maxLevel { globalLogger.maxLevel = maxLevel }
-            if let logsPrivateData { globalLogger.logsPrivateData = logsPrivateData }
-            guard globalLogger.maxLevel != previous.maxLevel ||
-                    globalLogger.logsPrivateData != previous.logsPrivateData else { return }
-            globalLogger.updateBackend()
+    public func appendLog(_ level: LogLevel, context: LogContext? = nil, message: @autoclosure () -> String) {
+        lock.withLock {
+            guard let _backend, level <= _settings.level else { return }
+            let privateData = _settings.privateData
+            let text = message()
+            // A formatter may change privacy recursively on this same thread.
+            guard privateData == _settings.privateData else { return }
+            _backend.append(level, context: context, message: text)
         }
     }
 
-    private func updateBackend() {
-        do {
-            try backend?.update(level: maxLevel, privateData: logsPrivateData)
-        } catch {
-            NSLog("Partout: Unable to configure logging: \(error)")
+    public func update(_ level: LogLevel?, _ privateData: Bool?) {
+        lock.withLock {
+            let nextSettings = (level ?? _settings.level, privateData ?? _settings.privateData)
+            guard nextSettings != _settings else { return }
+            // Zig applies these settings even if truncating the old log fails.
+            _settings = nextSettings
+            do {
+                try _backend?.update(level: nextSettings.0, privateData: nextSettings.1)
+            } catch {
+                NSLog("Partout: Unable to update logging: \(error)")
+            }
         }
+    }
+
+    public func live(_ sinceLast: TimeInterval, _ maxLevel: LogLevel) -> [LogLine] {
+        lock.withLock { _backend?.live(sinceLast: sinceLast, maxLevel: maxLevel) ?? [] }
+    }
+
+    public func flush() {
+        lock.withLock { _backend?.flush() }
     }
 }
 

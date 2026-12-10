@@ -6,7 +6,7 @@
 public actor PartoutTunnel {
     public typealias WillInstallBlock = @Sendable (_ profile: Profile) async throws -> Profile
 
-    private let ctx: PartoutLoggerContext
+    private let ctx: LogContext
 
     private let strategy: TunnelObservableStrategy
 
@@ -27,7 +27,7 @@ public actor PartoutTunnel {
     private var subscriptions: [Task<Void, Never>]
 
     public init(
-        _ ctx: PartoutLoggerContext,
+        _ ctx: LogContext,
         strategy: TunnelObservableStrategy,
         refreshInterval: Int? = nil,
         willInstall: WillInstallBlock? = nil,
