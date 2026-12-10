@@ -11,7 +11,6 @@ import io.partout.models.LogOptions
 import java.io.File
 import java.io.IOException
 import java.util.Date
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 
@@ -24,13 +23,6 @@ object PartoutLog {
     @Volatile var logsPrivateData = false
         private set
     private val json = Json { ignoreUnknownKeys = true }
-    private val flusher = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "Partout logs").apply { isDaemon = true }
-    }
-
-    init {
-        flusher.scheduleWithFixedDelay({ flush() }, 5, 5, TimeUnit.SECONDS)
-    }
 
     @Synchronized
     fun configure(
