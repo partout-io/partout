@@ -10,7 +10,11 @@ public final class PartoutLogger: @unchecked Sendable {
     private var destination: (any LoggingBackend)?
     private var configuration: (level: LogLevel, privateData: Bool)
 
-    public init(backend: (any LoggingBackend)? = nil, maxLevel: LogLevel = .debug, logsPrivateData: Bool = false) {
+    public init(
+        backend: (any LoggingBackend)? = nil,
+        maxLevel: LogLevel = .debug,
+        logsPrivateData: Bool = false
+    ) {
         destination = backend
         configuration = (maxLevel, logsPrivateData)
     }
