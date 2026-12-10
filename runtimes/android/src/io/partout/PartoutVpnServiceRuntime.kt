@@ -246,10 +246,12 @@ class PartoutVpnServiceRuntime(
     }
 
     private fun initializeLogging(options: StartOptions) {
-        PartoutLog.configure(wrapper, jniLogTag,
+        PartoutLog.configure(
+            wrapper, jniLogTag,
             options.logFile ?: File(service.filesDir, "partout.log"),
             options.logOptions ?: LogOptions("%m", LogLevel.debug, 0, 0, 5000, 262144, 262144),
-            options.logsPrivateData)
+            options.logsPrivateData
+        )
     }
 
     private suspend fun stopTunnel() {
