@@ -21,10 +21,10 @@ public final class PartoutLoggingBackend: LoggingBackend, Sendable {
                 private_data: privateData,
                 format: formatPointer,
                 max_file_bytes: options.maxSize,
+                max_age_seconds: options.maxAge,
                 max_history_lines: max(1, options.maxHistoryLines),
                 max_history_bytes: options.maxHistoryBytes,
                 max_pending_bytes: options.maxPendingBytes,
-                max_age_seconds: options.maxAge,
                 callback: Self.logToOS,
                 ctx: nil
             )
