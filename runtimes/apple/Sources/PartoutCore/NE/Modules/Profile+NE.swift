@@ -22,12 +22,12 @@ extension Profile {
         with info: TunnelRemoteInfoWrapper?,
         options: TunnelControllerOptions = .init()
     ) -> NEPacketTunnelNetworkSettings {
-        let ctx = LogContext(profileId: id)
+        let ctx = LogContext(category: LoggerCategory.ne.rawValue, profileId: id)
         let tunnelRemoteAddress = info?.address?.rawValue ?? NEPacketTunnelNetworkSettings.fakeRemoteAddress
         var neSettings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: tunnelRemoteAddress)
 
-        pp_log(ctx, .ne, .info, "Build NetworkExtension settings from Profile")
-        pp_log(ctx, .ne, .info, "\tTunnel remote address: \(tunnelRemoteAddress.asSensitive())")
+        pp_log(ctx, .info, "Build NetworkExtension settings from Profile")
+        pp_log(ctx, .info, "\tTunnel remote address: \(tunnelRemoteAddress.asSensitive())")
 
         // 1. Gather active modules
 
@@ -52,10 +52,10 @@ extension Profile {
                 .asSensitive()
 
             if let applicableModule = $0 as? Module & NESettingsApplying {
-                pp_log(ctx, .ne, .info, "\t+ \(type(of: $0)): \(moduleDescription)")
+                pp_log(ctx, .info, "\t+ \(type(of: $0)): \(moduleDescription)")
                 applicableModule.apply(ctx, to: &neSettings)
             } else {
-                pp_log(ctx, .ne, .info, "\t- \(type(of: $0)): \(moduleDescription)")
+                pp_log(ctx, .info, "\t- \(type(of: $0)): \(moduleDescription)")
             }
         }
 
@@ -66,7 +66,7 @@ extension Profile {
             $0.hasSameDestination(as: .default())
         } ?? false
         let isGateway = isGatewayIPv4 || isGatewayIPv6
-        pp_log(ctx, .ne, .info, "\tVPN is default gateway: \(isGateway)")
+        pp_log(ctx, .info, "\tVPN is default gateway: \(isGateway)")
 
         // 4. Configure DNS for non-connection profiles
 
@@ -80,17 +80,17 @@ extension Profile {
             if neSettings.ipv6Settings == nil {
                 neSettings.ipv6Settings = .fakeLoopback
             }
-            pp_log(ctx, .ne, .info, "\tRoute DNS-only settings with empty matchDomains")
+            pp_log(ctx, .info, "\tRoute DNS-only settings with empty matchDomains")
         }
 
         // 5. Optionally enable DNS fallback if default gateway without DNS settings
 
         if isGateway, neSettings.dnsSettings == nil {
-            pp_log(ctx, .ne, .info, "\tVPN is default gateway but has no DNS settings")
+            pp_log(ctx, .info, "\tVPN is default gateway but has no DNS settings")
 
             let dnsFallbackServers = options.dnsFallbackServers
             if !dnsFallbackServers.isEmpty {
-                pp_log(ctx, .ne, .info, "\tEnable DNS fallback: \(dnsFallbackServers)")
+                pp_log(ctx, .info, "\tEnable DNS fallback: \(dnsFallbackServers)")
                 neSettings.dnsSettings = NEDNSSettings(servers: dnsFallbackServers)
             }
         }
@@ -105,9 +105,9 @@ extension Profile {
                 return
             }
             if routesThroughVPN {
-                pp_log(ctx, .ne, .info, "\tRoute DNS inside the VPN")
+                pp_log(ctx, .info, "\tRoute DNS inside the VPN")
             } else {
-                pp_log(ctx, .ne, .info, "\tRoute DNS outside the VPN")
+                pp_log(ctx, .info, "\tRoute DNS outside the VPN")
             }
             neSettings.dnsSettings?.servers.forEach {
                 guard let addr = Address(rawValue: $0) else { return }
@@ -120,10 +120,10 @@ extension Profile {
                         }
                         let route = NEIPv4Route(destinationAddress: addr, subnetMask: "255.255.255.255")
                         if routesThroughVPN {
-                            pp_log(ctx, .ne, .info, "\t\tInclude \(addr.asSensitive())")
+                            pp_log(ctx, .info, "\t\tInclude \(addr.asSensitive())")
                             settings.includedRoutes = (settings.includedRoutes ?? []) + [route]
                         } else {
-                            pp_log(ctx, .ne, .info, "\t\tExclude \(addr.asSensitive())")
+                            pp_log(ctx, .info, "\t\tExclude \(addr.asSensitive())")
                             settings.excludedRoutes = (settings.excludedRoutes ?? []) + [route]
                         }
                         neSettings.ipv4Settings = settings
@@ -133,10 +133,10 @@ extension Profile {
                         }
                         let route = NEIPv6Route(destinationAddress: addr, networkPrefixLength: 128)
                         if routesThroughVPN {
-                            pp_log(ctx, .ne, .info, "\t\tInclude \(addr.asSensitive())")
+                            pp_log(ctx, .info, "\t\tInclude \(addr.asSensitive())")
                             settings.includedRoutes = (settings.includedRoutes ?? []) + [route]
                         } else {
-                            pp_log(ctx, .ne, .info, "\t\tExclude \(addr.asSensitive())")
+                            pp_log(ctx, .info, "\t\tExclude \(addr.asSensitive())")
                             settings.excludedRoutes = (settings.excludedRoutes ?? []) + [route]
                         }
                         neSettings.ipv6Settings = settings

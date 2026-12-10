@@ -303,7 +303,6 @@ private extension TunnelTests {
         processor: MockTunnelProcessor? = nil
     ) async throws -> PartoutTunnel {
         let tunnel = PartoutTunnel(
-            .global,
             strategy: FakeTunnelStrategy(delay: 100),
             refreshInterval: 100,
             willInstall: processor?.willInstall,

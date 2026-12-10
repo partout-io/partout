@@ -26,7 +26,7 @@ public final class PartoutProviderRuntime: Sendable {
         cryptoBackend: CryptoBackend? = nil,
         featureFlags: Set<DaemonFeatureFlag> = []
     ) throws {
-        ctx = LogContext(profileId: profile.id)
+        ctx = LogContext(category: LoggerCategory.runtime.rawValue, profileId: profile.id)
         self.profile = profile
         let environment = UserDefaultsEnvironment(profileId: profile.id, defaults: defaults)
         self.environment = environment
@@ -45,15 +45,15 @@ public final class PartoutProviderRuntime: Sendable {
     }
 
     deinit {
-        pp_log(ctx, .runtime, .debug, "Deinit runtime")
+        pp_log(ctx, .debug, "Deinit runtime")
     }
 
     public func startTunnel() async throws {
-        pp_log(ctx, .runtime, .notice, "Start runtime")
+        pp_log(ctx, .notice, "Start runtime")
 
         let profileJSON = try JSONEncoder.shared().encodeJSON(profile.asTaggedProfile)
         let loggedProfileJSON = profileJSON.asSensitive()
-        pp_log(ctx, .runtime, .debug, "Profile JSON: \(loggedProfileJSON)")
+        pp_log(ctx, .debug, "Profile JSON: \(loggedProfileJSON)")
 
         let retainedController = Unmanaged.passRetained(controller)
         let retainedEnvironment = Unmanaged.passRetained(environment)
@@ -105,19 +105,19 @@ public final class PartoutProviderRuntime: Sendable {
             break
         default:
             controller.setNetworkLoggingEnabled(false)
-            pp_log(ctx, .runtime, .fault, "Unable to start runtime: result=\(cResult)")
+            pp_log(ctx, .fault, "Unable to start runtime: result=\(cResult)")
             throw PartoutError(.invalidValue)
         }
-        pp_log(ctx, .runtime, .notice, "Runtime started")
+        pp_log(ctx, .notice, "Runtime started")
     }
 
     public func holdTunnel() async {
-        pp_log(ctx, .runtime, .notice, "Hold runtime")
+        pp_log(ctx, .notice, "Hold runtime")
         partout_daemon_hold()
     }
 
     public func stopTunnel() async {
-        pp_log(ctx, .runtime, .notice, "Stop runtime")
+        pp_log(ctx, .notice, "Stop runtime")
         controller.setNetworkLoggingEnabled(false)
         partout_daemon_stop()
     }
@@ -135,21 +135,21 @@ public final class PartoutProviderRuntime: Sendable {
             case .environment:
                 break
             default:
-                pp_log(ctx, .runtime, .debug, "Message handled and response encoded (\(encodedOutput.count) bytes)")
+                pp_log(ctx, .debug, "Message handled and response encoded (\(encodedOutput.count) bytes)")
             }
             return encodedOutput
         } catch {
-            pp_log(ctx, .runtime, .error, "Unable to handle runtime message: \(error)")
+            pp_log(ctx, .error, "Unable to handle runtime message: \(error)")
             return nil
         }
     }
 
     public func sleep() async {
-        pp_log(ctx, .runtime, .debug, "Runtime is about to sleep")
+        pp_log(ctx, .debug, "Runtime is about to sleep")
     }
 
     public nonisolated func wake() {
-        pp_log(ctx, .runtime, .debug, "Runtime is about to wake up")
+        pp_log(ctx, .debug, "Runtime is about to wake up")
     }
 }
 
