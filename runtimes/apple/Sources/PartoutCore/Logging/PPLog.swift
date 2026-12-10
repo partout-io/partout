@@ -13,7 +13,8 @@ public func pp_log_id(
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    pp_log(LogContext(profileId: profileId), category, level, message())
+    let ctx = profileId.map { LogContext(profileId: $0) } ?? .global
+    pp_log(ctx, category, level, message())
 }
 
 /// Logs to the global context.
@@ -34,9 +35,5 @@ public func pp_log(
 ) {
     var context = ctx
     context.category = category.rawValue
-    PartoutLogger.shared.appendLog(
-        level,
-        context: context,
-        message: message()
-    )
+    PartoutLogger.shared.appendLog(level, context: context, message: message())
 }
