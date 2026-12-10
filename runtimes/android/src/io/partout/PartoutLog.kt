@@ -72,9 +72,7 @@ object PartoutLog {
             "$message\n${error.stackTraceToString()}"
         } else "$message (${error.javaClass.name})"
         val runtime = runtime
-        if (runtime != null) {
-            runtime.partoutLogAppend(level.value, null, category, text.toByteArray(Charsets.UTF_8))
-        } else {
+        if (runtime == null) {
             // Startup messages before the runtime is configured still reach logcat.
             Log.println(when (level) {
                 LogLevel.debug -> Log.DEBUG
@@ -83,7 +81,9 @@ object PartoutLog {
                 LogLevel.error -> Log.ERROR
                 LogLevel.fault -> Log.ASSERT
             }, category, text)
+            return
         }
+        runtime.partoutLogAppend(level.value, null, category, text.toByteArray(Charsets.UTF_8))
     }
 
     @Synchronized
@@ -132,5 +132,4 @@ object PartoutLog {
             runCatching { logFile.deleteRecursively() }
         }
     }
-
 }
