@@ -83,7 +83,8 @@ class PartoutTunnel(
                         onSnapshotJSON(snapshotJSON)
                     }
                     PartoutVpnServiceRuntime.MSG_GET_LOG -> {
-                        pendingRequests.remove(msg.arg1)?.resume(msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_JSON))
+                        val reqId = msg.data.getInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID)
+                        pendingRequests.remove(reqId)?.resume(msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_JSON))
                     }
                     PartoutVpnServiceRuntime.MSG_GET_ENVIRONMENT -> {
                         val key = msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_ENV_NAME)
@@ -91,7 +92,7 @@ class PartoutTunnel(
                         if (key == null) { return }
 
                         // Invoke continuation
-                        val reqId = msg.arg1
+                        val reqId = msg.data.getInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID)
                         pendingRequests.remove(reqId)?.resume(valueJSON)
                     }
                     else -> super.handleMessage(msg)
@@ -228,8 +229,8 @@ class PartoutTunnel(
             }
             val msg = Message.obtain(null, PartoutVpnServiceRuntime.MSG_GET_ENVIRONMENT).apply {
                 replyTo = clientMessenger
-                arg1 = reqId
                 data = Bundle().apply {
+                    putInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID, reqId)
                     putString(PartoutVpnServiceRuntime.MSG_KEY_ENV_NAME, name)
                 }
             }
@@ -249,8 +250,10 @@ class PartoutTunnel(
     fun updateLog(level: LogLevel, privateData: Boolean) {
         runCatching {
             serviceMessenger?.send(Message.obtain(null, PartoutVpnServiceRuntime.MSG_UPDATE_LOG).apply {
-                arg1 = level.value
-                arg2 = if (privateData) 1 else 0
+                data = Bundle().apply {
+                    putInt(PartoutVpnServiceRuntime.MSG_KEY_LOG_LEVEL, level.value)
+                    putBoolean(PartoutVpnServiceRuntime.MSG_KEY_PRIVATE_DATA, privateData)
+                }
             })
         }.onFailure { PartoutLog.e(logTag, "Unable to update tunnel logging", it) }
     }
@@ -267,8 +270,10 @@ class PartoutTunnel(
             continuation.invokeOnCancellation { pendingRequests.remove(reqId) }
             val message = Message.obtain(null, PartoutVpnServiceRuntime.MSG_GET_LOG).apply {
                 replyTo = clientMessenger
-                arg1 = reqId
-                data = Bundle().apply { putLong(PartoutVpnServiceRuntime.MSG_KEY_SINCE_MS, sinceMs) }
+                data = Bundle().apply {
+                    putInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID, reqId)
+                    putLong(PartoutVpnServiceRuntime.MSG_KEY_SINCE_MS, sinceMs)
+                }
             }
             runCatching { messenger.send(message) }.onFailure {
                 pendingRequests.remove(reqId)?.resumeWithException(it)

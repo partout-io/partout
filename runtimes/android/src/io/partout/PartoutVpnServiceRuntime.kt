@@ -415,8 +415,8 @@ class PartoutVpnServiceRuntime(
                         }
                     }
                     MSG_UPDATE_LOG -> {
-                        val level = LogLevel.entries.firstOrNull { it.value == msg.arg1 } ?: return
-                        val privateData = msg.arg2 != 0
+                        val level = LogLevel.entries.firstOrNull { it.value == msg.data.getInt(MSG_KEY_LOG_LEVEL) } ?: return
+                        val privateData = msg.data.getBoolean(MSG_KEY_PRIVATE_DATA)
                         launchCommand {
                             logsPrivateData = privateData
                             engine.onLoggingUpdated(privateData)
@@ -425,21 +425,23 @@ class PartoutVpnServiceRuntime(
                     }
                     MSG_GET_LOG -> {
                         val client = msg.replyTo ?: return
-                        val requestId = msg.arg1
+                        val requestId = msg.data.getInt(MSG_KEY_REQUEST_ID)
                         val sinceMs = msg.data.getLong(MSG_KEY_SINCE_MS)
                         launchCommand {
                             runCatching {
                                 PartoutLog.flush()
                                 val encoded = json.encodeLogReply(PartoutLog.live(sinceMs))
                                 client.send(Message.obtain(null, MSG_GET_LOG).apply {
-                                    arg1 = requestId
-                                    data = Bundle().apply { putString(MSG_KEY_JSON, if (PartoutLog.isConfigured) encoded else null) }
+                                    data = Bundle().apply {
+                                        putInt(MSG_KEY_REQUEST_ID, requestId)
+                                        putString(MSG_KEY_JSON, if (PartoutLog.isConfigured) encoded else null)
+                                    }
                                 })
                             }.onFailure { PartoutLog.w(logTag, "Unable to reply with live log", it) }
                         }
                     }
                     MSG_GET_ENVIRONMENT -> {
-                        val reqId = msg.arg1
+                        val reqId = msg.data.getInt(MSG_KEY_REQUEST_ID)
                         val name = msg.data?.getString(MSG_KEY_ENV_NAME)
                         if (name == null) {
                             assert(false)
@@ -483,8 +485,8 @@ class PartoutVpnServiceRuntime(
         val loggedValue = value?.sensitiveDescription(logsPrivateData)
         PartoutLog.i(logTag, "Reply with environment: $name = $loggedValue")
         val msg = Message.obtain(null, MSG_GET_ENVIRONMENT).apply {
-            arg1 = reqId
             data = Bundle().apply {
+                putInt(MSG_KEY_REQUEST_ID, reqId)
                 putString(MSG_KEY_ENV_NAME, name)
                 putString(MSG_KEY_JSON, value)
             }
@@ -552,6 +554,9 @@ class PartoutVpnServiceRuntime(
         const val MSG_UPDATE_LOG = 4
         const val MSG_KEY_JSON = "json"
         const val MSG_KEY_ENV_NAME = "envName"
+        const val MSG_KEY_REQUEST_ID = "requestId"
+        const val MSG_KEY_LOG_LEVEL = "logLevel"
+        const val MSG_KEY_PRIVATE_DATA = "privateData"
         const val MSG_KEY_SINCE_MS = "sinceMs"
 
         private val json = Json {
