@@ -97,8 +97,7 @@ public final class NativeLoggingBackend: LoggingBackend, Sendable {
             LoggerCategory(rawValue: String(cString: $0))
         } ?? .core
         let text = String(cString: message)
-        Logger(subsystem: PartoutCore.identifier, category: category.rawValue)
-            .log(level: level.osLogType, "\(text, privacy: .public)")
+        category.logger.log(level: level.osLogType, "\(text, privacy: .public)")
     }
 }
 
