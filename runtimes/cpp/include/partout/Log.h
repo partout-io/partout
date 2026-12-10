@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
-#include <partout.h>
 #include <partout/Export.h>
 #include <partout/models/LogContext.h>
 #include <partout/models/LogLine.h>
@@ -30,7 +29,12 @@ PARTOUT_RUNTIME_API void Append(
     const std::string &message
 );
 // Formatting failures and exceptions are discarded.
-PARTOUT_RUNTIME_API void Append(partout_log_level level, const char *format, ...);
+PARTOUT_RUNTIME_API void Append(
+    Models::LogLevel level,
+    const std::optional<Models::LogContext> &context,
+    const char *format,
+    ...
+);
 PARTOUT_RUNTIME_API std::vector<Models::LogLine> Live(
     std::int64_t since_ms,
     Models::LogLevel max_level = {Models::LogLevel::debug}

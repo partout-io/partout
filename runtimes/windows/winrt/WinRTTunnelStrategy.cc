@@ -242,7 +242,7 @@ std::optional<VpnManagementConnectionStatus> WinRTTunnelStrategy::ReadConnection
 
 WinRTTunnelStrategy::WinRTTunnelStrategy(const std::string &server_uri) : server_uri_(server_uri) {
     if (server_uri_.empty()) throw PartoutError({Models::PartoutErrorCode::invalidValue});
-    Log::Append(PartoutLogLevelInfo, "Partout::Tunnel initialized\n");
+    Log::Append({Models::LogLevel::info}, std::nullopt, "Partout::Tunnel initialized\n");
 }
 
 WinRTTunnelStrategy::~WinRTTunnelStrategy() = default;

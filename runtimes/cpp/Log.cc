@@ -27,23 +27,6 @@ int RawLevel(Partout::Models::LogLevel level) {
     }
 }
 
-void WriteMessage(partout_log_level level, const char *format, va_list args) noexcept {
-    if (!format) return;
-    va_list copy;
-    va_copy(copy, args);
-    const int size = std::vsnprintf(nullptr, 0, format, copy);
-    va_end(copy);
-    if (size < 0) return;
-
-    try {
-        std::vector<char> message(static_cast<size_t>(size) + 1);
-        if (std::vsnprintf(message.data(), message.size(), format, args) != size) return;
-        partout_log_append(level, nullptr, message.data());
-    } catch (...) {
-        // Diagnostics must not propagate exceptions to the caller.
-    }
-}
-
 void FlushLocked() {
     if (!log_path.empty() && !partout_log_flush(log_path.c_str())) {
         throw Partout::PartoutError({Partout::Models::PartoutErrorCode::ioFailure});
@@ -101,7 +84,11 @@ bool LogsPrivateData() {
     return logs_private_data;
 }
 
-void Append(Models::LogLevel level, const std::optional<Models::LogContext> &context, const std::string &message) {
+void Append(
+    Models::LogLevel level,
+    const std::optional<Models::LogContext> &context,
+    const std::string &message
+) {
     partout_log_context value{};
     if (context) {
         value.profile_id = context->profileId ? context->profileId->c_str() : nullptr;
@@ -110,11 +97,28 @@ void Append(Models::LogLevel level, const std::optional<Models::LogContext> &con
     partout_log_append(RawLevel(level), context ? &value : nullptr, message.c_str());
 }
 
-void Append(partout_log_level level, const char *format, ...) {
+void Append(
+    Models::LogLevel level,
+    const std::optional<Models::LogContext> &context,
+    const char *format,
+    ...
+) {
+    if (!format) return;
     va_list args;
     va_start(args, format);
-    WriteMessage(level, format, args);
+    const int size = std::vsnprintf(nullptr, 0, format, args);
     va_end(args);
+    if (size < 0) return;
+    try {
+        std::vector<char> message(static_cast<size_t>(size) + 1);
+        va_start(args, format);
+        const int written = std::vsnprintf(message.data(), message.size(), format, args);
+        va_end(args);
+        if (written != size) return;
+        Append(level, context, std::string(message.data()));
+    } catch (...) {
+        // Diagnostics must not propagate exceptions to the caller.
+    }
 }
 
 std::vector<Models::LogLine> Live(std::int64_t since_ms, Models::LogLevel max_level) {

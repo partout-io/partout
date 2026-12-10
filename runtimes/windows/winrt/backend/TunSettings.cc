@@ -105,7 +105,7 @@ void TunSettings::ApplyDNS(const Models::DNSModule &settings) {
                                          VpnDomainNameType::Suffix, servers, proxies});
     if (!names.empty() && policy != Models::DNSModuleDomainPolicy::match)
         Log::Append(
-            PartoutLogLevelNotice,
+            {Models::LogLevel::notice}, std::nullopt,
             "Partout::TunSettings: DNS search suffixes unsupported; DNS resolution rules applied");
 }
 
