@@ -4,7 +4,7 @@
 #include "ABI.h"
 #include "RuntimeLoop.h"
 #include "TunnelController.h"
-#include "Log.h"
+#include <partout/Log.h>
 
 namespace Partout {
 partout_controller_functions ControllerFunctions() {

@@ -4,6 +4,8 @@
 #include <partout/PartoutError.h>
 #include <partout.h>
 #include <portable/common.h>
+#include <cstdarg>
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -22,6 +24,23 @@ int RawLevel(Partout::Models::LogLevel level) {
     case Partout::Models::LogLevel::info: return PartoutLogLevelInfo;
     case Partout::Models::LogLevel::debug: return PartoutLogLevelDebug;
     default: throw Partout::PartoutError({Partout::Models::PartoutErrorCode::invalidValue});
+    }
+}
+
+void WriteMessage(partout_log_level level, const char *format, va_list args) noexcept {
+    if (!format) return;
+    va_list copy;
+    va_copy(copy, args);
+    const int size = std::vsnprintf(nullptr, 0, format, copy);
+    va_end(copy);
+    if (size < 0) return;
+
+    try {
+        std::vector<char> message(static_cast<size_t>(size) + 1);
+        if (std::vsnprintf(message.data(), message.size(), format, args) != size) return;
+        partout_log_append(level, nullptr, message.data());
+    } catch (...) {
+        // Diagnostics must not propagate exceptions to the caller.
     }
 }
 
@@ -89,6 +108,13 @@ void Append(Models::LogLevel level, const std::optional<Models::LogContext> &con
         value.category = context->category ? context->category->c_str() : nullptr;
     }
     partout_log_append(RawLevel(level), context ? &value : nullptr, message.c_str());
+}
+
+void Append(partout_log_level level, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    WriteMessage(level, format, args);
+    va_end(args);
 }
 
 std::vector<Models::LogLine> Live(std::int64_t since_ms, Models::LogLevel max_level) {

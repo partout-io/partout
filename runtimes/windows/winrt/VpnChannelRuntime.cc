@@ -17,7 +17,6 @@
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
 #include <partout/Log.h>
-#include "backend/Log.h"
 #include "backend/Errors.h"
 #include "backend/ABI.h"
 #include "backend/Platform.h"

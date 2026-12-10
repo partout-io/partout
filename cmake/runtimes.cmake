@@ -48,7 +48,6 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/ABI.cc
-        runtimes/windows/winrt/backend/Log.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/Platform.cc
         runtimes/windows/winrt/backend/RuntimeLoop.cc

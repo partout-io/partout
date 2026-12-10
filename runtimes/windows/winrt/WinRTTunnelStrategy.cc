@@ -10,7 +10,7 @@
 #include <partout/winrt/WinRTTunnelStrategy.h>
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/TunnelSnapshot.h>
-#include "backend/Log.h"
+#include <partout/Log.h>
 #include "backend/Errors.h"
 #include <appmodel.h>
 #include <winrt/Windows.Data.Xml.Dom.h>

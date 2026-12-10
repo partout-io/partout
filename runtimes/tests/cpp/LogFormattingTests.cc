@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include "backend/Log.h"
 #include <partout/Log.h>
 #include <cassert>
 #include <cstdio>
 
 int main() {
-    const auto file = std::filesystem::temp_directory_path() / "partout-winrt-log-test.log";
+    const auto file = std::filesystem::temp_directory_path() / "partout-format-log-test.log";
     Partout::Log::Configure(file);
     Partout::Log::Append(PartoutLogLevelNotice, "%s %d", "packet", 42);
     assert(Partout::Log::Live(0).back().message == "packet 42");
