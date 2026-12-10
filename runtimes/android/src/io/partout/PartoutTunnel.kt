@@ -17,9 +17,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Message
+import io.partout.models.LogLevel
 import android.os.Messenger
+import kotlinx.coroutines.withTimeout
 import android.os.RemoteException
-import android.util.Log
+import io.partout.PartoutLog as Log
 import androidx.core.content.ContextCompat
 import io.partout.models.TaggedProfile
 import io.partout.models.TunnelSnapshot
@@ -79,6 +81,9 @@ class PartoutTunnel(
                             return
                         }
                         onSnapshotJSON(snapshotJSON)
+                    }
+                    PartoutVpnServiceRuntime.MSG_GET_LOG -> {
+                        pendingRequests.remove(msg.arg1)?.resume(msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_JSON))
                     }
                     PartoutVpnServiceRuntime.MSG_GET_ENVIRONMENT -> {
                         val key = msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_ENV_NAME)
@@ -240,6 +245,36 @@ class PartoutTunnel(
                 pendingRequests.remove(reqId)?.resumeWithException(it)
             }
         }
+
+    fun updateLog(level: LogLevel, privateData: Boolean) {
+        runCatching {
+            serviceMessenger?.send(Message.obtain(null, PartoutVpnServiceRuntime.MSG_UPDATE_LOG).apply {
+                arg1 = level.value
+                arg2 = if (privateData) 1 else 0
+            })
+        }.onFailure { Log.e(logTag, "Unable to update tunnel logging", it) }
+    }
+
+    suspend fun requestLog(sinceMs: Long): String? = withTimeout(5000) {
+        suspendCancellableCoroutine { continuation ->
+            val messenger = serviceMessenger
+            if (messenger == null) {
+                continuation.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            val reqId = nextRequestId.getAndIncrement()
+            pendingRequests[reqId] = continuation
+            continuation.invokeOnCancellation { pendingRequests.remove(reqId) }
+            val message = Message.obtain(null, PartoutVpnServiceRuntime.MSG_GET_LOG).apply {
+                replyTo = clientMessenger
+                arg1 = reqId
+                data = Bundle().apply { putLong("sinceMs", sinceMs) }
+            }
+            runCatching { messenger.send(message) }.onFailure {
+                pendingRequests.remove(reqId)?.resumeWithException(it)
+            }
+        }
+    }
 
     private fun onServiceDead() {
         failPendingRequests()

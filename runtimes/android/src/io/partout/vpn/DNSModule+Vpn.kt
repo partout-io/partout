@@ -6,7 +6,7 @@ package io.partout.vpn
 
 import android.net.VpnService
 import android.os.Build
-import android.util.Log
+import io.partout.PartoutLog as Log
 import java.net.Inet6Address
 import io.partout.extensions.VpnSubnet
 import io.partout.extensions.excludesHostRoute

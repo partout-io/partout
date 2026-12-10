@@ -8,7 +8,7 @@ import android.net.Network
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.util.Log
+import io.partout.PartoutLog as Log
 import io.partout.NativeTunnelControllerJNI
 import io.partout.extensions.modulesForTunnelSettings
 import io.partout.extensions.effectiveDNSRouting
@@ -54,9 +54,10 @@ internal class PartoutTunnelController(
     private val service: VpnService,
     private val scope: CoroutineScope,
     private val delegate: TunnelControllerDelegate,
-    private val options: TunnelControllerOptions,
-    private val logsPrivateData: Boolean
+    private val options: TunnelControllerOptions
 ) : TunnelController {
+    private val logsPrivateData: Boolean get() = Log.logsPrivateData
+
     //region State
     // All accesses must be synchronized against the lock
     private val lock = Any()

@@ -5,7 +5,7 @@
 package io.partout.vpn
 
 import android.net.VpnService
-import android.util.Log
+import io.partout.PartoutLog as Log
 import io.partout.models.OnDemandModule
 
 internal class OnDemandModuleApplying(

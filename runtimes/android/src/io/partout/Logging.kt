@@ -4,7 +4,7 @@
 
 package io.partout
 
-import android.util.Log
+import io.partout.PartoutLog as Log
 
 internal const val REDACTED_VALUE = "<redacted>"
 

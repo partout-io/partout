@@ -14,7 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.util.Log
+import io.partout.PartoutLog as Log
 import io.partout.abi.PartoutException
 import io.partout.models.CryptoBackend
 import io.partout.models.DaemonFeatureFlag
@@ -22,6 +22,9 @@ import io.partout.models.PartoutErrorCode
 import io.partout.models.TaggedProfile
 import io.partout.models.TunnelControllerOptions
 import io.partout.models.TunnelSnapshot
+import io.partout.models.LogOptions
+import io.partout.models.LogLevel
+import java.io.File
 import io.partout.models.TunnelStatus
 import io.partout.vpn.PartoutTunnelController
 import io.partout.vpn.TunnelControllerDelegate
@@ -46,7 +49,6 @@ class PartoutVpnServiceRuntime(
     // Execute actions in serial queue
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val commandQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-    private var isPartoutInitialized = false
     private var isRunning = false
     private var activeProfileId: String? = null
     @Volatile var policy = VpnPolicy()
@@ -159,7 +161,7 @@ class PartoutVpnServiceRuntime(
             return@launchCommand
         }
         logsPrivateData = startOptions.logsPrivateData
-        initializePartoutIfNeeded(logsPrivateData)
+        initializeLogging(startOptions)
 
         // Observe snapshots during start attempt
         snapshotEmitter.accept(
@@ -176,8 +178,7 @@ class PartoutVpnServiceRuntime(
                 service,
                 serviceScope,
                 this,
-                startOptions.controllerOptions,
-                logsPrivateData
+                startOptions.controllerOptions
             )
             val code = withContext(Dispatchers.IO) {
                 wrapper.partoutDaemonStart(
@@ -244,10 +245,11 @@ class PartoutVpnServiceRuntime(
         return json.decodeFromString<TaggedProfile>(profileJSON).id
     }
 
-    private fun initializePartoutIfNeeded(logsPrivateData: Boolean) {
-        if (isPartoutInitialized) return
-        wrapper.partoutLogInit(logTag, logsPrivateData)
-        isPartoutInitialized = true
+    private fun initializeLogging(options: StartOptions) {
+        Log.configure(wrapper, jniLogTag,
+            options.logFile ?: File(service.filesDir, "partout.log"),
+            options.logOptions ?: LogOptions("%m", LogLevel.debug, 0, 0, 5000, 262144, 262144),
+            options.logsPrivateData)
     }
 
     private suspend fun stopTunnel() {
@@ -263,6 +265,7 @@ class PartoutVpnServiceRuntime(
         }.onFailure {
             Log.e(logTag, "Unable to stop VPN daemon", it)
         }
+        Log.flush()
         isRunning = false
         controller?.stopObserving()
         controller?.cancelTunnel(null)
@@ -301,6 +304,7 @@ class PartoutVpnServiceRuntime(
 
     private fun close() {
         Log.d(logTag, "PartoutVpnServiceRuntime.close()")
+        Log.flush()
         commandQueue.close()
         serviceScope.cancel()
     }
@@ -408,6 +412,35 @@ class PartoutVpnServiceRuntime(
                             }
                         }
                     }
+                    MSG_UPDATE_LOG -> {
+                        val level = LogLevel.entries.firstOrNull { it.value == msg.arg1 } ?: return
+                        val privateData = msg.arg2 != 0
+                        launchCommand {
+                            logsPrivateData = privateData
+                            engine.onLoggingUpdated(privateData)
+                            Log.update(level, privateData)
+                        }
+                    }
+                    MSG_GET_LOG -> {
+                        val client = msg.replyTo ?: return
+                        val requestId = msg.arg1
+                        val sinceMs = msg.data.getLong("sinceMs")
+                        launchCommand {
+                            runCatching {
+                                Log.flush()
+                                // Bound the UTF-16 reply below Binder's transaction limit.
+                                val lines = Log.live(sinceMs)
+                                var remaining = 128 * 1024
+                                val encoded = lines.asReversed().map { json.encodeToString(it) }
+                                    .takeWhile { remaining -= it.length + 1; remaining >= 0 }
+                                    .asReversed().joinToString(",", "[", "]")
+                                client.send(Message.obtain(null, MSG_GET_LOG).apply {
+                                    arg1 = requestId
+                                    data = Bundle().apply { putString(MSG_KEY_JSON, if (Log.isConfigured) encoded else null) }
+                                })
+                            }.onFailure { Log.w(logTag, "Unable to reply with live log", it) }
+                        }
+                    }
                     MSG_GET_ENVIRONMENT -> {
                         val reqId = msg.arg1
                         val name = msg.data?.getString(MSG_KEY_ENV_NAME)
@@ -473,7 +506,9 @@ class PartoutVpnServiceRuntime(
         val minDataCountDelta: Long,
         val cryptoBackend: CryptoBackend?,
         val controllerOptions: TunnelControllerOptions,
-        val featureFlags: Set<DaemonFeatureFlag> = emptySet()
+        val featureFlags: Set<DaemonFeatureFlag> = emptySet(),
+        val logOptions: LogOptions? = null,
+        val logFile: File? = null
     )
 
     interface Engine {
@@ -487,6 +522,7 @@ class PartoutVpnServiceRuntime(
         suspend fun deleteLastProfile(id: String)
         fun onSnapshot(snapshot: TunnelSnapshot)
         fun onPolicy(policy: VpnPolicy) {}
+        fun onLoggingUpdated(privateData: Boolean) {}
         fun onServiceStopped(wasRevoked: Boolean) {}
     }
     //endregion
@@ -515,6 +551,8 @@ class PartoutVpnServiceRuntime(
 
         const val MSG_GET_STATUS = 1
         const val MSG_GET_ENVIRONMENT = 2
+        const val MSG_GET_LOG = 3
+        const val MSG_UPDATE_LOG = 4
         const val MSG_KEY_JSON = "json"
         const val MSG_KEY_ENV_NAME = "envName"
 

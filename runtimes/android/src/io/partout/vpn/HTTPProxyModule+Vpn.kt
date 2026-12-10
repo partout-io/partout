@@ -7,7 +7,7 @@ package io.partout.vpn
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
-import android.util.Log
+import io.partout.PartoutLog as Log
 import io.partout.extensions.asHostPort
 import io.partout.extensions.hasProxyConflict
 import io.partout.extensions.proxyEndpoint

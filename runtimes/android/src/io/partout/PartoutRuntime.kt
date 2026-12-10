@@ -15,7 +15,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 
 interface PartoutRuntimeProtocol {
-    fun partoutLogInit(tag: String, logsPrivateData: Boolean)
+    fun partoutLogInit(tag: String, logsPrivateData: Boolean, level: Int, format: String,
+                       maxSize: Long, maxAge: Long, maxHistoryLines: Long,
+                       maxHistoryBytes: Long, maxPendingBytes: Long)
+    fun partoutLogAppend(level: Int, profileId: String?, category: String?, message: ByteArray)
+    fun partoutLogUpdate(level: Int, privateData: Boolean): Boolean
+    fun partoutLogFlush(path: String): Boolean
+    fun partoutLogLive(sinceMs: Long, maxLevel: Int): ByteArray?
     fun partoutVersion(): String
     fun partoutImportProfile(
         text: String,
@@ -81,8 +87,14 @@ class PartoutRuntime: PartoutRuntimeProtocol {
     //region ABI
     override external fun partoutLogInit(
         tag: String,
-        logsPrivateData: Boolean
+        logsPrivateData: Boolean,
+        level: Int, format: String, maxSize: Long, maxAge: Long,
+        maxHistoryLines: Long, maxHistoryBytes: Long, maxPendingBytes: Long
     )
+    override external fun partoutLogAppend(level: Int, profileId: String?, category: String?, message: ByteArray)
+    override external fun partoutLogUpdate(level: Int, privateData: Boolean): Boolean
+    override external fun partoutLogFlush(path: String): Boolean
+    override external fun partoutLogLive(sinceMs: Long, maxLevel: Int): ByteArray?
     override external fun partoutVersion(): String
     override external fun partoutImportProfile(
         text: String,
