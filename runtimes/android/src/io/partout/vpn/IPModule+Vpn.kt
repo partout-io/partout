@@ -6,7 +6,7 @@ package io.partout.vpn
 
 import android.net.VpnService
 import android.os.Build
-import io.partout.PartoutLog as Log
+import io.partout.PartoutLog
 import io.partout.extensions.VpnAddressFamily
 import io.partout.extensions.VpnSubnet
 import io.partout.extensions.destinationPrefix
@@ -22,7 +22,7 @@ internal class IPModuleApplying(
         val addedIPv4Address = module.ipv4?.apply(logTag, builder, family = VpnAddressFamily.IPv4) == true
         val addedIPv6Address = module.ipv6?.apply(logTag, builder, family = VpnAddressFamily.IPv6) == true
         module.mtu?.takeIf { it > 0 }?.let {
-            Log.i(logTag, "IP: MTU = $it")
+            PartoutLog.i(logTag, "IP: MTU = $it")
             builder.setMtu(it)
         }
         return addedIPv4Address || addedIPv6Address
@@ -53,14 +53,14 @@ private fun String.addAddress(
 ): Boolean {
     val subnet = VpnSubnet.parse(this, family = family, isInterfaceAddress = true)
     if (subnet == null) {
-        Log.w(logTag, "IP: Ignoring invalid subnet '$this'")
+        PartoutLog.w(logTag, "IP: Ignoring invalid subnet '$this'")
         return false
     }
-    Log.i(logTag, "IP: Address = ${subnet.cidr}")
+    PartoutLog.i(logTag, "IP: Address = ${subnet.cidr}")
     return runCatching {
         builder.addAddress(subnet)
     }.onFailure {
-        Log.w(logTag, "IP: Unable to add address '$this'", it)
+        PartoutLog.w(logTag, "IP: Unable to add address '$this'", it)
     }.isSuccess
 }
 
@@ -72,11 +72,11 @@ private fun Route.apply(
 ) {
     val routeType = if (isExcluded) "excluded" else "included"
     val prefix = destinationPrefix(family) ?: run {
-        Log.w(logTag, "IP: Ignoring invalid $routeType route '$this'")
+        PartoutLog.w(logTag, "IP: Ignoring invalid $routeType route '$this'")
         return
     }
     gateway?.let {
-        Log.i(logTag, "IP: Route gateway is ignored on Android VPNs: $it")
+        PartoutLog.i(logTag, "IP: Route gateway is ignored on Android VPNs: $it")
     }
     if (isExcluded) {
         prefix.excludeRoute(logTag, builder, route = this)
@@ -90,11 +90,11 @@ private fun VpnSubnet.includeRoute(
     builder: VpnService.Builder,
     route: Route
 ) {
-    Log.i(logTag, "IP: Include route $cidr")
+    PartoutLog.i(logTag, "IP: Include route $cidr")
     runCatching {
         builder.addRoute(this)
     }.onFailure {
-        Log.w(logTag, "IP: Unable to add route '$route'", it)
+        PartoutLog.w(logTag, "IP: Unable to add route '$route'", it)
     }
 }
 
@@ -104,11 +104,11 @@ private fun VpnSubnet.excludeRoute(
     route: Route
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        Log.i(logTag, "IP: Cannot exclude route before API 33: $cidr")
+        PartoutLog.i(logTag, "IP: Cannot exclude route before API 33: $cidr")
         return
     }
-    Log.i(logTag, "IP: Exclude route $cidr")
+    PartoutLog.i(logTag, "IP: Exclude route $cidr")
     builder.tryExcludeRoute(this)?.let {
-        Log.w(logTag, "IP: Unable to exclude route '$route'", it)
+        PartoutLog.w(logTag, "IP: Unable to exclude route '$route'", it)
     }
 }

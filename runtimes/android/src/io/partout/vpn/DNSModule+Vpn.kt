@@ -6,7 +6,7 @@ package io.partout.vpn
 
 import android.net.VpnService
 import android.os.Build
-import io.partout.PartoutLog as Log
+import io.partout.PartoutLog
 import java.net.Inet6Address
 import io.partout.extensions.VpnSubnet
 import io.partout.extensions.excludesHostRoute
@@ -34,7 +34,7 @@ private fun DNSModule.applyServers(
 ): Boolean {
     val protocolName = unsupportedProtocolName
     if (protocolName != null) {
-        Log.i(
+        PartoutLog.i(
             logTag,
             "DNS: $protocolName is not supported by VpnService.Builder, using numeric servers only"
         )
@@ -45,7 +45,7 @@ private fun DNSModule.applyServers(
         )
     }
     if (servers.isEmpty()) {
-        Log.i(logTag, "DNS: cleartext DNS without servers is ignored")
+        PartoutLog.i(logTag, "DNS: cleartext DNS without servers is ignored")
         return false
     }
     return addServers(
@@ -61,12 +61,12 @@ private fun DNSModule.addSearchDomains(
     logsPrivateData: Boolean
 ) {
     domainName?.takeIf { it.isNotBlank() }?.let {
-        Log.i(logTag, "DNS: Search domain (domainName): ${it.sensitiveDescription(logsPrivateData)}")
+        PartoutLog.i(logTag, "DNS: Search domain (domainName): ${it.sensitiveDescription(logsPrivateData)}")
         builder.addSearchDomain(it)
     }
     searchDomains.orEmpty().forEach { domain ->
         if (domain.isNotBlank()) {
-            Log.i(logTag, "DNS: Search domain: ${domain.sensitiveDescription(logsPrivateData)}")
+            PartoutLog.i(logTag, "DNS: Search domain: ${domain.sensitiveDescription(logsPrivateData)}")
             builder.addSearchDomain(domain)
         }
     }
@@ -81,10 +81,10 @@ private fun DNSModule.addServers(
     servers.forEach { server ->
         val route = VpnSubnet.parse(server)
         if (route == null) {
-            Log.w(logTag, "DNS: Ignoring invalid server '${server.sensitiveDescription(logsPrivateData)}'")
+            PartoutLog.w(logTag, "DNS: Ignoring invalid server '${server.sensitiveDescription(logsPrivateData)}'")
             return@forEach
         }
-        Log.i(logTag, "DNS: Server: ${route.cidr.sensitiveDescription(logsPrivateData)}")
+        PartoutLog.i(logTag, "DNS: Server: ${route.cidr.sensitiveDescription(logsPrivateData)}")
         builder.addDnsServer(route)
         addedServers = true
 
@@ -99,10 +99,10 @@ internal fun List<String>.addDNSServers(
     forEach { server ->
         val route = VpnSubnet.parse(server)
         if (route == null) {
-            Log.w(logTag, "DNS: Ignoring invalid fallback server '$server'")
+            PartoutLog.w(logTag, "DNS: Ignoring invalid fallback server '$server'")
             return@forEach
         }
-        Log.i(logTag, "DNS: Fallback server: ${route.cidr}")
+        PartoutLog.i(logTag, "DNS: Fallback server: ${route.cidr}")
         builder.addDnsServer(route)
     }
 }
@@ -133,7 +133,7 @@ internal fun applyDNSServerRoutes(
             builder.tryExcludeRoute(hostRoute)
         }
         if (failure != null) {
-            Log.i(logTag, "DNS: Unable to apply server route: $failure")
+            PartoutLog.i(logTag, "DNS: Unable to apply server route: $failure")
         }
     }
 }

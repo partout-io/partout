@@ -14,7 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import io.partout.PartoutLog as Log
+import io.partout.PartoutLog
 import io.partout.abi.PartoutException
 import io.partout.models.CryptoBackend
 import io.partout.models.DaemonFeatureFlag
@@ -93,7 +93,7 @@ class PartoutVpnServiceRuntime(
     //region Lifecycle
     @Suppress("UNUSED_PARAMETER")
     fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.d(logTag, "PartoutVpnServiceRuntime.onStartCommand()")
+        PartoutLog.d(logTag, "PartoutVpnServiceRuntime.onStartCommand()")
         refreshPolicy(intent)
         when (intent?.action) {
             ACTION_STOP_VPN -> {
@@ -108,7 +108,7 @@ class PartoutVpnServiceRuntime(
     }
 
     fun onDestroy() {
-        Log.d(logTag, "PartoutVpnServiceRuntime.onDestroy()")
+        PartoutLog.d(logTag, "PartoutVpnServiceRuntime.onDestroy()")
         launchCommand {
             stopTunnel()
             close()
@@ -116,7 +116,7 @@ class PartoutVpnServiceRuntime(
     }
 
     fun onRevoke() {
-        Log.d(logTag, "PartoutVpnServiceRuntime.onRevoke()")
+        PartoutLog.d(logTag, "PartoutVpnServiceRuntime.onRevoke()")
         disconnect(null, wasRevoked = true)
     }
     //endregion
@@ -135,7 +135,7 @@ class PartoutVpnServiceRuntime(
             loadOrPersistProfile(intent)
         }.getOrElse {
             it.throwIfCancellation()
-            Log.e(logTag, "Unable to load profile JSON", it)
+            PartoutLog.e(logTag, "Unable to load profile JSON", it)
             stopService()
             return@launchCommand
         }
@@ -171,7 +171,7 @@ class PartoutVpnServiceRuntime(
 
         isRunning = true
         activeProfileId = profileId
-        Log.i(logTag, "Starting VPN daemon")
+        PartoutLog.i(logTag, "Starting VPN daemon")
         runCatching {
             val newController = PartoutTunnelController(
                 jniLogTag,
@@ -194,7 +194,7 @@ class PartoutVpnServiceRuntime(
                 throw PartoutException(code, PartoutErrorCode.unhandled, null)
             }
             // Does not throw from now
-            Log.i(logTag, "Started VPN daemon")
+            PartoutLog.i(logTag, "Started VPN daemon")
             controller = newController
             newController.startObserving()
         }.onFailure {
@@ -203,7 +203,7 @@ class PartoutVpnServiceRuntime(
             isRunning = false
             activeProfileId = null
             it.throwIfCancellation()
-            Log.e(logTag, "Unable to start VPN daemon", it)
+            PartoutLog.e(logTag, "Unable to start VPN daemon", it)
             stopService()
             return@launchCommand
         }
@@ -226,17 +226,17 @@ class PartoutVpnServiceRuntime(
     private suspend fun loadOrPersistProfile(intent: Intent?): String {
         val json = intent?.getStringExtra(EXTRA_PROFILE_JSON)
         if (json.isNullOrBlank()) {
-            Log.i(logTag, "No profile from VPN start intent, loading last persisted")
+            PartoutLog.i(logTag, "No profile from VPN start intent, loading last persisted")
             return engine.readLastProfile()
         }
-        Log.i(logTag, "Profile from VPN start intent, persisting it")
+        PartoutLog.i(logTag, "Profile from VPN start intent, persisting it")
         // Reject malformed profiles before overwriting the saved restoration profile.
         decodeProfileId(json)
         runCatching {
             engine.writeLastProfile(json)
         }.onFailure {
             it.throwIfCancellation()
-            Log.w(logTag, "Unable to persist profile JSON, continuing with intent profile", it)
+            PartoutLog.w(logTag, "Unable to persist profile JSON, continuing with intent profile", it)
         }
         return json
     }
@@ -246,7 +246,7 @@ class PartoutVpnServiceRuntime(
     }
 
     private fun initializeLogging(options: StartOptions) {
-        Log.configure(wrapper, jniLogTag,
+        PartoutLog.configure(wrapper, jniLogTag,
             options.logFile ?: File(service.filesDir, "partout.log"),
             options.logOptions ?: LogOptions("%m", LogLevel.debug, 0, 0, 5000, 262144, 262144),
             options.logsPrivateData)
@@ -257,15 +257,15 @@ class PartoutVpnServiceRuntime(
             activeProfileId = null
             return
         }
-        Log.i(logTag, "Stopping VPN daemon")
+        PartoutLog.i(logTag, "Stopping VPN daemon")
         runCatching {
             withContext(Dispatchers.IO) {
                 wrapper.partoutDaemonStop()
             }
         }.onFailure {
-            Log.e(logTag, "Unable to stop VPN daemon", it)
+            PartoutLog.e(logTag, "Unable to stop VPN daemon", it)
         }
-        Log.flush()
+        PartoutLog.flush()
         isRunning = false
         controller?.stopObserving()
         controller?.cancelTunnel(null)
@@ -286,7 +286,7 @@ class PartoutVpnServiceRuntime(
         if (forgetId != null) {
             engine.deleteLastProfile(forgetId)
             if (forgetId != activeProfileId) {
-                Log.i(logTag, "Forgot profile $forgetId without stopping active profile $activeProfileId")
+                PartoutLog.i(logTag, "Forgot profile $forgetId without stopping active profile $activeProfileId")
                 if (!isRunning) {
                     stopService()
                 }
@@ -303,8 +303,8 @@ class PartoutVpnServiceRuntime(
     }
 
     private fun close() {
-        Log.d(logTag, "PartoutVpnServiceRuntime.close()")
-        Log.flush()
+        PartoutLog.d(logTag, "PartoutVpnServiceRuntime.close()")
+        PartoutLog.flush()
         commandQueue.close()
         serviceScope.cancel()
     }
@@ -381,7 +381,7 @@ class PartoutVpnServiceRuntime(
 
         private fun logIfNeeded(message: String) {
             if (logsSnapshots) {
-                Log.d(logTag, message)
+                PartoutLog.d(logTag, message)
             }
         }
 
@@ -418,7 +418,7 @@ class PartoutVpnServiceRuntime(
                         launchCommand {
                             logsPrivateData = privateData
                             engine.onLoggingUpdated(privateData)
-                            Log.update(level, privateData)
+                            PartoutLog.update(level, privateData)
                         }
                     }
                     MSG_GET_LOG -> {
@@ -427,18 +427,18 @@ class PartoutVpnServiceRuntime(
                         val sinceMs = msg.data.getLong("sinceMs")
                         launchCommand {
                             runCatching {
-                                Log.flush()
+                                PartoutLog.flush()
                                 // Bound the UTF-16 reply below Binder's transaction limit.
-                                val lines = Log.live(sinceMs)
+                                val lines = PartoutLog.live(sinceMs)
                                 var remaining = 128 * 1024
                                 val encoded = lines.asReversed().map { json.encodeToString(it) }
                                     .takeWhile { remaining -= it.length + 1; remaining >= 0 }
                                     .asReversed().joinToString(",", "[", "]")
                                 client.send(Message.obtain(null, MSG_GET_LOG).apply {
                                     arg1 = requestId
-                                    data = Bundle().apply { putString(MSG_KEY_JSON, if (Log.isConfigured) encoded else null) }
+                                    data = Bundle().apply { putString(MSG_KEY_JSON, if (PartoutLog.isConfigured) encoded else null) }
                                 })
-                            }.onFailure { Log.w(logTag, "Unable to reply with live log", it) }
+                            }.onFailure { PartoutLog.w(logTag, "Unable to reply with live log", it) }
                         }
                     }
                     MSG_GET_ENVIRONMENT -> {
@@ -477,14 +477,14 @@ class PartoutVpnServiceRuntime(
         runCatching {
             client.send(msg)
         }.onFailure {
-            Log.w(logTag, "Unable to reply with VPN snapshot", it)
+            PartoutLog.w(logTag, "Unable to reply with VPN snapshot", it)
         }
     }
 
     private fun replyEnvironmentValue(client: Messenger, reqId: Int, name: String) {
         val value = controller?.getEnvironmentValue(name)
         val loggedValue = value?.sensitiveDescription(logsPrivateData)
-        Log.i(logTag, "Reply with environment: $name = $loggedValue")
+        PartoutLog.i(logTag, "Reply with environment: $name = $loggedValue")
         val msg = Message.obtain(null, MSG_GET_ENVIRONMENT).apply {
             arg1 = reqId
             data = Bundle().apply {
@@ -495,7 +495,7 @@ class PartoutVpnServiceRuntime(
         runCatching {
             client.send(msg)
         }.onFailure {
-            Log.w(logTag, "Unable to reply with environment value of '$name'", it)
+            PartoutLog.w(logTag, "Unable to reply with environment value of '$name'", it)
         }
     }
     //endregion
@@ -530,7 +530,7 @@ class PartoutVpnServiceRuntime(
     //region Generic helpers
     private fun launchCommand(action: suspend () -> Unit) {
         commandQueue.trySend(action).onFailure {
-            Log.w(logTag, "Unable to enqueue VPN command", it)
+            PartoutLog.w(logTag, "Unable to enqueue VPN command", it)
         }
     }
 

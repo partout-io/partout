@@ -21,7 +21,7 @@ import io.partout.models.LogLevel
 import android.os.Messenger
 import kotlinx.coroutines.withTimeout
 import android.os.RemoteException
-import io.partout.PartoutLog as Log
+import io.partout.PartoutLog
 import androidx.core.content.ContextCompat
 import io.partout.models.TaggedProfile
 import io.partout.models.TunnelSnapshot
@@ -108,7 +108,7 @@ class PartoutTunnel(
                 runCatching {
                     service.linkToDeath(deathRecipient, 0)
                 }.onFailure {
-                    Log.e(logTag, "Unable to link to death", it)
+                    PartoutLog.e(logTag, "Unable to link to death", it)
                 }
                 // Ask the service for its current snapshot
                 requestSnapshot()
@@ -215,7 +215,7 @@ class PartoutTunnel(
         runCatching {
             serviceMessenger?.send(msg)
         }.onFailure {
-            Log.e(logTag, "Unable to request snapshot", it)
+            PartoutLog.e(logTag, "Unable to request snapshot", it)
         }
     }
 
@@ -241,7 +241,7 @@ class PartoutTunnel(
             runCatching {
                 messenger.send(msg)
             }.onFailure {
-                Log.e(logTag, "Unable to request environment", it)
+                PartoutLog.e(logTag, "Unable to request environment", it)
                 pendingRequests.remove(reqId)?.resumeWithException(it)
             }
         }
@@ -252,7 +252,7 @@ class PartoutTunnel(
                 arg1 = level.value
                 arg2 = if (privateData) 1 else 0
             })
-        }.onFailure { Log.e(logTag, "Unable to update tunnel logging", it) }
+        }.onFailure { PartoutLog.e(logTag, "Unable to update tunnel logging", it) }
     }
 
     suspend fun requestLog(sinceMs: Long): String? = withTimeout(5000) {
@@ -337,7 +337,7 @@ class PartoutTunnel(
         }.onSuccess { snapshot ->
             val previous = state.value.snapshots[snapshot.id]
             if (logsSnapshots) {
-                Log.d(logTag, "Snapshot received: $snapshot")
+                PartoutLog.d(logTag, "Snapshot received: $snapshot")
             }
             _state.update {
                 it.copy(
@@ -351,7 +351,7 @@ class PartoutTunnel(
                 requestSnapshot()
             }
         }.onFailure {
-            Log.e(logTag, "Unable to decode snapshot", it)
+            PartoutLog.e(logTag, "Unable to decode snapshot", it)
         }
     }
     //endregion

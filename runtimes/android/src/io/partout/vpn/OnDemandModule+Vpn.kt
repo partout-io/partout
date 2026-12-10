@@ -5,7 +5,7 @@
 package io.partout.vpn
 
 import android.net.VpnService
-import io.partout.PartoutLog as Log
+import io.partout.PartoutLog
 import io.partout.models.OnDemandModule
 
 internal class OnDemandModuleApplying(
@@ -14,7 +14,7 @@ internal class OnDemandModuleApplying(
 ): VpnServiceApplying {
     @Suppress("UNUSED_PARAMETER")
     override fun apply(logTag: String, builder: VpnService.Builder, logsPrivateData: Boolean): Boolean {
-        Log.i(
+        PartoutLog.i(
             logTag,
             "OnDemand: Android VpnService.Builder does not expose on-demand rules, skipping"
         )

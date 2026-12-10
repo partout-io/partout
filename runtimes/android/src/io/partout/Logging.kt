@@ -4,7 +4,7 @@
 
 package io.partout
 
-import io.partout.PartoutLog as Log
+import io.partout.PartoutLog
 
 internal const val REDACTED_VALUE = "<redacted>"
 
@@ -18,8 +18,8 @@ internal fun logSensitiveError(
     logsPrivateData: Boolean
 ) {
     if (logsPrivateData) {
-        Log.e(logTag, message, error)
+        PartoutLog.e(logTag, message, error)
     } else {
-        Log.e(logTag, "$message (${error.javaClass.name})")
+        PartoutLog.e(logTag, "$message (${error.javaClass.name})")
     }
 }
