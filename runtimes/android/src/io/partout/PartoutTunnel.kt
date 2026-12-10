@@ -17,7 +17,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Message
-import io.partout.models.LogLevel
 import android.os.Messenger
 import kotlinx.coroutines.withTimeout
 import android.os.RemoteException
@@ -246,17 +245,6 @@ class PartoutTunnel(
                 pendingRequests.remove(reqId)?.resumeWithException(it)
             }
         }
-
-    fun updateLog(level: LogLevel, privateData: Boolean) {
-        runCatching {
-            serviceMessenger?.send(Message.obtain(null, PartoutVpnServiceRuntime.MSG_UPDATE_LOG).apply {
-                data = Bundle().apply {
-                    putInt(PartoutVpnServiceRuntime.MSG_KEY_LOG_LEVEL, level.value)
-                    putBoolean(PartoutVpnServiceRuntime.MSG_KEY_PRIVATE_DATA, privateData)
-                }
-            })
-        }.onFailure { PartoutLog.e(logTag, "Unable to update tunnel logging", it) }
-    }
 
     suspend fun requestLog(sinceMs: Long): String? = withTimeout(5000) {
         suspendCancellableCoroutine { continuation ->

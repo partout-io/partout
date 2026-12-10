@@ -414,15 +414,6 @@ class PartoutVpnServiceRuntime(
                             }
                         }
                     }
-                    MSG_UPDATE_LOG -> {
-                        val level = LogLevel.entries.firstOrNull { it.value == msg.data.getInt(MSG_KEY_LOG_LEVEL) } ?: return
-                        val privateData = msg.data.getBoolean(MSG_KEY_PRIVATE_DATA)
-                        launchCommand {
-                            logsPrivateData = privateData
-                            engine.onLoggingUpdated(privateData)
-                            PartoutLog.update(level, privateData)
-                        }
-                    }
                     MSG_GET_LOG -> {
                         val client = msg.replyTo ?: return
                         val requestId = msg.data.getInt(MSG_KEY_REQUEST_ID)
@@ -521,7 +512,6 @@ class PartoutVpnServiceRuntime(
         suspend fun deleteLastProfile(id: String)
         fun onSnapshot(snapshot: TunnelSnapshot)
         fun onPolicy(policy: VpnPolicy) {}
-        fun onLoggingUpdated(privateData: Boolean) {}
         fun onServiceStopped(wasRevoked: Boolean) {}
     }
     //endregion
@@ -551,12 +541,9 @@ class PartoutVpnServiceRuntime(
         const val MSG_GET_STATUS = 1
         const val MSG_GET_ENVIRONMENT = 2
         const val MSG_GET_LOG = 3
-        const val MSG_UPDATE_LOG = 4
         const val MSG_KEY_JSON = "json"
         const val MSG_KEY_ENV_NAME = "envName"
         const val MSG_KEY_REQUEST_ID = "requestId"
-        const val MSG_KEY_LOG_LEVEL = "logLevel"
-        const val MSG_KEY_PRIVATE_DATA = "privateData"
         const val MSG_KEY_SINCE_MS = "sinceMs"
 
         private val json = Json {
