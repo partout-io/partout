@@ -43,7 +43,7 @@ class PartoutVpnServiceRuntime(
     private val logTag: String,
     private val jniLogTag: String,
     val service: VpnService,
-    private val wrapper: PartoutRuntimeProtocol,
+    private val runtime: PartoutRuntimeProtocol,
     private val engine: Engine
 ): TunnelControllerDelegate {
     // Execute actions in serial queue
@@ -152,7 +152,7 @@ class PartoutVpnServiceRuntime(
         stopTunnel()
 
         val startOptions = runCatching {
-            engine.prepareStart(wrapper.partoutVersion(), intent, profileJSON)
+            engine.prepareStart(runtime.version(), intent, profileJSON)
         }.getOrElse {
             it.throwIfCancellation()
             logSensitiveError(logTag, "Unable to prepare VPN daemon", it, logsPrivateData)
@@ -181,7 +181,7 @@ class PartoutVpnServiceRuntime(
                 startOptions.controllerOptions
             )
             val code = withContext(Dispatchers.IO) {
-                wrapper.partoutDaemonStart(
+                runtime.daemonStart(
                     profileJSON,
                     service.cacheDir.absolutePath,
                     newController,
@@ -247,7 +247,7 @@ class PartoutVpnServiceRuntime(
 
     private fun initializeLogging(options: StartOptions) {
         PartoutLog.configure(
-            wrapper, jniLogTag,
+            runtime, jniLogTag,
             options.logFile ?: File(service.filesDir, "partout.log"),
             options.logOptions ?: LogOptions("%m", LogLevel.debug, 0, 0, 5000, 262144, 262144),
             options.logsPrivateData
@@ -262,7 +262,7 @@ class PartoutVpnServiceRuntime(
         PartoutLog.i(logTag, "Stopping VPN daemon")
         runCatching {
             withContext(Dispatchers.IO) {
-                wrapper.partoutDaemonStop()
+                runtime.daemonStop()
             }
         }.onFailure {
             PartoutLog.e(logTag, "Unable to stop VPN daemon", it)

@@ -39,12 +39,13 @@ static void android_logger(void *ctx, int level, const partout_log_context *log_
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutRuntime_partoutLogInit(
+Java_io_partout_PartoutRuntime_logInit(
         JNIEnv *env,
         jobject thiz,
         jstring tag,
-        jboolean logs_private_data,
-        jint level, jstring format, jlong max_size, jlong max_age,
+        jint max_level,
+        jboolean private_data,
+        jstring format, jlong max_size, jlong max_age,
         jlong max_history_lines, jlong max_history_bytes, jlong max_pending_bytes
 ) {
     (void)thiz;
@@ -52,14 +53,14 @@ Java_io_partout_PartoutRuntime_partoutLogInit(
     const char *jni_tag = (*env)->GetStringUTFChars(env, tag, NULL);
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
     const char *c_format = (*env)->GetStringUTFChars(env, format, NULL);
-    args.level = level;
+    args.level = max_level;
+    args.private_data = private_data;
     args.format = c_format;
     args.max_file_bytes = max_size;
     args.max_age_seconds = max_age;
     args.max_history_lines = max_history_lines;
     args.max_history_bytes = max_history_bytes;
     args.max_pending_bytes = max_pending_bytes;
-    args.private_data = logs_private_data;
     args.callback = android_logger;
     args.ctx = (void *)c_tag;
     partout_log_init(&args);
@@ -73,7 +74,7 @@ Java_io_partout_PartoutRuntime_partoutLogInit(
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutRuntime_partoutLogAppend(
+Java_io_partout_PartoutRuntime_logAppend(
         JNIEnv *env, jobject thiz, jint level, jstring profile_id, jstring category, jbyteArray message
 ) {
     (void)thiz;
@@ -93,14 +94,14 @@ Java_io_partout_PartoutRuntime_partoutLogAppend(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_io_partout_PartoutRuntime_partoutLogUpdate(JNIEnv *env, jobject thiz, jint level, jboolean private_data) {
+Java_io_partout_PartoutRuntime_logUpdate(JNIEnv *env, jobject thiz, jint level, jboolean private_data) {
     (void)env;
     (void)thiz;
     return partout_log_update(level, private_data);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_io_partout_PartoutRuntime_partoutLogFlush(JNIEnv *env, jobject thiz, jstring path) {
+Java_io_partout_PartoutRuntime_logFlush(JNIEnv *env, jobject thiz, jstring path) {
     (void)thiz;
     const char *text = (*env)->GetStringUTFChars(env, path, NULL);
     if (!text) return JNI_FALSE;
@@ -110,7 +111,7 @@ Java_io_partout_PartoutRuntime_partoutLogFlush(JNIEnv *env, jobject thiz, jstrin
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_io_partout_PartoutRuntime_partoutLogLive(JNIEnv *env, jobject thiz, jlong since_ms, jint max_level) {
+Java_io_partout_PartoutRuntime_logLive(JNIEnv *env, jobject thiz, jlong since_ms, jint max_level) {
     (void)thiz;
     char *text = partout_log_live(since_ms, max_level);
     if (!text) return NULL;
@@ -122,14 +123,14 @@ Java_io_partout_PartoutRuntime_partoutLogLive(JNIEnv *env, jobject thiz, jlong s
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutRuntime_partoutVersion(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_version(JNIEnv *env, jobject thiz) {
     (void)thiz;
     jstring jmsg = (*env)->NewStringUTF(env, partout_version());
     return jmsg;
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutRuntime_partoutImportProfile(
+Java_io_partout_PartoutRuntime_importProfile(
         JNIEnv *env,
         jobject thiz,
         jstring text,
@@ -161,7 +162,7 @@ failure:
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutRuntime_partoutImportModule(
+Java_io_partout_PartoutRuntime_importModule(
         JNIEnv *env,
         jobject thiz,
         jstring text,
@@ -188,7 +189,7 @@ failure:
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutRuntime_partoutExportModule(JNIEnv *env, jobject thiz, jstring module) {
+Java_io_partout_PartoutRuntime_exportModule(JNIEnv *env, jobject thiz, jstring module) {
     (void)thiz;
     const char *input = (*env)->GetStringUTFChars(env, module, NULL);
     if (!input) return NULL;
@@ -200,7 +201,7 @@ Java_io_partout_PartoutRuntime_partoutExportModule(JNIEnv *env, jobject thiz, js
 }
 
 JNIEXPORT jint JNICALL
-Java_io_partout_PartoutRuntime_partoutDaemonStart(
+Java_io_partout_PartoutRuntime_daemonStart(
         JNIEnv *env,
         jobject thiz,
         jstring profile,
@@ -242,14 +243,14 @@ failure:
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutRuntime_partoutDaemonHold(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_daemonHold(JNIEnv *env, jobject thiz) {
     (void)env;
     (void)thiz;
     partout_daemon_hold();
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutRuntime_partoutDaemonStop(
+Java_io_partout_PartoutRuntime_daemonStop(
         JNIEnv *env,
         jobject thiz
 ) {
@@ -259,7 +260,7 @@ Java_io_partout_PartoutRuntime_partoutDaemonStop(
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutRuntime_partoutWireGuardGenKey(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_wireGuardGenKey(JNIEnv *env, jobject thiz) {
     (void)thiz;
     char *output = partout_wireguard_genkey();
     jstring result = output ? (*env)->NewStringUTF(env, output) : NULL;
@@ -268,7 +269,7 @@ Java_io_partout_PartoutRuntime_partoutWireGuardGenKey(JNIEnv *env, jobject thiz)
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutRuntime_partoutWireGuardPubKey(JNIEnv *env, jobject thiz, jstring key) {
+Java_io_partout_PartoutRuntime_wireGuardPubKey(JNIEnv *env, jobject thiz, jstring key) {
     (void)thiz;
     const char *input = (*env)->GetStringUTFChars(env, key, NULL);
     if (!input) return NULL;

@@ -15,22 +15,22 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 
 interface PartoutRuntimeProtocol {
-    fun partoutVersion(): String
-    fun partoutLogInit(tag: String, logsPrivateData: Boolean, level: Int, format: String,
-                       maxSize: Long, maxAge: Long, maxHistoryLines: Long,
-                       maxHistoryBytes: Long, maxPendingBytes: Long)
-    fun partoutLogAppend(level: Int, profileId: String?, category: String?, message: ByteArray)
-    fun partoutLogUpdate(level: Int, privateData: Boolean): Boolean
-    fun partoutLogFlush(path: String): Boolean
-    fun partoutLogLive(sinceMs: Long, maxLevel: Int): ByteArray?
-    fun partoutImportProfile(
+    fun version(): String
+    fun logInit(tag: String, maxLevel: Int, privateData: Boolean, format: String,
+                maxSize: Long, maxAge: Long, maxHistoryLines: Long,
+                maxHistoryBytes: Long, maxPendingBytes: Long)
+    fun logAppend(level: Int, profileId: String?, category: String?, message: ByteArray)
+    fun logUpdate(level: Int, privateData: Boolean): Boolean
+    fun logFlush(path: String): Boolean
+    fun logLive(sinceMs: Long, maxLevel: Int): ByteArray?
+    fun importProfile(
         text: String,
         name: String?,
         context: String?
     ): String?
-    fun partoutImportModule(text: String, context: String?): String?
-    fun partoutExportModule(module: String): String?
-    fun partoutDaemonStart(
+    fun importModule(text: String, context: String?): String?
+    fun exportModule(module: String): String?
+    fun daemonStart(
         profile: String,
         cacheDir: String,
         controller: NativeTunnelControllerJNI,
@@ -38,10 +38,10 @@ interface PartoutRuntimeProtocol {
         cryptoBackend: Int,
         featureFlags: Long = 0
     ): Int
-    fun partoutDaemonHold()
-    fun partoutDaemonStop()
-    fun partoutWireGuardGenKey(): String?
-    fun partoutWireGuardPubKey(key: String): String?
+    fun daemonHold()
+    fun daemonStop()
+    fun wireGuardGenKey(): String?
+    fun wireGuardPubKey(key: String): String?
 }
 
 class PartoutRuntime: PartoutRuntimeProtocol {
@@ -58,16 +58,16 @@ class PartoutRuntime: PartoutRuntimeProtocol {
     //region Convenience overloads
     suspend fun importProfile(text: String, name: String?, context: ModuleImportContext? = null): TaggedProfile {
         val contextJSON = context?.let { coder.encodeToString<ModuleImportContext>(it) }
-        return coder.decodeFromJsonElement(importResult { partoutImportProfile(text, name, contextJSON) })
+        return coder.decodeFromJsonElement(importResult { importProfile(text, name, contextJSON) })
     }
 
     suspend fun importModule(text: String, context: ModuleImportContext? = null): TaggedModule {
         val contextJSON = context?.let { coder.encodeToString<ModuleImportContext>(it) }
-        return coder.decodeFromJsonElement(importResult { partoutImportModule(text, contextJSON) })
+        return coder.decodeFromJsonElement(importResult { importModule(text, contextJSON) })
     }
 
     fun exportModule(module: TaggedModule): String? {
-        return partoutExportModule(coder.encodeToString<TaggedModule>(module))
+        return exportModule(coder.encodeToString<TaggedModule>(module))
     }
 
     private suspend fun importResult(block: () -> String?): JsonElement {
@@ -85,25 +85,26 @@ class PartoutRuntime: PartoutRuntimeProtocol {
     //endregion
 
     //region ABI
-    override external fun partoutVersion(): String
-    override external fun partoutLogInit(
+    override external fun version(): String
+    override external fun logInit(
         tag: String,
-        logsPrivateData: Boolean,
-        level: Int, format: String, maxSize: Long, maxAge: Long,
+        maxLevel: Int,
+        privateData: Boolean,
+        format: String, maxSize: Long, maxAge: Long,
         maxHistoryLines: Long, maxHistoryBytes: Long, maxPendingBytes: Long
     )
-    override external fun partoutLogAppend(level: Int, profileId: String?, category: String?, message: ByteArray)
-    override external fun partoutLogUpdate(level: Int, privateData: Boolean): Boolean
-    override external fun partoutLogFlush(path: String): Boolean
-    override external fun partoutLogLive(sinceMs: Long, maxLevel: Int): ByteArray?
-    override external fun partoutImportProfile(
+    override external fun logAppend(level: Int, profileId: String?, category: String?, message: ByteArray)
+    override external fun logUpdate(level: Int, privateData: Boolean): Boolean
+    override external fun logFlush(path: String): Boolean
+    override external fun logLive(sinceMs: Long, maxLevel: Int): ByteArray?
+    override external fun importProfile(
         text: String,
         name: String?,
         context: String?
     ): String?
-    override external fun partoutImportModule(text: String, context: String?): String?
-    override external fun partoutExportModule(module: String): String?
-    override external fun partoutDaemonStart(
+    override external fun importModule(text: String, context: String?): String?
+    override external fun exportModule(module: String): String?
+    override external fun daemonStart(
         profile: String,
         cacheDir: String,
         controller: NativeTunnelControllerJNI,
@@ -111,10 +112,10 @@ class PartoutRuntime: PartoutRuntimeProtocol {
         cryptoBackend: Int,
         featureFlags: Long
     ): Int
-    override external fun partoutDaemonHold()
-    override external fun partoutDaemonStop()
-    override external fun partoutWireGuardGenKey(): String?
-    override external fun partoutWireGuardPubKey(key: String): String?
+    override external fun daemonHold()
+    override external fun daemonStop()
+    override external fun wireGuardGenKey(): String?
+    override external fun wireGuardPubKey(key: String): String?
     //endregion
 
     companion object {

@@ -45,10 +45,10 @@ object PartoutLog {
             options.maxHistoryBytes,
             options.maxPendingBytes
         ).all { it >= 0 })
-        runtime.partoutLogInit(
+        runtime.logInit(
             tag,
-            privateData,
             options.maxLevel.value,
+            privateData,
             options.format,
             options.maxSize,
             options.maxAge,
@@ -68,7 +68,7 @@ object PartoutLog {
         if (level == this.maxLevel && privateData == this.logsPrivateData) return
         this.maxLevel = level
         this.logsPrivateData = privateData
-        check(runtime?.partoutLogUpdate(level.value, privateData) != false) { "Unable to update logging" }
+        check(runtime?.logUpdate(level.value, privateData) != false) { "Unable to update logging" }
     }
 
     @Synchronized
@@ -91,19 +91,19 @@ object PartoutLog {
             }, category, text)
             return
         }
-        runtime.partoutLogAppend(level.value, null, category, text.toByteArray(Charsets.UTF_8))
+        runtime.logAppend(level.value, null, category, text.toByteArray(Charsets.UTF_8))
     }
 
     @Synchronized
     fun live(sinceMs: Long, maxLevel: LogLevel = this.maxLevel): List<LogLine> =
-        runtime?.partoutLogLive(sinceMs, maxLevel.value)?.let {
+        runtime?.logLive(sinceMs, maxLevel.value)?.let {
             json.decodeFromString<List<LogLine>>(it.toString(Charsets.UTF_8))
         } ?: emptyList()
 
     @Synchronized
     fun flush() {
         val path = logFile ?: return
-        if (runtime?.partoutLogFlush(path.absolutePath) == false) {
+        if (runtime?.logFlush(path.absolutePath) == false) {
             Log.e("Partout", "Unable to flush log")
         }
     }
