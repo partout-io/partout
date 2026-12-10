@@ -19,11 +19,11 @@ import kotlinx.serialization.json.Json
 object PartoutLog {
     @Volatile private var runtime: PartoutRuntimeProtocol? = null
     internal val isConfigured: Boolean get() = runtime != null
-    private var file: File? = null
-    private var level = LogLevel.debug
+    private var logFile: File? = null
+    private var maxLevel = LogLevel.debug
     @Volatile var logsPrivateData = false
         private set
-    private val coder = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true }
     private val flusher = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "Partout logs").apply { isDaemon = true }
     }
@@ -40,37 +40,53 @@ object PartoutLog {
         options: LogOptions,
         privateData: Boolean
     ) {
-        if (this.runtime === runtime && this.file == file) {
+        // Service setup may configure logging before runtime startup; only update level and privacy on repeat calls.
+        if (this.runtime === runtime && this.logFile == file) {
             update(options.maxLevel, privateData)
             return
         }
         flush()
-        require(listOf(options.maxSize, options.maxAge, options.maxHistoryLines,
-            options.maxHistoryBytes, options.maxPendingBytes).all { it >= 0 })
-        runtime.partoutLogInit(tag, privateData, options.maxLevel.value, options.format,
-            options.maxSize, options.maxAge, options.maxHistoryLines,
-            options.maxHistoryBytes, options.maxPendingBytes)
+        require(listOf(
+            options.maxSize,
+            options.maxAge,
+            options.maxHistoryLines,
+            options.maxHistoryBytes,
+            options.maxPendingBytes
+        ).all { it >= 0 })
+        runtime.partoutLogInit(
+            tag,
+            privateData,
+            options.maxLevel.value,
+            options.format,
+            options.maxSize,
+            options.maxAge,
+            options.maxHistoryLines,
+            options.maxHistoryBytes,
+            options.maxPendingBytes
+        )
         this.runtime = runtime
-        this.file = file
-        this.level = options.maxLevel
+        this.logFile = file
+        this.maxLevel = options.maxLevel
         this.logsPrivateData = privateData
         flush()
     }
 
     @Synchronized
-    fun update(level: LogLevel = this.level, privateData: Boolean = logsPrivateData) {
-        if (level == this.level && privateData == this.logsPrivateData) return
-        this.level = level
+    fun update(level: LogLevel = this.maxLevel, privateData: Boolean = logsPrivateData) {
+        if (level == this.maxLevel && privateData == this.logsPrivateData) return
+        this.maxLevel = level
         this.logsPrivateData = privateData
         check(runtime?.partoutLogUpdate(level.value, privateData) != false) { "Unable to update logging" }
     }
 
     @Synchronized
     fun append(level: LogLevel, category: String, message: String, error: Throwable? = null) {
-        if (level.value > this.level.value) return
-        val text = if (error == null) message else if (logsPrivateData) {
-            "$message\n${error.stackTraceToString()}"
-        } else "$message (${error.javaClass.name})"
+        if (level.value > this.maxLevel.value) return
+        val text = when {
+            error == null -> message
+            logsPrivateData -> "$message\n${error.stackTraceToString()}"
+            else -> "$message (${error.javaClass.name})"
+        }
         val runtime = runtime
         if (runtime == null) {
             // Startup messages before the runtime is configured still reach logcat.
@@ -87,14 +103,14 @@ object PartoutLog {
     }
 
     @Synchronized
-    fun live(sinceMs: Long, maxLevel: LogLevel = level): List<LogLine> =
+    fun live(sinceMs: Long, maxLevel: LogLevel = this.maxLevel): List<LogLine> =
         runtime?.partoutLogLive(sinceMs, maxLevel.value)?.let {
-            coder.decodeFromString<List<LogLine>>(it.toString(Charsets.UTF_8))
+            json.decodeFromString<List<LogLine>>(it.toString(Charsets.UTF_8))
         } ?: emptyList()
 
     @Synchronized
     fun flush() {
-        val path = file ?: return
+        val path = logFile ?: return
         if (runtime?.partoutLogFlush(path.absolutePath) == false) {
             Log.e("Partout", "Unable to flush log")
         }
@@ -126,8 +142,9 @@ object PartoutLog {
     /** Purges matching files older than [maxAge] seconds, or all files when omitted. */
     fun purgeLogs(file: File, maxAge: Long? = null, includingCurrent: Boolean = true) {
         val minDate = maxAge?.let { System.currentTimeMillis() - TimeUnit.SECONDS.toMillis(it) }
+        val currentPath = if (includingCurrent) null else file.absoluteFile.normalize()
         availableLogs(file).forEach { (date, logFile) ->
-            if (!includingCurrent && logFile.absoluteFile.normalize() == file.absoluteFile.normalize()) return@forEach
+            if (currentPath != null && logFile.absoluteFile.normalize() == currentPath) return@forEach
             if (minDate != null && date.time >= minDate) return@forEach
             runCatching { logFile.deleteRecursively() }
         }
