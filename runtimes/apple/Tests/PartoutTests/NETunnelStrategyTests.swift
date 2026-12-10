@@ -169,7 +169,6 @@ struct NETunnelStrategySnapshotTests {
         )
         let (source, continuation) = AsyncStream.makeStream(of: ProfilesEvent.self)
         let strategy = NETunnelStrategy(
-            .global,
             bundleIdentifier: bundleIdentifier,
             source: source,
             coder: protocolCoder,
@@ -207,7 +206,6 @@ struct NETunnelStrategySnapshotTests {
         let store = MockTunnelPreferences(loadAllGate: loadAllGate)
         let (source, continuation) = AsyncStream.makeStream(of: ProfilesEvent.self)
         let strategy = NETunnelStrategy(
-            .global,
             bundleIdentifier: bundleIdentifier,
             source: source,
             coder: protocolCoder,
@@ -282,7 +280,6 @@ private func makeStrategy(
     preferences: NETunnelPreferences
 ) -> NETunnelStrategy {
     NETunnelStrategy(
-        .global,
         bundleIdentifier: bundleIdentifier,
         source: AsyncStream { $0.finish() },
         coder: protocolCoder,
@@ -297,7 +294,6 @@ private func makePreparedStrategy(
 ) async throws -> NETunnelStrategy {
     let (source, continuation) = AsyncStream.makeStream(of: ProfilesEvent.self)
     let strategy = NETunnelStrategy(
-        .global,
         bundleIdentifier: bundleIdentifier,
         source: source,
         coder: protocolCoder,

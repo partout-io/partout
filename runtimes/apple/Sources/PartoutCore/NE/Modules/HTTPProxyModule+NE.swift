@@ -11,20 +11,20 @@ extension HTTPProxyModule: NESettingsApplying {
         proxy.map {
             proxySettings.httpEnabled = true
             proxySettings.httpServer = $0.neProxy
-            pp_log(ctx, .ne, .info, "\t\tHTTP server: \($0.asSensitive())")
+            pp_log(ctx, .info, "\t\tHTTP server: \($0.asSensitive())")
         }
         secureProxy.map {
             proxySettings.httpsEnabled = true
             proxySettings.httpsServer = $0.neProxy
-            pp_log(ctx, .ne, .info, "\t\tHTTPS server: \($0.asSensitive())")
+            pp_log(ctx, .info, "\t\tHTTPS server: \($0.asSensitive())")
         }
         pacURL.map {
             proxySettings.autoProxyConfigurationEnabled = true
             proxySettings.proxyAutoConfigurationURL = $0
-            pp_log(ctx, .ne, .info, "\t\tPAC URL: \($0.absoluteString.asSensitive())")
+            pp_log(ctx, .info, "\t\tPAC URL: \($0.absoluteString.asSensitive())")
         }
         proxySettings.exceptionList = bypassDomains.map(\.rawValue)
-        pp_log(ctx, .ne, .info, "\t\tBypass domains: \(bypassDomains.map { $0.asSensitive() })")
+        pp_log(ctx, .info, "\t\tBypass domains: \(bypassDomains.map { $0.asSensitive() })")
 
         settings.proxySettings = proxySettings
     }

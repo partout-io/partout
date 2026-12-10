@@ -72,7 +72,7 @@ final class PartoutTunnelController: Sendable {
         }
         let profile = try info.profile.asProfile()
         let tunnelSettings = profile.networkSettings(with: info, options: options)
-        pp_log(ctx, .runtime, .info, "Commit tunnel settings: \(tunnelSettings)")
+        pp_log(ctx, .info, "Commit tunnel settings: \(tunnelSettings)")
         try await provider.setTunnelNetworkSettings(tunnelSettings)
     }
 
@@ -81,7 +81,7 @@ final class PartoutTunnelController: Sendable {
 
     func reportSnapshot(_ snapshot: TunnelSnapshot) {
         if options.logsSnapshots {
-            pp_log(ctx, .runtime, .debug, "Report tunnel snapshot: \(snapshot)")
+            pp_log(ctx, .debug, "Report tunnel snapshot: \(snapshot)")
         }
         // The runtime already handles the connection events
         // to keep the tunnel environment up to date
@@ -112,9 +112,9 @@ final class PartoutTunnelController: Sendable {
             return
         }
         if let error {
-            pp_log(ctx, .runtime, .fault, "Dispose tunnel with error: \(error)")
+            pp_log(ctx, .fault, "Dispose tunnel with error: \(error)")
         } else {
-            pp_log(ctx, .runtime, .notice, "Dispose tunnel")
+            pp_log(ctx, .notice, "Dispose tunnel")
         }
         provider.cancelTunnelWithError(error)
     }
@@ -122,7 +122,7 @@ final class PartoutTunnelController: Sendable {
 
 private extension PartoutTunnelController {
     func logReleasedProvider() {
-        pp_log(ctx, .runtime, .info, "NEPacketTunnelProvider released")
+        pp_log(ctx, .info, "NEPacketTunnelProvider released")
     }
 }
 
@@ -295,7 +295,7 @@ extension PartoutTunnelController {
 
 private extension PartoutTunnelController {
     func logBridgeError(_ message: String, _ error: Error) {
-        pp_log(ctx, .runtime, .error, "\(message): \(error)")
+        pp_log(ctx, .error, "\(message): \(error)")
     }
 }
 

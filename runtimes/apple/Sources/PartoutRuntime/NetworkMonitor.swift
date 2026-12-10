@@ -60,7 +60,7 @@ final class NetworkMonitor: @unchecked Sendable {
             loggingEnabled = enabled
             previousReachability = nil
             if enabled {
-                pp_log(ctx, .runtime, .debug, "Current path: \(monitor.currentPath.debugDescription)")
+                pp_log(ctx, .debug, "Current path: \(monitor.currentPath.debugDescription)")
             }
         }
     }
@@ -79,9 +79,9 @@ private extension NetworkMonitor {
         let didChangeReachability = isReachable != previousReachability
         if loggingEnabled {
             if didChangeReachability {
-                pp_log(ctx, .runtime, .info, "Network reachability: \(isReachable)")
+                pp_log(ctx, .info, "Network reachability: \(isReachable)")
             }
-            pp_log(ctx, .runtime, .debug, "Path updated: \(path.debugDescription)")
+            pp_log(ctx, .debug, "Path updated: \(path.debugDescription)")
         }
 
         reachabilityLock.with {
@@ -102,7 +102,7 @@ private extension NetworkMonitor {
         }
 
         if loggingEnabled {
-            pp_log(ctx, .runtime, .info, "Better network path detected")
+            pp_log(ctx, .info, "Better network path detected")
         }
         subject.send(.betterPath)
     }

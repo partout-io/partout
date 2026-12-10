@@ -27,3 +27,9 @@ public struct LoggerCategory: RawRepresentable, Hashable, Sendable {
         }
     }
 }
+
+extension LogContext {
+    public init(swiftCategory: LoggerCategory, profileId: Profile.ID? = nil) {
+        self.init(category: swiftCategory.rawValue, profileId: profileId)
+    }
+}

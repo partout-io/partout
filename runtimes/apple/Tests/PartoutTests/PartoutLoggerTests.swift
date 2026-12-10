@@ -29,7 +29,7 @@ struct PartoutLoggerTests {
     @Test
     func doesNotFormatWithoutDestination() {
         let logger = PartoutLogger()
-        let context = LogContext(category: LoggerCategory.runtime.rawValue)
+        let context = LogContext(swiftCategory: .runtime)
         var evaluated = false
         func message() -> String { evaluated = true; return "unused" }
         logger.appendLog(.info, context: context, message: message())
@@ -41,7 +41,7 @@ struct PartoutLoggerTests {
     func supportsRecursiveLoggingAndRedaction() {
         let capture = LogCapture()
         let logger = PartoutLogger(backend: capture, logsPrivateData: true)
-        let context = LogContext(category: LoggerCategory.runtime.rawValue)
+        let context = LogContext(swiftCategory: .runtime)
         func message() -> String {
             logger.appendLog(.debug, context: context, message: "nested".debugDescription(withSensitiveData: logger.logsPrivateData))
             return "outer".debugDescription(withSensitiveData: logger.logsPrivateData)
@@ -54,7 +54,7 @@ struct PartoutLoggerTests {
     func discardsTextWhenFormatterDisablesPrivacy() {
         let capture = LogCapture()
         let logger = PartoutLogger(backend: capture, logsPrivateData: true)
-        let context = LogContext(category: LoggerCategory.runtime.rawValue)
+        let context = LogContext(swiftCategory: .runtime)
         func message() -> String {
             let text = "secret".debugDescription(withSensitiveData: logger.logsPrivateData)
             logger.update(nil, false)
@@ -75,7 +75,7 @@ struct PartoutLoggerTests {
         logger.appendLog(.debug, context: .global, message: message())
         #expect(!evaluated)
         let id = UUID()
-        logger.appendLog(.info, context: LogContext(category: LoggerCategory.runtime.rawValue, profileId: id), message: message())
+        logger.appendLog(.info, context: LogContext(swiftCategory: .runtime, profileId: id), message: message())
         #expect(evaluated)
         #expect(capture.context?.profileId == id)
         #expect(capture.context?.category == LoggerCategory.runtime.rawValue)

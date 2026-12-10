@@ -16,18 +16,17 @@ extension PartoutTunnelObservable {
     static let shared: PartoutTunnelObservable = {
 #if targetEnvironment(simulator)
         let strategy = FakeTunnelStrategy()
-        let tunnel = PartoutTunnel(.global, strategy: strategy) {
+        let tunnel = PartoutTunnel(strategy: strategy) {
             SharedTunnelEnvironment(profileId: $0)
         }
 #else
         let strategy = NETunnelStrategy(
-            .global,
             bundleIdentifier: Demo.tunnelBundleIdentifier,
             source: repository.source,
             coder: Demo.neProtocolCoder,
             fingerprint: { _ in UUID().uuidString }
         )
-        let tunnel = PartoutTunnel(.global, strategy: strategy) {
+        let tunnel = PartoutTunnel(strategy: strategy) {
             NETunnelEnvironment(profileId: $0) {
                 let output = try await strategy.sendMessage(.environment(), to: $0)
                 switch output {

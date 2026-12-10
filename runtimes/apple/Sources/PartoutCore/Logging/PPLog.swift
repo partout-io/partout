@@ -27,20 +27,6 @@ public func pp_log_g(
     pp_log(ctx, level, message())
 }
 
-@available(*, deprecated, message: "Embed category into ctx")
-public func pp_log(
-    _ ctx: LogContext,
-    _ category: LoggerCategory?,
-    _ level: LogLevel,
-    _ message: @autoclosure () -> String
-) {
-    var ctxCopy = ctx
-    if let category {
-        ctxCopy.category = category.rawValue
-    }
-    PartoutLogger.shared.appendLog(level, context: ctxCopy, message: message())
-}
-
 /// Logs to a specific context.
 public func pp_log(
     _ ctx: LogContext,

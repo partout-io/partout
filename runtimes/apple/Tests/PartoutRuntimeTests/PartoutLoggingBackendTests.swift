@@ -14,7 +14,7 @@ struct PartoutLoggingBackendTests {
         let url = directory.appendingPathComponent("log")
         PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: true)
         let logger = PartoutLogger.shared
-        let context = LogContext.global
+        let context = LogContext(swiftCategory: .runtime)
         let formatted = DispatchSemaphore(value: 0)
         let resumeFormatting = DispatchSemaphore(value: 0)
         let updateStarted = DispatchSemaphore(value: 0)
@@ -30,7 +30,7 @@ struct PartoutLoggingBackendTests {
                 return text
             }
             if usesContext {
-                pp_log(context, .runtime, .info, message())
+                pp_log(context, .info, message())
             } else {
                 logger.appendLog(.info, message: message())
             }
@@ -54,7 +54,7 @@ struct PartoutLoggingBackendTests {
         logger.flush()
         #expect(logger.live(60, .debug).isEmpty)
         #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
-        pp_log(context, .runtime, .info, "secret".asSensitive())
+        pp_log(context, .info, "secret".asSensitive())
         #expect(logger.live(60, .debug).last?.message == PartoutLogger.redactedValue)
     }
 
