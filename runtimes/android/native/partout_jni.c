@@ -20,16 +20,16 @@ static void android_logger(void *ctx, int level, const partout_log_context *log_
     int android_level = 0;
     switch (level) {
         case PartoutLogLevelDebug:
-            android_level = ANDROID_LOG_DEBUG;
+            android_level = ANDROID_LOG_VERBOSE;
             break;
         case PartoutLogLevelInfo:
-            android_level = ANDROID_LOG_INFO;
+            android_level = ANDROID_LOG_DEBUG;
             break;
         case PartoutLogLevelNotice:
-            android_level = ANDROID_LOG_WARN;
+            android_level = ANDROID_LOG_INFO;
             break;
         case PartoutLogLevelError:
-            android_level = ANDROID_LOG_ERROR;
+            android_level = ANDROID_LOG_WARN;
             break;
         case PartoutLogLevelFault:
             android_level = ANDROID_LOG_FATAL;
