@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-extension PartoutLogger {
+extension PartoutLog {
     public static let redactedValue = "<redacted>"
 
     public static let malformedValue = "<malformed>"
@@ -18,13 +18,13 @@ extension Data: SensitiveDebugStringConvertible {
 
 extension String: SensitiveDebugStringConvertible {
     public func debugDescription(withSensitiveData: Bool) -> String {
-        withSensitiveData ? self : PartoutLogger.redactedValue
+        withSensitiveData ? self : PartoutLog.redactedValue
     }
 }
 
 extension URL: SensitiveDebugStringConvertible {
     public func debugDescription(withSensitiveData: Bool) -> String {
-        withSensitiveData ? absoluteString : PartoutLogger.redactedValue
+        withSensitiveData ? absoluteString : PartoutLog.redactedValue
     }
 }
 
@@ -42,7 +42,7 @@ public struct LoggableModule {
                 return sensitive.debugDescription(withSensitiveData: true)
             }
             if let encodable = module as? Encodable {
-                return encodable.asJSON(ctx, withSensitiveData: true) ?? PartoutLogger.malformedValue
+                return encodable.asJSON(ctx, withSensitiveData: true) ?? PartoutLog.malformedValue
             }
             return module.moduleType.debugDescription
         }

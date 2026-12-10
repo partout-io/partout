@@ -9,7 +9,7 @@ import Testing
 struct PartoutErrorTests {
     @Test(arguments: [false, true])
     func richDescriptionsFollowPrivateDataPreference(logsPrivateData: Bool) {
-        let logger = PartoutLogger.shared
+        let logger = PartoutLog.shared
         let previousSettings = logger.settings
         defer { logger.settings = previousSettings }
         logger.settings = (.debug, logsPrivateData)
@@ -160,7 +160,7 @@ struct PartoutErrorTests {
         (PartoutError(.authentication, payload: .null, reason: SomeDescriptiveError()), "{PartoutError.authentication, payload=null, reason=SomeDescriptiveError() (errorDescription)}")
     ])
     func givenError_whenDescribe_thenReturnsDescription(error: PartoutError, expectedDescription: String) {
-        let logger = PartoutLogger.shared
+        let logger = PartoutLog.shared
         let previousSettings = logger.settings
         defer { logger.settings = previousSettings }
         logger.settings = (.debug, true)

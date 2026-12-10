@@ -5,7 +5,7 @@
 @testable import PartoutCore
 import Testing
 
-struct PartoutLoggerTests {
+struct PartoutLogTests {
     @Test
     func preservesOptionsDefaultsAndWireFormat() throws {
         let defaults = LogOptions.withDefaults()
@@ -28,59 +28,59 @@ struct PartoutLoggerTests {
 
     @Test
     func doesNotFormatWithoutDestination() {
-        let logger = PartoutLogger()
+        let logger = PartoutLog()
         let context = LogContext(swiftCategory: .runtime)
         var evaluated = false
         func message() -> String { evaluated = true; return "unused" }
-        logger.appendLog(.info, context: context, message: message())
-        logger.appendLog(.info, message: message())
+        logger.append(.info, context: context, message: message())
+        logger.append(.info, message: message())
         #expect(!evaluated)
     }
 
     @Test
     func supportsRecursiveLoggingAndRedaction() {
         let capture = LogCapture()
-        let logger = PartoutLogger(backend: capture, logsPrivateData: true)
+        let logger = PartoutLog(backend: capture, logsPrivateData: true)
         let context = LogContext(swiftCategory: .runtime)
         func message() -> String {
-            logger.appendLog(.debug, context: context, message: "nested".debugDescription(withSensitiveData: logger.logsPrivateData))
+            logger.append(.debug, context: context, message: "nested".debugDescription(withSensitiveData: logger.logsPrivateData))
             return "outer".debugDescription(withSensitiveData: logger.logsPrivateData)
         }
-        logger.appendLog(.info, context: context, message: message())
+        logger.append(.info, context: context, message: message())
         #expect(capture.message == "outer")
     }
 
     @Test
     func discardsTextWhenFormatterDisablesPrivacy() {
         let capture = LogCapture()
-        let logger = PartoutLogger(backend: capture, logsPrivateData: true)
+        let logger = PartoutLog(backend: capture, logsPrivateData: true)
         let context = LogContext(swiftCategory: .runtime)
         func message() -> String {
             let text = "secret".debugDescription(withSensitiveData: logger.logsPrivateData)
             logger.update(nil, false)
             return text
         }
-        logger.appendLog(.info, context: context, message: message())
+        logger.append(.info, context: context, message: message())
         #expect(capture.message == nil)
-        logger.appendLog(.info, context: context, message: "secret".debugDescription(withSensitiveData: logger.logsPrivateData))
-        #expect(capture.message == PartoutLogger.redactedValue)
+        logger.append(.info, context: context, message: "secret".debugDescription(withSensitiveData: logger.logsPrivateData))
+        #expect(capture.message == PartoutLog.redactedValue)
     }
 
     @Test
     func filtersBeforeFormattingAndForwardsContext() {
         let capture = LogCapture()
-        let logger = PartoutLogger(backend: capture, maxLevel: .info)
+        let logger = PartoutLog(backend: capture, maxLevel: .info)
         var evaluated = false
         func message() -> String { evaluated = true; return "message" }
-        logger.appendLog(.debug, context: .global, message: message())
+        logger.append(.debug, context: .global, message: message())
         #expect(!evaluated)
         let id = UUID()
-        logger.appendLog(.info, context: LogContext(swiftCategory: .runtime, profileId: id), message: message())
+        logger.append(.info, context: LogContext(swiftCategory: .runtime, profileId: id), message: message())
         #expect(evaluated)
         #expect(capture.context?.profileId == id)
         #expect(capture.context?.category == LoggerCategory.runtime.rawValue)
         #expect(capture.message == "message")
-        logger.appendLog(.info, message: "uncategorized")
+        logger.append(.info, message: "uncategorized")
         #expect(capture.context == nil)
         #expect(capture.message == "uncategorized")
     }
