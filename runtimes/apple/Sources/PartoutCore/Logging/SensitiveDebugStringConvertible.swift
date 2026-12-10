@@ -9,6 +9,6 @@ public protocol SensitiveDebugStringConvertible {
 
 extension SensitiveDebugStringConvertible {
     public func asSensitive() -> String {
-        debugDescription(withSensitiveData: PartoutLogger.shared.logsPrivateData)
+        debugDescription(withSensitiveData: PartoutLog.shared.logsPrivateData)
     }
 }

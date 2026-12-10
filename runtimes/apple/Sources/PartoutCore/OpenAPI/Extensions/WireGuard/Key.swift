@@ -22,6 +22,6 @@ extension WireGuard.Key: SensitiveDebugStringConvertible {
     }
 
     public func debugDescription(withSensitiveData: Bool) -> String {
-        withSensitiveData ? rawValue : PartoutLogger.redactedValue
+        withSensitiveData ? rawValue : PartoutLog.redactedValue
     }
 }

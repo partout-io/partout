@@ -74,7 +74,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
 private extension PacketTunnelProvider {
     func flushLog() {
-        PartoutLogger.shared.flush()
+        PartoutLog.shared.flush()
         Task {
             try? await Task.sleep(milliseconds: Demo.Log.saveInterval)
             flushLog()

@@ -54,7 +54,7 @@ extension Address: RawRepresentable {
         case .ipv6:
             self = .ip(baseValue, .v6)
         default:
-            guard baseValue != PartoutLogger.redactedValue else {
+            guard baseValue != PartoutLog.redactedValue else {
                 return nil
             }
             self = .hostname(baseValue)
@@ -119,6 +119,6 @@ extension Address: SensitiveDebugStringConvertible {
     }
 
     public func debugDescription(withSensitiveData: Bool) -> String {
-        withSensitiveData ? rawValue : PartoutLogger.redactedValue
+        withSensitiveData ? rawValue : PartoutLog.redactedValue
     }
 }

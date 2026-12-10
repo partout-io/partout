@@ -91,7 +91,7 @@ struct SerializationTests {
     @Test
     func givenSingleValueCodableEntities_whenDecodeMalformedPayloads_thenFailOrNormalizeAsExpected() {
         #expect(throws: Error.self) {
-            try decodeSingleString(Address.self, from: PartoutLogger.redactedValue)
+            try decodeSingleString(Address.self, from: PartoutLog.redactedValue)
         }
         #expect(throws: Error.self) {
             try decodeSingleString(Subnet.self, from: "vpn.example.com/24")
@@ -109,7 +109,7 @@ struct SerializationTests {
             try decodeSingleString(WireGuard.Key.self, from: "not base64")
         }
         #expect(throws: Error.self) {
-            try decodeSingleString(SecureData.self, from: PartoutLogger.redactedValue)
+            try decodeSingleString(SecureData.self, from: PartoutLog.redactedValue)
         }
 
         let malformedCrypto = try? decodeSingleString(OpenVPN.CryptoContainer.self, from: "not a pem")
@@ -118,13 +118,13 @@ struct SerializationTests {
 
     @Test
     func givenSensitiveSingleValueCodableEntities_whenEncodeRedacting_thenRawValuesAreRedacted() throws {
-        try assertRedactedString(Address.ip("203.0.113.5", .v4), PartoutLogger.redactedValue)
-        try assertRedactedString(try Subnet("10.10.0.8", 24), "\(PartoutLogger.redactedValue)/24")
-        try assertRedactedString(try Endpoint("198.51.100.10", 443), "\(PartoutLogger.redactedValue):443")
-        try assertRedactedString(try ExtendedEndpoint("vpn.example.com", EndpointProtocol(.udp4, 1194)), "\(PartoutLogger.redactedValue):UDP4:1194")
-        try assertRedactedString(try requireWireGuardKey(Keys.privateKey), PartoutLogger.redactedValue)
-        try assertRedactedString(SecureData(Data([0xde, 0xad, 0xbe, 0xef])), PartoutLogger.redactedValue)
-        try assertRedactedString(OpenVPN.CryptoContainer(pem: pem(named: "PRIVATE KEY", body: "private-key-body")), PartoutLogger.redactedValue)
+        try assertRedactedString(Address.ip("203.0.113.5", .v4), PartoutLog.redactedValue)
+        try assertRedactedString(try Subnet("10.10.0.8", 24), "\(PartoutLog.redactedValue)/24")
+        try assertRedactedString(try Endpoint("198.51.100.10", 443), "\(PartoutLog.redactedValue):443")
+        try assertRedactedString(try ExtendedEndpoint("vpn.example.com", EndpointProtocol(.udp4, 1194)), "\(PartoutLog.redactedValue):UDP4:1194")
+        try assertRedactedString(try requireWireGuardKey(Keys.privateKey), PartoutLog.redactedValue)
+        try assertRedactedString(SecureData(Data([0xde, 0xad, 0xbe, 0xef])), PartoutLog.redactedValue)
+        try assertRedactedString(OpenVPN.CryptoContainer(pem: pem(named: "PRIVATE KEY", body: "private-key-body")), PartoutLog.redactedValue)
     }
 
     @Test
@@ -159,9 +159,9 @@ struct SerializationTests {
         #expect(try requireObject(legacyTLSJSON["tls"])["hostname"] as? String == "dns.example.com")
 
         let redactedHTTPSJSON = try jsonObject(from: encoder(redactingSensitiveData: true).encode(DNSModule.ProtocolType.https(url: httpsURL)))
-        #expect(redactedHTTPSJSON["url"] as? String == PartoutLogger.redactedValue)
+        #expect(redactedHTTPSJSON["url"] as? String == PartoutLog.redactedValue)
         let redactedTLSJSON = try jsonObject(from: encoder(redactingSensitiveData: true).encode(DNSModule.ProtocolType.tls(hostname: "dns.example.com")))
-        #expect(redactedTLSJSON["hostname"] as? String == PartoutLogger.redactedValue)
+        #expect(redactedTLSJSON["hostname"] as? String == PartoutLog.redactedValue)
 
         #expect(try decode(DNSModule.ProtocolType.self, from: #"{"cleartext":{}}"#) == .cleartext)
         #expect(try decode(DNSModule.ProtocolType.self, from: #"{"https":{"url":"https://dns.example.com/query"}}"#) == .https(url: httpsURL))
@@ -213,7 +213,7 @@ struct SerializationTests {
         #expect(try requireObject(legacyObfuscateJSON["obfuscate"])["mask"] as? String == "BAUG")
 
         let redactedXORMaskJSON = try jsonObject(from: encoder(redactingSensitiveData: true).encode(xormask))
-        #expect(redactedXORMaskJSON["mask"] as? String == PartoutLogger.redactedValue)
+        #expect(redactedXORMaskJSON["mask"] as? String == PartoutLog.redactedValue)
 
         #expect(try decode(OpenVPN.ObfuscationMethod.self, from: #"{"xormask":{"mask":"AQID"}}"#) == xormask)
         #expect(try decode(OpenVPN.ObfuscationMethod.self, from: #"{"xorptrpos":{}}"#) == xorptrpos)
@@ -254,10 +254,10 @@ struct SerializationTests {
         #expect(encodedJSON["otp"] as? String == "123456")
 
         let redactedJSON = try jsonObject(from: encoder(redactingSensitiveData: true).encode(credentials))
-        #expect(redactedJSON["username"] as? String == PartoutLogger.redactedValue)
-        #expect(redactedJSON["password"] as? String == PartoutLogger.redactedValue)
+        #expect(redactedJSON["username"] as? String == PartoutLog.redactedValue)
+        #expect(redactedJSON["password"] as? String == PartoutLog.redactedValue)
         #expect(redactedJSON["otpMethod"] as? String == "append")
-        #expect(redactedJSON["otp"] as? String == PartoutLogger.redactedValue)
+        #expect(redactedJSON["otp"] as? String == PartoutLog.redactedValue)
 
         let missingOTP = try decode(OpenVPN.Credentials.self, from: #"{"username":"user","password":"password","otpMethod":"none"}"#)
         #expect(missingOTP == OpenVPN.Credentials.Builder(username: "user", password: "password").build())
@@ -313,8 +313,8 @@ struct SerializationTests {
         #expect(cryptV2JSON["wrappedKey"] as? String == "ECAwQA==")
 
         let redactedCryptV2JSON = try jsonObject(from: encoder(redactingSensitiveData: true).encode(cryptV2))
-        #expect(try requireObject(redactedCryptV2JSON["key"])["data"] as? String == PartoutLogger.redactedValue)
-        #expect(redactedCryptV2JSON["wrappedKey"] as? String == PartoutLogger.redactedValue)
+        #expect(try requireObject(redactedCryptV2JSON["key"])["data"] as? String == PartoutLog.redactedValue)
+        #expect(redactedCryptV2JSON["wrappedKey"] as? String == PartoutLog.redactedValue)
     }
 
     @Test
@@ -517,7 +517,7 @@ struct SerializationTests {
         let data = try encoder.encode(profile.asTaggedProfile)
         let json = String(decoding: data, as: UTF8.self)
 
-        #expect(json.contains(PartoutLogger.redactedValue))
+        #expect(json.contains(PartoutLog.redactedValue))
         #expect(!json.contains("ovpn-user"))
         #expect(!json.contains("ovpn-password"))
         #expect(!json.contains("654321"))

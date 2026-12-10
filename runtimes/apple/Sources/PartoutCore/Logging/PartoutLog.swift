@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0
 
 /// Serializes Swift formatting, submission, and runtime configuration updates.
-public final class PartoutLogger: @unchecked Sendable {
-    public static let shared = PartoutLogger()
+public final class PartoutLog: @unchecked Sendable {
+    public static let shared = PartoutLog()
 
     private let lock = NSRecursiveLock()
     private var _backend: (any LoggingBackend)?
@@ -39,17 +39,6 @@ public final class PartoutLogger: @unchecked Sendable {
         }
     }
 
-    public func appendLog(_ level: LogLevel, context: LogContext? = nil, message: @autoclosure () -> String) {
-        lock.withLock {
-            guard let _backend, level <= _settings.level else { return }
-            let privateData = _settings.privateData
-            let text = message()
-            // A formatter may change privacy recursively on this same thread.
-            guard privateData == _settings.privateData else { return }
-            _backend.append(level, context: context, message: text)
-        }
-    }
-
     public func update(_ level: LogLevel?, _ privateData: Bool?) {
         lock.withLock {
             let nextSettings = (level ?? _settings.level, privateData ?? _settings.privateData)
@@ -64,6 +53,17 @@ public final class PartoutLogger: @unchecked Sendable {
         }
     }
 
+    public func append(_ level: LogLevel, context: LogContext? = nil, message: @autoclosure () -> String) {
+        lock.withLock {
+            guard let _backend, level <= _settings.level else { return }
+            let privateData = _settings.privateData
+            let text = message()
+            // A formatter may change privacy recursively on this same thread.
+            guard privateData == _settings.privateData else { return }
+            _backend.append(level, context: context, message: text)
+        }
+    }
+
     public func live(_ sinceLast: TimeInterval, _ maxLevel: LogLevel) -> [LogLine] {
         lock.withLock { _backend?.live(sinceLast: sinceLast, maxLevel: maxLevel) ?? [] }
     }
@@ -73,7 +73,7 @@ public final class PartoutLogger: @unchecked Sendable {
     }
 }
 
-extension PartoutLogger {
+extension PartoutLog {
     public static func reset(at url: URL) throws {
         guard FileManager.default.fileExists(atPath: url.filePath()) else { return }
         try "".write(to: url, atomically: true, encoding: .utf8)

@@ -28,7 +28,7 @@ public struct SecureData: Hashable, Codable, @unchecked Sendable {
         if encoder.shouldEncodeSensitiveData {
             try container.encode(Data(innerData))
         } else {
-            try container.encode(PartoutLogger.redactedValue)
+            try container.encode(PartoutLog.redactedValue)
         }
     }
 }
@@ -53,6 +53,6 @@ extension SecureData {
 
 extension SecureData: SensitiveDebugStringConvertible {
     public func debugDescription(withSensitiveData: Bool) -> String {
-        withSensitiveData ? toHex() : PartoutLogger.redactedValue
+        withSensitiveData ? toHex() : PartoutLog.redactedValue
     }
 }

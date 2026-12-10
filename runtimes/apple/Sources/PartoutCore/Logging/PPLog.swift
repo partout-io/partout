@@ -33,5 +33,5 @@ public func pp_log(
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    PartoutLogger.shared.appendLog(level, context: ctx, message: message())
+    PartoutLog.shared.append(level, context: ctx, message: message())
 }

@@ -9,7 +9,7 @@ struct SensitiveLoggingTests {
     @Test(arguments: [false, true])
     func addressDescriptionFollowsPrivacy(logsPrivateData: Bool) throws {
         let sut = try #require(Address(rawValue: "1.1.1.1"))
-        #expect(sut.debugDescription(withSensitiveData: logsPrivateData) == (logsPrivateData ? "1.1.1.1" : PartoutLogger.redactedValue))
+        #expect(sut.debugDescription(withSensitiveData: logsPrivateData) == (logsPrivateData ? "1.1.1.1" : PartoutLog.redactedValue))
     }
 
     @Test
@@ -23,6 +23,6 @@ struct SensitiveLoggingTests {
     func givenString_whenAsSensitive_thenOmitsSensitiveData() throws {
         let sut = "some string"
         #expect(sut.debugDescription(withSensitiveData: true) == sut)
-        #expect(sut.debugDescription(withSensitiveData: false) == PartoutLogger.redactedValue)
+        #expect(sut.debugDescription(withSensitiveData: false) == PartoutLog.redactedValue)
     }
 }
