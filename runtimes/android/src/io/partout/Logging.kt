@@ -4,7 +4,8 @@
 
 package io.partout
 
-import io.partout.PartoutLog
+import io.partout.models.LogLine
+import kotlinx.serialization.json.Json
 
 internal const val REDACTED_VALUE = "<redacted>"
 
@@ -22,4 +23,14 @@ internal fun logSensitiveError(
     } else {
         PartoutLog.e(logTag, "$message (${error.javaClass.name})")
     }
+}
+
+/** Bounds the UTF-16 reply below Binder's transaction limit. */
+internal fun Json.encodeLogReply(lines: List<LogLine>): String {
+    val limit = 128 * 1024
+    var remaining = limit
+    return lines.asReversed().map { encodeToString(it) }
+        .filter { it.length + 1 <= limit }
+        .takeWhile { remaining -= it.length + 1; remaining >= 0 }
+        .asReversed().joinToString(",", "[", "]")
 }

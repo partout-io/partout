@@ -430,12 +430,7 @@ class PartoutVpnServiceRuntime(
                         launchCommand {
                             runCatching {
                                 PartoutLog.flush()
-                                // Bound the UTF-16 reply below Binder's transaction limit.
-                                val lines = PartoutLog.live(sinceMs)
-                                var remaining = 128 * 1024
-                                val encoded = lines.asReversed().map { json.encodeToString(it) }
-                                    .takeWhile { remaining -= it.length + 1; remaining >= 0 }
-                                    .asReversed().joinToString(",", "[", "]")
+                                val encoded = json.encodeLogReply(PartoutLog.live(sinceMs))
                                 client.send(Message.obtain(null, MSG_GET_LOG).apply {
                                     arg1 = requestId
                                     data = Bundle().apply { putString(MSG_KEY_JSON, if (PartoutLog.isConfigured) encoded else null) }
