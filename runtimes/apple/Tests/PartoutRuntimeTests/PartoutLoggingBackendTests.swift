@@ -97,6 +97,26 @@ struct PartoutLoggingBackendTests {
         #expect(PartoutLogger.shared.live(60, .debug).last?.context == nil)
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func startupResetRespectsPolicyAndPrivacy(resetOnStart: Bool, privateData: Bool) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("log")
+        try "previous session\n".write(to: url, atomically: true, encoding: .utf8)
+        PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: privateData, resetOnStart: resetOnStart)
+        PartoutLogger.shared.appendLog(.info, message: "current session")
+        PartoutLogger.shared.flush()
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.contains("previous session") == (!resetOnStart || privateData))
+        #expect(text.contains("current session"))
+        if !resetOnStart {
+            PartoutLogger.shared.update(nil, true)
+            PartoutLogger.shared.update(nil, false)
+            #expect(try String(contentsOf: url, encoding: .utf8).isEmpty)
+        }
+    }
+
     @Test
     func initializationKeepsLiveLoggingAfterResetAndFlushFailures() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

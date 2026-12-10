@@ -9,15 +9,15 @@ public final class PartoutLoggingBackend: LoggingBackend, Sendable {
     private let url: URL
     private let persists: Bool
 
-    public static func configure(url: URL, options: LogOptions, privateData: Bool = false) {
-        let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData)
+    public static func configure(url: URL, options: LogOptions, privateData: Bool = false, resetOnStart: Bool = true) {
+        let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData, resetOnStart: resetOnStart)
         PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
     }
 
-    private init(url: URL, options: LogOptions, privateData: Bool = false) {
+    private init(url: URL, options: LogOptions, privateData: Bool, resetOnStart: Bool) {
         self.url = url
         do {
-            if !privateData { try PartoutLogger.reset(at: url) }
+            if resetOnStart && !privateData { try PartoutLogger.reset(at: url) }
             persists = true
         } catch {
             NSLog("Partout: Unable to reset log; persistence disabled: \(error)")
