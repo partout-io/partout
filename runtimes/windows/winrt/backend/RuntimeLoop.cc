@@ -85,8 +85,9 @@ void RuntimeLoop::Run() {
         try {
             command();
         } catch (...) {
-            Log::AppendError(std::nullopt, "Partout::RuntimeLoop: command failed: HRESULT=0x%08x",
-                        static_cast<unsigned>(winrt::to_hresult().value));
+            Log::AppendError("Partout::RuntimeLoop: command failed: HRESULT=0x%08x",
+                static_cast<unsigned>(winrt::to_hresult().value)
+            );
         }
     }
     // Cached activation factories must not survive the apartment that supplied

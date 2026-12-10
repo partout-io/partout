@@ -17,9 +17,9 @@ partout_controller_functions ControllerFunctions() {
             return;
         }
         controller->Monitor().Start([callbacks = *delegate](bool reachable, bool changed) {
-            Log::AppendInfo(std::nullopt,
-                        "Partout: physical network changed: reachable=%s, refresh=%s",
-                        reachable ? "true" : "false", changed ? "true" : "false");
+            Log::AppendInfo("Partout: physical network changed: reachable=%s, refresh=%s",
+                reachable ? "true" : "false", changed ? "true" : "false"
+            );
             const partout_reachability info{reachable};
             if (callbacks.on_reachability) callbacks.on_reachability(callbacks.ctx, &info);
             // Notify the daemon that the available physical path has changed.
@@ -39,8 +39,9 @@ partout_controller_functions ControllerFunctions() {
                 return reinterpret_cast<partout_tun>(Partout::ABI::WrapTun(loop, std::move(tun)));
             });
         } catch (...) {
-            Log::AppendError(std::nullopt, "Partout: channel open failed: HRESULT=0x%08x",
-                        static_cast<unsigned>(winrt::to_hresult().value));
+            Log::AppendError("Partout: channel open failed: HRESULT=0x%08x",
+                static_cast<unsigned>(winrt::to_hresult().value)
+            );
             return nullptr;
         }
     };
@@ -52,7 +53,7 @@ partout_controller_functions ControllerFunctions() {
     };
     functions.clear_tunnel = [](void *raw, bool kill_switch) {
         // FIXME: ###, Implement kill switch support.
-        if (kill_switch) Log::AppendNotice(std::nullopt, "Partout: kill switch not implemented");
+        if (kill_switch) Log::AppendNotice("Partout: kill switch not implemented");
         if (auto controller = static_cast<Partout::TunnelController *>(raw)) controller->Close();
     };
     functions.cancel_tunnel = [](void *, const char *) {

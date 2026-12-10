@@ -35,30 +35,6 @@ PARTOUT_RUNTIME_API void Append(
     const char *format,
     ...
 );
-template<typename... Args>
-void AppendDebug(const std::optional<Models::LogContext> &context, Args&&... args) {
-    Append({Models::LogLevel::debug}, context, std::forward<Args>(args)...);
-}
-
-template<typename... Args>
-void AppendInfo(const std::optional<Models::LogContext> &context, Args&&... args) {
-    Append({Models::LogLevel::info}, context, std::forward<Args>(args)...);
-}
-
-template<typename... Args>
-void AppendNotice(const std::optional<Models::LogContext> &context, Args&&... args) {
-    Append({Models::LogLevel::notice}, context, std::forward<Args>(args)...);
-}
-
-template<typename... Args>
-void AppendError(const std::optional<Models::LogContext> &context, Args&&... args) {
-    Append({Models::LogLevel::error}, context, std::forward<Args>(args)...);
-}
-
-template<typename... Args>
-void AppendFault(const std::optional<Models::LogContext> &context, Args&&... args) {
-    Append({Models::LogLevel::fault}, context, std::forward<Args>(args)...);
-}
 
 PARTOUT_RUNTIME_API std::vector<Models::LogLine> Live(
     std::int64_t since_ms,
@@ -73,4 +49,74 @@ PARTOUT_RUNTIME_API void PurgeLogs(
     std::optional<std::chrono::seconds> max_age = std::nullopt,
     bool including_current = true
 );
+
+template<typename... Args>
+void AppendDebug(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::debug}, context, std::forward<Args>(args)...);
+}
+
+inline void AppendDebug(const std::string &message) {
+    AppendDebug(std::nullopt, message);
+}
+
+template<typename... Args>
+void AppendDebug(const char *format, Args&&... args) {
+    AppendDebug(std::nullopt, format, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendInfo(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::info}, context, std::forward<Args>(args)...);
+}
+
+inline void AppendInfo(const std::string &message) {
+    AppendInfo(std::nullopt, message);
+}
+
+template<typename... Args>
+void AppendInfo(const char *format, Args&&... args) {
+    AppendInfo(std::nullopt, format, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendNotice(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::notice}, context, std::forward<Args>(args)...);
+}
+
+inline void AppendNotice(const std::string &message) {
+    AppendNotice(std::nullopt, message);
+}
+
+template<typename... Args>
+void AppendNotice(const char *format, Args&&... args) {
+    AppendNotice(std::nullopt, format, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendError(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::error}, context, std::forward<Args>(args)...);
+}
+
+inline void AppendError(const std::string &message) {
+    AppendError(std::nullopt, message);
+}
+
+template<typename... Args>
+void AppendError(const char *format, Args&&... args) {
+    AppendError(std::nullopt, format, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendFault(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::fault}, context, std::forward<Args>(args)...);
+}
+
+inline void AppendFault(const std::string &message) {
+    AppendFault(std::nullopt, message);
+}
+
+template<typename... Args>
+void AppendFault(const char *format, Args&&... args) {
+    AppendFault(std::nullopt, format, std::forward<Args>(args)...);
+}
 }
