@@ -15,8 +15,8 @@
 static void daemon_bindings_free(partout_daemon_bindings *b);
 
 static void android_logger(void *ctx, int level, const partout_log_context *log_context, const char *message) {
-    const char *profile_id = log_context ? log_context->profile_id : NULL;
-    const char *tag = ctx ? (const char *)ctx : "Partout";
+    const char *tag = log_context && log_context->category ? log_context->category :
+        (ctx ? (const char *)ctx : "Partout");
     int android_level = 0;
     switch (level) {
         case PartoutLogLevelDebug:
@@ -35,11 +35,7 @@ static void android_logger(void *ctx, int level, const partout_log_context *log_
             android_level = ANDROID_LOG_FATAL;
             break;
     }
-    if (profile_id) {
-        __android_log_print(android_level, tag, "[%s] %s", profile_id, message);
-    } else {
-        __android_log_print(android_level, tag, "%s", message);
-    }
+    __android_log_print(android_level, tag, "%s", message);
 }
 
 JNIEXPORT void JNICALL
@@ -47,23 +43,82 @@ Java_io_partout_PartoutRuntime_partoutLogInit(
         JNIEnv *env,
         jobject thiz,
         jstring tag,
-        jboolean logs_private_data
+        jboolean logs_private_data,
+        jint level, jstring format, jlong max_size, jlong max_age,
+        jlong max_history_lines, jlong max_history_bytes, jlong max_pending_bytes
 ) {
     (void)thiz;
     partout_log_options args = { 0 };
     const char *jni_tag = (*env)->GetStringUTFChars(env, tag, NULL);
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
-    args.level = PartoutLogLevelDebug;
+    const char *c_format = (*env)->GetStringUTFChars(env, format, NULL);
+    args.level = level;
+    args.format = c_format;
+    args.max_file_bytes = max_size;
+    args.max_age_seconds = max_age;
+    args.max_history_lines = max_history_lines;
+    args.max_history_bytes = max_history_bytes;
+    args.max_pending_bytes = max_pending_bytes;
     args.private_data = logs_private_data;
     args.callback = android_logger;
     args.ctx = (void *)c_tag;
     partout_log_init(&args);
+    if (c_format) (*env)->ReleaseStringUTFChars(env, format, c_format);
     if (jni_tag) (*env)->ReleaseStringUTFChars(env, tag, jni_tag);
     // XXX: The tag must outlive the call, so we agree on leaking
     // this tiny allocation once. It's acceptable compared to
     // ensuring a more complex lifetime, because there's no clear
     // partout_deinit() counterpart to deallocate the tag.
     // pp_free(c_tag);
+}
+
+JNIEXPORT void JNICALL
+Java_io_partout_PartoutRuntime_partoutLogAppend(
+        JNIEnv *env, jobject thiz, jint level, jstring profile_id, jstring category, jbyteArray message
+) {
+    (void)thiz;
+    const char *id = profile_id ? (*env)->GetStringUTFChars(env, profile_id, NULL) : NULL;
+    const char *tag = category ? (*env)->GetStringUTFChars(env, category, NULL) : NULL;
+    jsize length = (*env)->GetArrayLength(env, message);
+    char *text = pp_alloc((size_t)length + 1);
+    if (text) {
+        (*env)->GetByteArrayRegion(env, message, 0, length, (jbyte *)text);
+        text[length] = 0;
+        partout_log_context context = { .profile_id = id, .category = tag };
+        partout_log_append(level, &context, text);
+        pp_free(text);
+    }
+    if (id) (*env)->ReleaseStringUTFChars(env, profile_id, id);
+    if (tag) (*env)->ReleaseStringUTFChars(env, category, tag);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_io_partout_PartoutRuntime_partoutLogUpdate(JNIEnv *env, jobject thiz, jint level, jboolean private_data) {
+    (void)env;
+    (void)thiz;
+    return partout_log_update(level, private_data);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_io_partout_PartoutRuntime_partoutLogFlush(JNIEnv *env, jobject thiz, jstring path) {
+    (void)thiz;
+    const char *text = (*env)->GetStringUTFChars(env, path, NULL);
+    if (!text) return JNI_FALSE;
+    bool result = partout_log_flush(text);
+    (*env)->ReleaseStringUTFChars(env, path, text);
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_partout_PartoutRuntime_partoutLogLive(JNIEnv *env, jobject thiz, jlong since_ms, jint max_level) {
+    (void)thiz;
+    char *text = partout_log_live(since_ms, max_level);
+    if (!text) return NULL;
+    jsize length = (jsize)strlen(text);
+    jbyteArray result = (*env)->NewByteArray(env, length);
+    if (result) (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)text);
+    pp_free(text);
+    return result;
 }
 
 JNIEXPORT jstring JNICALL

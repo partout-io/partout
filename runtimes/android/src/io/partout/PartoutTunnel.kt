@@ -17,9 +17,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Message
+import io.partout.models.LogLevel
 import android.os.Messenger
+import kotlinx.coroutines.withTimeout
 import android.os.RemoteException
-import android.util.Log
+import io.partout.PartoutLog
 import androidx.core.content.ContextCompat
 import io.partout.models.TaggedProfile
 import io.partout.models.TunnelSnapshot
@@ -80,13 +82,17 @@ class PartoutTunnel(
                         }
                         onSnapshotJSON(snapshotJSON)
                     }
+                    PartoutVpnServiceRuntime.MSG_GET_LOG -> {
+                        val reqId = msg.data.getInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID)
+                        pendingRequests.remove(reqId)?.resume(msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_JSON))
+                    }
                     PartoutVpnServiceRuntime.MSG_GET_ENVIRONMENT -> {
                         val key = msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_ENV_NAME)
                         val valueJSON = msg.data.getString(PartoutVpnServiceRuntime.MSG_KEY_JSON)
                         if (key == null) { return }
 
                         // Invoke continuation
-                        val reqId = msg.arg1
+                        val reqId = msg.data.getInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID)
                         pendingRequests.remove(reqId)?.resume(valueJSON)
                     }
                     else -> super.handleMessage(msg)
@@ -103,7 +109,7 @@ class PartoutTunnel(
                 runCatching {
                     service.linkToDeath(deathRecipient, 0)
                 }.onFailure {
-                    Log.e(logTag, "Unable to link to death", it)
+                    PartoutLog.e(logTag, "Unable to link to death", it)
                 }
                 // Ask the service for its current snapshot
                 requestSnapshot()
@@ -210,7 +216,7 @@ class PartoutTunnel(
         runCatching {
             serviceMessenger?.send(msg)
         }.onFailure {
-            Log.e(logTag, "Unable to request snapshot", it)
+            PartoutLog.e(logTag, "Unable to request snapshot", it)
         }
     }
 
@@ -223,8 +229,8 @@ class PartoutTunnel(
             }
             val msg = Message.obtain(null, PartoutVpnServiceRuntime.MSG_GET_ENVIRONMENT).apply {
                 replyTo = clientMessenger
-                arg1 = reqId
                 data = Bundle().apply {
+                    putInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID, reqId)
                     putString(PartoutVpnServiceRuntime.MSG_KEY_ENV_NAME, name)
                 }
             }
@@ -236,10 +242,44 @@ class PartoutTunnel(
             runCatching {
                 messenger.send(msg)
             }.onFailure {
-                Log.e(logTag, "Unable to request environment", it)
+                PartoutLog.e(logTag, "Unable to request environment", it)
                 pendingRequests.remove(reqId)?.resumeWithException(it)
             }
         }
+
+    fun updateLog(level: LogLevel, privateData: Boolean) {
+        runCatching {
+            serviceMessenger?.send(Message.obtain(null, PartoutVpnServiceRuntime.MSG_UPDATE_LOG).apply {
+                data = Bundle().apply {
+                    putInt(PartoutVpnServiceRuntime.MSG_KEY_LOG_LEVEL, level.value)
+                    putBoolean(PartoutVpnServiceRuntime.MSG_KEY_PRIVATE_DATA, privateData)
+                }
+            })
+        }.onFailure { PartoutLog.e(logTag, "Unable to update tunnel logging", it) }
+    }
+
+    suspend fun requestLog(sinceMs: Long): String? = withTimeout(5000) {
+        suspendCancellableCoroutine { continuation ->
+            val messenger = serviceMessenger
+            if (messenger == null) {
+                continuation.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            val reqId = nextRequestId.getAndIncrement()
+            pendingRequests[reqId] = continuation
+            continuation.invokeOnCancellation { pendingRequests.remove(reqId) }
+            val message = Message.obtain(null, PartoutVpnServiceRuntime.MSG_GET_LOG).apply {
+                replyTo = clientMessenger
+                data = Bundle().apply {
+                    putInt(PartoutVpnServiceRuntime.MSG_KEY_REQUEST_ID, reqId)
+                    putLong(PartoutVpnServiceRuntime.MSG_KEY_SINCE_MS, sinceMs)
+                }
+            }
+            runCatching { messenger.send(message) }.onFailure {
+                pendingRequests.remove(reqId)?.resumeWithException(it)
+            }
+        }
+    }
 
     private fun onServiceDead() {
         failPendingRequests()
@@ -302,7 +342,7 @@ class PartoutTunnel(
         }.onSuccess { snapshot ->
             val previous = state.value.snapshots[snapshot.id]
             if (logsSnapshots) {
-                Log.d(logTag, "Snapshot received: $snapshot")
+                PartoutLog.d(logTag, "Snapshot received: $snapshot")
             }
             _state.update {
                 it.copy(
@@ -316,7 +356,7 @@ class PartoutTunnel(
                 requestSnapshot()
             }
         }.onFailure {
-            Log.e(logTag, "Unable to decode snapshot", it)
+            PartoutLog.e(logTag, "Unable to decode snapshot", it)
         }
     }
     //endregion

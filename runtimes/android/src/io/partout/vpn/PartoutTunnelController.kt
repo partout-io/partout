@@ -8,7 +8,7 @@ import android.net.Network
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.util.Log
+import io.partout.PartoutLog
 import io.partout.NativeTunnelControllerJNI
 import io.partout.extensions.modulesForTunnelSettings
 import io.partout.extensions.effectiveDNSRouting
@@ -54,9 +54,10 @@ internal class PartoutTunnelController(
     private val service: VpnService,
     private val scope: CoroutineScope,
     private val delegate: TunnelControllerDelegate,
-    private val options: TunnelControllerOptions,
-    private val logsPrivateData: Boolean
+    private val options: TunnelControllerOptions
 ) : TunnelController {
+    private val logsPrivateData: Boolean get() = PartoutLog.logsPrivateData
+
     //region State
     // All accesses must be synchronized against the lock
     private val lock = Any()
@@ -95,7 +96,7 @@ internal class PartoutTunnelController(
 
     //region NativeTunnelControllerJNI
     override fun setDelegate(delegate: Long): Long = synchronized(lock) {
-        Log.d(logTag, "setDelegate($delegate)")
+        PartoutLog.d(logTag, "setDelegate($delegate)")
         val oldDelegate = nativeDelegate
         nativeDelegate = delegate
         if (delegate != 0L) {
@@ -111,7 +112,7 @@ internal class PartoutTunnelController(
 
     override fun setTunnel(infoJSON: String): Int = synchronized(lock) {
         if (isNativeCancelled) { return INVALID_TUN_FD }
-        Log.d(logTag, "setTunnel()")
+        PartoutLog.d(logTag, "setTunnel()")
 
         // Decode info modules
         val builder = service.Builder()
@@ -156,7 +157,7 @@ internal class PartoutTunnelController(
             applyDNSServerRoutes(logTag, builder, dnsServers, effectiveIP, routed = it)
         }
         if (!appliedAddressSettings) {
-            Log.e(logTag, "Unable to set interface address")
+            PartoutLog.e(logTag, "Unable to set interface address")
             return INVALID_TUN_FD
         }
 
@@ -168,13 +169,13 @@ internal class PartoutTunnelController(
             null
         }
         if (newDescriptor == null) {
-            Log.e(logTag, "Unable to establish tunnel, null descriptor")
+            PartoutLog.e(logTag, "Unable to establish tunnel, null descriptor")
             return INVALID_TUN_FD
         }
 
         // Close old tun kept as handover kill switch
         if (tunDescriptor != null) {
-            Log.d(logTag, "Clear old tun")
+            PartoutLog.d(logTag, "Clear old tun")
             runCatching {
                 tunDescriptor?.close()
             }
@@ -184,19 +185,19 @@ internal class PartoutTunnelController(
         // Track tun then propagate fd to native layer
         tunDescriptor = newDescriptor
         val fd = newDescriptor.fd
-        Log.i(logTag, "Established tunnel descriptor: $fd")
+        PartoutLog.i(logTag, "Established tunnel descriptor: $fd")
         return fd
     }
 
     override fun configureSockets(fds: IntArray) = synchronized(lock) {
         if (isNativeCancelled) { return@synchronized }
-        Log.d(logTag, "configureSockets(${fds.toList()})")
+        PartoutLog.d(logTag, "configureSockets(${fds.toList()})")
         fds.forEach {
             require(it >= 0) {
                 "Invalid Android file descriptor: $it"
             }
             val protected = service.protect(it)
-            Log.d(logTag, "protect($it) = $protected")
+            PartoutLog.d(logTag, "protect($it) = $protected")
             if (!protected) {
                 throw IllegalStateException("Unable to protect Android file descriptor: $it")
             }
@@ -206,7 +207,7 @@ internal class PartoutTunnelController(
     override fun onSnapshot(snapshotJSON: String) = synchronized(lock) {
         if (isNativeCancelled) { return@synchronized }
         if (options.logsSnapshots) {
-            Log.d(logTag, "onSnapshot(${snapshotJSON})")
+            PartoutLog.d(logTag, "onSnapshot(${snapshotJSON})")
         }
         val snapshot = json.decodeFromString<TunnelSnapshot>(snapshotJSON)
         delegate.onSnapshot(snapshot)
@@ -214,7 +215,7 @@ internal class PartoutTunnelController(
     }
 
     override fun setEnvironmentValue(key: String, value: String?) = synchronized(lock) {
-        Log.d(logTag, "setEnvironmentValue($key, ${if (value != null) "value" else "null"})")
+        PartoutLog.d(logTag, "setEnvironmentValue($key, ${if (value != null) "value" else "null"})")
         if (value != null) {
             environment[key] = value
         } else {
@@ -233,17 +234,17 @@ internal class PartoutTunnelController(
                 val oldDescriptor = tunDescriptor
                 val newDescriptor = builder.establish()
                 if (newDescriptor == null) {
-                    Log.e(logTag, "Unable to set up kill switch")
+                    PartoutLog.e(logTag, "Unable to set up kill switch")
                     return@synchronized
                 }
                 tunDescriptor = newDescriptor
                 runCatching {
                     oldDescriptor?.close()
                 }.onFailure {
-                    Log.e(logTag, "Unable to close former tun descriptor", it)
+                    PartoutLog.e(logTag, "Unable to close former tun descriptor", it)
                 }
             }.onFailure {
-                Log.e(logTag, "Unable to set up kill switch", it)
+                PartoutLog.e(logTag, "Unable to set up kill switch", it)
             }
         }
 
@@ -252,7 +253,7 @@ internal class PartoutTunnelController(
 
     override fun cancelTunnel(errorCode: String?) = synchronized(lock) {
         if (isNativeCancelled) { return@synchronized }
-        Log.d(logTag, "cancelTunnel()")
+        PartoutLog.d(logTag, "cancelTunnel()")
 
         // Prevent further calls
         isNativeCancelled = true
@@ -263,13 +264,13 @@ internal class PartoutTunnelController(
             tunDescriptor?.close()
             tunDescriptor = null
         }.onFailure {
-            Log.e(logTag, "Unable to close former tun descriptor", it)
+            PartoutLog.e(logTag, "Unable to close former tun descriptor", it)
         }
 
         if (errorCode != null) {
-            Log.e(logTag, "VPN daemon cancelled: $errorCode")
+            PartoutLog.e(logTag, "VPN daemon cancelled: $errorCode")
         } else {
-            Log.i(logTag, "VPN daemon cancelled")
+            PartoutLog.i(logTag, "VPN daemon cancelled")
         }
 
         // Request disconnection from delegate (runtime)
@@ -292,7 +293,7 @@ internal class PartoutTunnelController(
     }
 
     override fun getEnvironmentValue(key: String): String? = synchronized(lock) {
-        Log.d(logTag, "getEnvironmentValue($key)")
+        PartoutLog.d(logTag, "getEnvironmentValue($key)")
         return environment[key]
     }
     //endregion
@@ -328,7 +329,7 @@ internal class PartoutTunnelController(
     }
 
     private fun emitReachabilityUpdate(selection: ReachabilitySelection) {
-        Log.d(logTag, "Reachability: onReachabilityUpdate(${selection.networkHandle})")
+        PartoutLog.d(logTag, "Reachability: onReachabilityUpdate(${selection.networkHandle})")
         onNativeReachabilityUpdate(
             nativeDelegate,
             selection.networkHandle ?: INVALID_NETWORK_HANDLE
@@ -336,7 +337,7 @@ internal class PartoutTunnelController(
     }
 
     private fun emitBetterPathUpdate(selection: ReachabilitySelection) {
-        Log.d(logTag, "Reachability: onBetterPathUpdate(${selection.networkHandle})")
+        PartoutLog.d(logTag, "Reachability: onBetterPathUpdate(${selection.networkHandle})")
         onNativeBetterPathUpdate(nativeDelegate)
     }
 

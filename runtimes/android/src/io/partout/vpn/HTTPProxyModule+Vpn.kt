@@ -7,7 +7,7 @@ package io.partout.vpn
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
-import android.util.Log
+import io.partout.PartoutLog
 import io.partout.extensions.asHostPort
 import io.partout.extensions.hasProxyConflict
 import io.partout.extensions.proxyEndpoint
@@ -19,21 +19,21 @@ internal class HTTPProxyModuleApplying(
 ): VpnServiceApplying {
     override fun apply(logTag: String, builder: VpnService.Builder, logsPrivateData: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Log.i(logTag, "HTTP Proxy: setHttpProxy is unavailable before API 29, skipping")
+            PartoutLog.i(logTag, "HTTP Proxy: setHttpProxy is unavailable before API 29, skipping")
             return false
         }
         val endpoint = module.proxyEndpoint
         if (endpoint == null) {
             if (module.pacURL != null) {
-                Log.i(logTag, "HTTP Proxy: PAC is not supported by VpnService.Builder, skipping")
+                PartoutLog.i(logTag, "HTTP Proxy: PAC is not supported by VpnService.Builder, skipping")
             } else {
-                Log.i(logTag, "HTTP Proxy: no proxy configured")
+                PartoutLog.i(logTag, "HTTP Proxy: no proxy configured")
             }
             return false
         }
 
         if (module.hasProxyConflict) {
-            Log.i(
+            PartoutLog.i(
                 logTag,
                 "HTTP Proxy: both HTTP and HTTPS proxies are set; Android can use only one proxy, preferring HTTP"
             )
@@ -42,11 +42,11 @@ internal class HTTPProxyModuleApplying(
         val proxyInfo = ProxyInfo.buildDirectProxy(host, port, module.bypassDomains.toMutableList())
         val proxy = "$host:$port".sensitiveDescription(logsPrivateData)
         val bypass = module.bypassDomains.joinToString().sensitiveDescription(logsPrivateData)
-        Log.i(logTag, "HTTP Proxy: proxy=$proxy bypass=$bypass")
+        PartoutLog.i(logTag, "HTTP Proxy: proxy=$proxy bypass=$bypass")
         builder.setHttpProxy(proxyInfo)
 
         module.pacURL?.let {
-            Log.i(logTag, "HTTP Proxy: PAC URL is ignored on Android VPNs: ${it.sensitiveDescription(logsPrivateData)}")
+            PartoutLog.i(logTag, "HTTP Proxy: PAC URL is ignored on Android VPNs: ${it.sensitiveDescription(logsPrivateData)}")
         }
         return true
     }

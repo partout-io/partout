@@ -1212,3 +1212,29 @@ test "category history cleans up after allocation failures" {
     };
     try std.testing.checkAllAllocationFailures(std.testing.allocator, Test.run, .{});
 }
+
+test "ABI restart appends initialization and preserves the stopped session" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    defer logging.deinit();
+    var options = std.mem.zeroes(partout_c.partout_log_options);
+    options.level = partout_c.PartoutLogLevelInfo;
+    options.max_file_bytes = 500000;
+    options.max_history_lines = 5000;
+    options.max_history_bytes = 262144;
+    options.max_pending_bytes = 262144;
+    options.max_age_seconds = 86400;
+    for (0..2) |session| {
+        partout_c.partout_log_init(&options);
+        try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+        if (session == 1) {
+            const previous = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
+            defer std.testing.allocator.free(previous);
+            try std.testing.expectEqualStrings("Partout initialized\ncomplete session\nPartout initialized\n", previous);
+        }
+        partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "complete session");
+        try std.testing.expect(partout_c.partout_log_flush(path.ptr));
+    }
+}
