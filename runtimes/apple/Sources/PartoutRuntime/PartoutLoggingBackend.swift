@@ -7,22 +7,14 @@
 /// Apple adapter for the process-wide native logger.
 public final class PartoutLoggingBackend: LoggingBackend, Sendable {
     private let url: URL
-    private let persists: Bool
 
-    public static func configure(url: URL, options: LogOptions, privateData: Bool = false, resetOnStart: Bool = true) {
-        let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData, resetOnStart: resetOnStart)
+    public static func configure(url: URL, options: LogOptions, privateData: Bool = false) {
+        let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData)
         PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
     }
 
-    private init(url: URL, options: LogOptions, privateData: Bool, resetOnStart: Bool) {
+    private init(url: URL, options: LogOptions, privateData: Bool) {
         self.url = url
-        do {
-            if resetOnStart && !privateData { try PartoutLogger.reset(at: url) }
-            persists = true
-        } catch {
-            NSLog("Partout: Unable to reset log; persistence disabled: \(error)")
-            persists = false
-        }
         options.format.withCString { formatPointer in
             var args = partout_log_options(
                 level: Int32(options.maxLevel.rawValue),
@@ -83,7 +75,6 @@ public final class PartoutLoggingBackend: LoggingBackend, Sendable {
     }
 
     public func flush() {
-        guard persists else { return }
         guard url.filePath().withCString({ partout_log_flush($0) }) else {
             NSLog("Partout: Unable to flush log")
             return
