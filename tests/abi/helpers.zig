@@ -17,11 +17,11 @@ test "ABI structs stay C-sized" {
     try std.testing.expect(@offsetOf(LoggingOptions, "private_data") == @sizeOf(c_int));
     try std.testing.expect(@offsetOf(LoggingOptions, "format") == std.mem.alignForward(usize, @sizeOf(c_int) + @sizeOf(bool), @alignOf(?*anyopaque)));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_file_bytes") == std.mem.alignForward(usize, @offsetOf(LoggingOptions, "format") + @sizeOf(?*anyopaque), @alignOf(u64)));
-    try std.testing.expect(@offsetOf(LoggingOptions, "max_history_lines") == @offsetOf(LoggingOptions, "max_file_bytes") + @sizeOf(u64));
+    try std.testing.expect(@offsetOf(LoggingOptions, "max_age_seconds") == @offsetOf(LoggingOptions, "max_file_bytes") + @sizeOf(u64));
+    try std.testing.expect(@offsetOf(LoggingOptions, "max_history_lines") == @offsetOf(LoggingOptions, "max_age_seconds") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_history_bytes") == @offsetOf(LoggingOptions, "max_history_lines") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "max_pending_bytes") == @offsetOf(LoggingOptions, "max_history_bytes") + @sizeOf(u64));
-    try std.testing.expect(@offsetOf(LoggingOptions, "max_age_seconds") == @offsetOf(LoggingOptions, "max_pending_bytes") + @sizeOf(u64));
-    try std.testing.expect(@offsetOf(LoggingOptions, "callback") == @offsetOf(LoggingOptions, "max_age_seconds") + @sizeOf(u64));
+    try std.testing.expect(@offsetOf(LoggingOptions, "callback") == @offsetOf(LoggingOptions, "max_pending_bytes") + @sizeOf(u64));
     try std.testing.expect(@offsetOf(LoggingOptions, "ctx") == @offsetOf(LoggingOptions, "callback") + @sizeOf(?*anyopaque));
     try std.testing.expect(@sizeOf(CompletionCode) == @sizeOf(c_int));
 }

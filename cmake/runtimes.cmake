@@ -20,6 +20,10 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     set_target_properties(partout-cpp-runtime PROPERTIES UNITY_BUILD ON)
     target_compile_features(partout-cpp-runtime PUBLIC cxx_std_17)
     target_compile_definitions(partout-cpp-runtime PUBLIC NOMINMAX)
+    if(WIN32)
+        target_compile_definitions(partout-cpp-runtime PRIVATE WIN32_LEAN_AND_MEAN)
+        target_link_libraries(partout-cpp-runtime PRIVATE advapi32)
+    endif()
     target_include_directories(partout-cpp-runtime SYSTEM PUBLIC
         "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
