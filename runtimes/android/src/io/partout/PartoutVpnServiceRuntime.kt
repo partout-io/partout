@@ -426,7 +426,7 @@ class PartoutVpnServiceRuntime(
                     MSG_GET_LOG -> {
                         val client = msg.replyTo ?: return
                         val requestId = msg.arg1
-                        val sinceMs = msg.data.getLong("sinceMs")
+                        val sinceMs = msg.data.getLong(MSG_KEY_SINCE_MS)
                         launchCommand {
                             runCatching {
                                 PartoutLog.flush()
@@ -552,6 +552,7 @@ class PartoutVpnServiceRuntime(
         const val MSG_UPDATE_LOG = 4
         const val MSG_KEY_JSON = "json"
         const val MSG_KEY_ENV_NAME = "envName"
+        const val MSG_KEY_SINCE_MS = "sinceMs"
 
         private val json = Json {
             ignoreUnknownKeys = true

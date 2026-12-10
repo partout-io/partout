@@ -268,7 +268,7 @@ class PartoutTunnel(
             val message = Message.obtain(null, PartoutVpnServiceRuntime.MSG_GET_LOG).apply {
                 replyTo = clientMessenger
                 arg1 = reqId
-                data = Bundle().apply { putLong("sinceMs", sinceMs) }
+                data = Bundle().apply { putLong(PartoutVpnServiceRuntime.MSG_KEY_SINCE_MS, sinceMs) }
             }
             runCatching { messenger.send(message) }.onFailure {
                 pendingRequests.remove(reqId)?.resumeWithException(it)
