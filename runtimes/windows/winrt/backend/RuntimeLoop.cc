@@ -85,7 +85,7 @@ void RuntimeLoop::Run() {
         try {
             command();
         } catch (...) {
-            Log::Append({Models::LogLevel::error}, std::nullopt, "Partout::RuntimeLoop: command failed: HRESULT=0x%08x",
+            Log::AppendError(std::nullopt, "Partout::RuntimeLoop: command failed: HRESULT=0x%08x",
                         static_cast<unsigned>(winrt::to_hresult().value));
         }
     }

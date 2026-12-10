@@ -21,11 +21,11 @@ int main() {
     auto options = Log::DefaultOptions();
     options.maxLevel = {Level::info};
     Log::Configure(file, options, true);
-    Log::Append({Level::debug}, std::nullopt, "filtered");
+    Log::AppendDebug(std::nullopt, "filtered");
     Partout::Models::LogContext context{};
     context.category = "test";
     context.profileId = "abcdef12-1111-1111-1111-111111111111";
-    Log::Append({Level::info}, context, "café 日本語");
+    Log::AppendInfo(context, "café 日本語");
     auto lines = Log::Live(0);
     assert(lines.size() == 2 && lines.back().message == "café 日本語");
     assert(lines.back().context == context);
@@ -33,17 +33,17 @@ int main() {
     assert(Read(file).find("café 日本語") != std::string::npos);
     Log::Update({Level::debug}, true);
     assert(Log::Live(0).size() == 2);
-    Log::Append({Level::debug}, std::nullopt, "debug");
+    Log::AppendDebug(std::nullopt, "debug");
     assert(Log::Live(0, {Level::info}).size() == 2);
     Log::Update({Level::debug}, false);
     assert(!Log::LogsPrivateData() && Log::MaxLevel().value == Level::debug);
     assert(Log::Live(0).empty() && Read(file).empty());
-    Log::Append({Level::info}, std::nullopt, "previous session");
+    Log::AppendInfo(std::nullopt, "previous session");
     Log::Flush();
     Log::Configure(file, options);
     assert(Read(file).find("previous session") != std::string::npos);
     Log::Reset(file);
-    Log::Append({Level::info}, std::nullopt, "after reset");
+    Log::AppendInfo(std::nullopt, "after reset");
     Log::Flush();
     assert(Read(file) == "after reset\n");
 
@@ -65,7 +65,7 @@ int main() {
         failed = true;
     }
     assert(failed && Log::LogsPrivateData());
-    Log::Append({Level::info}, std::nullopt, "pending secret");
+    Log::AppendInfo(std::nullopt, "pending secret");
     Log::Configure(file, options, false);
     assert(!Log::LogsPrivateData());
     assert(Log::Live(0).size() == 1);

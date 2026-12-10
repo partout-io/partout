@@ -35,6 +35,31 @@ PARTOUT_RUNTIME_API void Append(
     const char *format,
     ...
 );
+template<typename... Args>
+void AppendDebug(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::debug}, context, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendInfo(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::info}, context, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendNotice(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::notice}, context, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendError(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::error}, context, std::forward<Args>(args)...);
+}
+
+template<typename... Args>
+void AppendFault(const std::optional<Models::LogContext> &context, Args&&... args) {
+    Append({Models::LogLevel::fault}, context, std::forward<Args>(args)...);
+}
+
 PARTOUT_RUNTIME_API std::vector<Models::LogLine> Live(
     std::int64_t since_ms,
     Models::LogLevel max_level = {Models::LogLevel::debug}
