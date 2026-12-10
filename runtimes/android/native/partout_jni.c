@@ -43,7 +43,7 @@ static void android_logger(void *ctx, int level, const partout_log_context *log_
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutWrapper_partoutLogInit(
+Java_io_partout_PartoutRuntime_partoutLogInit(
         JNIEnv *env,
         jobject thiz,
         jstring tag,
@@ -67,14 +67,14 @@ Java_io_partout_PartoutWrapper_partoutLogInit(
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutWrapper_partoutVersion(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_partoutVersion(JNIEnv *env, jobject thiz) {
     (void)thiz;
     jstring jmsg = (*env)->NewStringUTF(env, partout_version());
     return jmsg;
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutWrapper_partoutImportProfile(
+Java_io_partout_PartoutRuntime_partoutImportProfile(
         JNIEnv *env,
         jobject thiz,
         jstring text,
@@ -106,7 +106,7 @@ failure:
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutWrapper_partoutImportModule(
+Java_io_partout_PartoutRuntime_partoutImportModule(
         JNIEnv *env,
         jobject thiz,
         jstring text,
@@ -133,7 +133,7 @@ failure:
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutWrapper_partoutExportModule(JNIEnv *env, jobject thiz, jstring module) {
+Java_io_partout_PartoutRuntime_partoutExportModule(JNIEnv *env, jobject thiz, jstring module) {
     (void)thiz;
     const char *input = (*env)->GetStringUTFChars(env, module, NULL);
     if (!input) return NULL;
@@ -145,7 +145,7 @@ Java_io_partout_PartoutWrapper_partoutExportModule(JNIEnv *env, jobject thiz, js
 }
 
 JNIEXPORT jint JNICALL
-Java_io_partout_PartoutWrapper_partoutDaemonStart(
+Java_io_partout_PartoutRuntime_partoutDaemonStart(
         JNIEnv *env,
         jobject thiz,
         jstring profile,
@@ -187,14 +187,14 @@ failure:
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutWrapper_partoutDaemonHold(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_partoutDaemonHold(JNIEnv *env, jobject thiz) {
     (void)env;
     (void)thiz;
     partout_daemon_hold();
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutWrapper_partoutDaemonStop(
+Java_io_partout_PartoutRuntime_partoutDaemonStop(
         JNIEnv *env,
         jobject thiz
 ) {
@@ -204,7 +204,7 @@ Java_io_partout_PartoutWrapper_partoutDaemonStop(
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutWrapper_partoutWireGuardGenKey(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_partoutWireGuardGenKey(JNIEnv *env, jobject thiz) {
     (void)thiz;
     char *output = partout_wireguard_genkey();
     jstring result = output ? (*env)->NewStringUTF(env, output) : NULL;
@@ -213,7 +213,7 @@ Java_io_partout_PartoutWrapper_partoutWireGuardGenKey(JNIEnv *env, jobject thiz)
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_partout_PartoutWrapper_partoutWireGuardPubKey(JNIEnv *env, jobject thiz, jstring key) {
+Java_io_partout_PartoutRuntime_partoutWireGuardPubKey(JNIEnv *env, jobject thiz, jstring key) {
     (void)thiz;
     const char *input = (*env)->GetStringUTFChars(env, key, NULL);
     if (!input) return NULL;

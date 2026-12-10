@@ -1,5 +1,5 @@
-# Native entry points use Java_io_partout_PartoutWrapper_* symbol names.
--keepclasseswithmembers,includedescriptorclasses class io.partout.PartoutWrapper {
+# Native entry points use Java_io_partout_PartoutRuntime_* symbol names.
+-keepclasseswithmembers,includedescriptorclasses class io.partout.PartoutRuntime {
     native <methods>;
 }
 

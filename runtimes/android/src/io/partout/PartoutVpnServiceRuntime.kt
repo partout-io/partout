@@ -40,7 +40,7 @@ class PartoutVpnServiceRuntime(
     private val logTag: String,
     private val jniLogTag: String,
     val service: VpnService,
-    private val wrapper: PartoutWrapperProtocol,
+    private val wrapper: PartoutRuntimeProtocol,
     private val engine: Engine
 ): TunnelControllerDelegate {
     // Execute actions in serial queue

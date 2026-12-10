@@ -11,8 +11,8 @@ Three layers are involved in this:
 - NativeTunnelController.swift (+ native/platform.c)
 
 Where:
-- PartoutVpnServiceRuntime owns PartoutTunnelController and forwards its JNI ref to PartoutWrapper
-- PartoutWrapper sets up the Swift/C NativeTunnelController with the JNI ref
+- PartoutVpnServiceRuntime owns PartoutTunnelController and forwards its JNI ref to PartoutRuntime
+- PartoutRuntime sets up the Swift/C NativeTunnelController with the JNI ref
 - On setup, NativeTunnelController sets itself (via C) as the PartoutTunnelController delegate
 - When needed, NativeTunnelController calls PartoutTunnelController methods via JNI
 - When needed, PartoutTunnelController calls NativeTunnelController methods via the JNI delegate

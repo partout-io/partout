@@ -14,7 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 
-interface PartoutWrapperProtocol {
+interface PartoutRuntimeProtocol {
     fun partoutLogInit(tag: String, logsPrivateData: Boolean)
     fun partoutVersion(): String
     fun partoutImportProfile(
@@ -38,7 +38,7 @@ interface PartoutWrapperProtocol {
     fun partoutWireGuardPubKey(key: String): String?
 }
 
-class PartoutWrapper: PartoutWrapperProtocol {
+class PartoutRuntime: PartoutRuntimeProtocol {
     init {
         runCatching {
             // JNI shared library built by this module's CMake target.
