@@ -14,7 +14,7 @@ public func pp_log_id(
     _ message: @autoclosure () -> String
 ) {
     let ctx = LogContext(category: category.rawValue, profileId: profileId)
-    pp_log(ctx, nil, level, message())
+    pp_log(ctx, level, message())
 }
 
 /// Logs to the global context.
@@ -24,10 +24,10 @@ public func pp_log_g(
     _ message: @autoclosure () -> String
 ) {
     let ctx = LogContext(category: category.rawValue)
-    pp_log(ctx, nil, level, message())
+    pp_log(ctx, level, message())
 }
 
-/// Logs to a specific context.
+@available(*, deprecated, message: "Embed category into ctx")
 public func pp_log(
     _ ctx: LogContext,
     _ category: LoggerCategory?,
@@ -39,4 +39,13 @@ public func pp_log(
         ctxCopy.category = category.rawValue
     }
     PartoutLogger.shared.appendLog(level, context: ctxCopy, message: message())
+}
+
+/// Logs to a specific context.
+public func pp_log(
+    _ ctx: LogContext,
+    _ level: LogLevel,
+    _ message: @autoclosure () -> String
+) {
+    PartoutLogger.shared.appendLog(level, context: ctx, message: message())
 }
