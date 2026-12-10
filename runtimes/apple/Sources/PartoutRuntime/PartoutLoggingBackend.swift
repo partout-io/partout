@@ -14,7 +14,7 @@ public final class PartoutLoggingBackend: LoggingBackend, Sendable {
         PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
     }
 
-    public init(url: URL, options: LogOptions, privateData: Bool = false) {
+    private init(url: URL, options: LogOptions, privateData: Bool = false) {
         self.url = url
         do {
             if !privateData { try PartoutLogger.reset(at: url) }
