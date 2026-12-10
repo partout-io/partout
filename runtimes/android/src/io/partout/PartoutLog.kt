@@ -20,7 +20,6 @@ object PartoutLog {
     @Volatile private var runtime: PartoutRuntimeProtocol? = null
     internal val isConfigured: Boolean get() = runtime != null
     private var file: File? = null
-    private var persists = false
     private var level = LogLevel.debug
     @Volatile var logsPrivateData = false
         private set
@@ -48,13 +47,8 @@ object PartoutLog {
         flush()
         require(listOf(options.maxSize, options.maxAge, options.maxHistoryLines,
             options.maxHistoryBytes, options.maxPendingBytes).all { it >= 0 })
-        persists = runCatching {
-            file.parentFile?.mkdirs()
-        }.onFailure {
-            Log.e("Partout", "Unable to create log directory; persistence disabled", it)
-        }.isSuccess
         runtime.partoutLogInit(tag, privateData, options.maxLevel.value, options.format,
-            options.maxSize, options.maxAge, options.maxHistoryLines.coerceAtLeast(1),
+            options.maxSize, options.maxAge, options.maxHistoryLines,
             options.maxHistoryBytes, options.maxPendingBytes)
         this.runtime = runtime
         this.file = file
@@ -100,7 +94,6 @@ object PartoutLog {
 
     @Synchronized
     fun flush() {
-        if (!persists) return
         val path = file ?: return
         if (runtime?.partoutLogFlush(path.absolutePath) == false) {
             Log.e("Partout", "Unable to flush log")
@@ -123,12 +116,12 @@ object PartoutLog {
         }
     }
 
-    /** Current and archived logs sharing the supplied filename prefix, keyed by modification date. */
-    fun availableLogs(file: File): Map<Date, File> = runCatching {
+    /** Current and archived logs sharing the supplied filename prefix, paired with modification dates. */
+    fun availableLogs(file: File): List<Pair<Date, File>> = runCatching {
         file.absoluteFile.parentFile?.listFiles()
             ?.filter { it.name.startsWith(file.name) }
-            ?.associate { Date(it.lastModified()) to it } ?: emptyMap()
-    }.getOrDefault(emptyMap())
+            ?.map { Date(it.lastModified()) to it } ?: emptyList()
+    }.getOrDefault(emptyList())
 
     /** Purges matching files older than [maxAge] seconds, or all files when omitted. */
     fun purgeLogs(file: File, maxAge: Long? = null, includingCurrent: Boolean = true) {
