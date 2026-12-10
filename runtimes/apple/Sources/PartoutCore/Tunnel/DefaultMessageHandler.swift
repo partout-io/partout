@@ -19,7 +19,7 @@ public struct DefaultMessageHandler: MessageHandler {
     public func handleMessage(_ input: Message.Input) async throws -> Message.Output? {
         switch input {
         case .debugLog(let sinceLast, let maxLevel):
-            let lines = PartoutLogger.shared.live(sinceLast, maxLevel)
+            let lines = PartoutLog.shared.live(sinceLast, maxLevel)
             return .debugLog(log: lines)
         case .environment(let keys):
             let values = environment.snapshot(excludingKeys: keys)

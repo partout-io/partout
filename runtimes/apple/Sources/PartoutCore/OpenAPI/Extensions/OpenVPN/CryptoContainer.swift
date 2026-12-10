@@ -43,6 +43,6 @@ extension OpenVPN.CryptoContainer: Codable {
 
 extension OpenVPN.CryptoContainer: SensitiveDebugStringConvertible {
     public func debugDescription(withSensitiveData: Bool) -> String {
-        withSensitiveData ? pem : PartoutLogger.redactedValue
+        withSensitiveData ? pem : PartoutLog.redactedValue
     }
 }

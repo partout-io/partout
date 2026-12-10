@@ -10,7 +10,7 @@ public final class PartoutLoggingBackend: LoggingBackend, Sendable {
 
     public static func configure(url: URL, options: LogOptions, privateData: Bool = false) {
         let backend = PartoutLoggingBackend(url: url, options: options, privateData: privateData)
-        PartoutLogger.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
+        PartoutLog.shared.configure(backend: backend, maxLevel: options.maxLevel, logsPrivateData: privateData)
     }
 
     private init(url: URL, options: LogOptions, privateData: Bool) {
