@@ -110,12 +110,12 @@ void Append(
     va_end(args);
     if (size < 0) return;
     try {
-        std::vector<char> message(static_cast<size_t>(size) + 1);
+        std::string message(static_cast<size_t>(size), '\0');
         va_start(args, format);
-        const int written = std::vsnprintf(message.data(), message.size(), format, args);
+        const int written = std::vsnprintf(message.data(), message.size() + 1, format, args);
         va_end(args);
         if (written != size) return;
-        Append(level, context, std::string(message.data()));
+        Append(level, context, message);
     } catch (...) {
         // Diagnostics must not propagate exceptions to the caller.
     }

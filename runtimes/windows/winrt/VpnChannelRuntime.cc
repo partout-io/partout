@@ -5,11 +5,9 @@
 #include <windows.h>
 #include <chrono>
 #include <condition_variable>
-#include <cwchar>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.h>
@@ -65,7 +63,6 @@ struct VpnChannelRuntime::Impl {
     void OnConnectionStatus(const Models::ConnectionStatus &status) noexcept;
     void CheckChannel(VpnChannel const &value) const;
     bool StartupCompleteLocked() const;
-    void Log(partout_log_level level, std::wstring_view message) const noexcept;
 };
 
 VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
@@ -88,9 +85,9 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
 
 void VpnChannelRuntime::Disconnect(VpnChannel const &channel) try {
     impl_->CheckChannel(channel);
-    impl_->Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: disconnect requested");
+    Log::AppendDebug("Partout::VpnChannelRuntime: disconnect requested");
     impl_->Stop();
-    impl_->Log(PartoutLogLevelInfo, L"Partout::VpnChannelRuntime: disconnected");
+    Log::AppendInfo("Partout::VpnChannelRuntime: disconnected");
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -122,8 +119,7 @@ void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel,
                                             VpnPacketBuffer &keep_alive_packet) try {
     impl_->CheckChannel(channel);
     keep_alive_packet = nullptr;
-    impl_->Log(PartoutLogLevelDebug,
-               L"Partout::VpnChannelRuntime: keepalive requested: payload=none");
+    Log::AppendDebug("Partout::VpnChannelRuntime: keepalive requested: payload=none");
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -173,7 +169,7 @@ void VpnChannelRuntime::Impl::Start() {
         if (canceled.load()) throw hresult_canceled();
         startup_status = StartupStatus::waiting;
     }
-    Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: connect requested");
+    Log::AppendDebug("Partout::VpnChannelRuntime: connect requested");
     try {
         Models::TaggedProfile decoded;
         try {
@@ -267,16 +263,14 @@ void VpnChannelRuntime::Impl::Start() {
             throw hresult_error(E_FAIL, L"Unable to start Partout daemon");
         }
         daemon_started = true;
-        Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: waiting for connection");
+        Log::AppendDebug("Partout::VpnChannelRuntime: waiting for connection");
         WaitForConnection();
-        Log(PartoutLogLevelInfo, L"Partout::VpnChannelRuntime: connected");
+        Log::AppendInfo("Partout::VpnChannelRuntime: connected");
     } catch (...) {
         const auto failure = to_hresult();
-        wchar_t message[128]{};
-        std::swprintf(message, 128,
-                      L"Partout::VpnChannelRuntime: connect failed: HRESULT=0x%08x",
-                      static_cast<unsigned int>(failure.value));
-        Log(PartoutLogLevelError, message);
+        Log::AppendError("Partout::VpnChannelRuntime: connect failed: HRESULT=0x%08x",
+            static_cast<unsigned int>(failure.value)
+        );
         Stop();
         try {
             channel.SetErrorMessage(L"Unable to start Partout VPN channel");
@@ -357,13 +351,6 @@ void VpnChannelRuntime::Impl::CheckChannel(VpnChannel const &value) const {
 bool VpnChannelRuntime::Impl::StartupCompleteLocked() const {
     return startup_status == StartupStatus::connected ||
            startup_status == StartupStatus::failed;
-}
-
-void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view message) const noexcept {
-    try {
-        const auto text = to_string(hstring{message});
-        partout_log_append(level, nullptr, text.c_str());
-    } catch (...) {}
 }
 
 } // namespace Partout
