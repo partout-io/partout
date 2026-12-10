@@ -9,6 +9,8 @@ import io.partout.models.LogLevel
 import io.partout.models.LogLine
 import io.partout.models.LogOptions
 import java.io.File
+import java.io.IOException
+import java.util.Date
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
@@ -32,7 +34,13 @@ object PartoutLog {
     }
 
     @Synchronized
-    fun configure(runtime: PartoutRuntimeProtocol, tag: String, file: File, options: LogOptions, privateData: Boolean) {
+    fun configure(
+        runtime: PartoutRuntimeProtocol,
+        tag: String,
+        file: File,
+        options: LogOptions,
+        privateData: Boolean
+    ) {
         if (this.runtime === runtime && this.file == file) {
             update(options.maxLevel, privateData)
             return
@@ -42,9 +50,8 @@ object PartoutLog {
             options.maxHistoryBytes, options.maxPendingBytes).all { it >= 0 })
         persists = runCatching {
             file.parentFile?.mkdirs()
-            if (!privateData && file.exists()) file.writeText("")
         }.onFailure {
-            Log.e("Partout", "Unable to reset log; persistence disabled", it)
+            Log.e("Partout", "Unable to create log directory; persistence disabled", it)
         }.isSuccess
         runtime.partoutLogInit(tag, privateData, options.maxLevel.value, options.format,
             options.maxSize, options.maxAge, options.maxHistoryLines.coerceAtLeast(1),
@@ -104,4 +111,33 @@ object PartoutLog {
     fun i(tag: String, message: String, error: Throwable? = null) = append(LogLevel.info, tag, message, error)
     fun w(tag: String, message: String, error: Throwable? = null) = append(LogLevel.notice, tag, message, error)
     fun e(tag: String, message: String, error: Throwable? = null) = append(LogLevel.error, tag, message, error)
+
+    /** Atomically empties an existing current log; a missing file is left alone. */
+    fun reset(file: File) {
+        if (!file.exists()) return
+        val temporary = File.createTempFile("log", ".tmp", file.absoluteFile.parentFile)
+        try {
+            if (!temporary.renameTo(file)) throw IOException("Unable to reset log: $file")
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    /** Current and archived logs sharing the supplied filename prefix, keyed by modification date. */
+    fun availableLogs(file: File): Map<Date, File> = runCatching {
+        file.absoluteFile.parentFile?.listFiles()
+            ?.filter { it.name.startsWith(file.name) }
+            ?.associate { Date(it.lastModified()) to it } ?: emptyMap()
+    }.getOrDefault(emptyMap())
+
+    /** Purges matching files older than [maxAge] seconds, or all files when omitted. */
+    fun purgeLogs(file: File, maxAge: Long? = null, includingCurrent: Boolean = true) {
+        val minDate = maxAge?.let { System.currentTimeMillis() - TimeUnit.SECONDS.toMillis(it) }
+        availableLogs(file).forEach { (date, logFile) ->
+            if (!includingCurrent && logFile.absoluteFile.normalize() == file.absoluteFile.normalize()) return@forEach
+            if (minDate != null && date.time >= minDate) return@forEach
+            runCatching { logFile.deleteRecursively() }
+        }
+    }
+
 }
