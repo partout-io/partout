@@ -10,6 +10,7 @@ set_source_files_properties(runtimes/platform_stub.c PROPERTIES SKIP_PRECOMPILE_
 
 if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     set(partout_cpp_sources
+        "${PARTOUT_CPP_ROOT}/Log.cc"
         "${PARTOUT_CPP_ROOT}/Runtime.cc"
         "${PARTOUT_CPP_ROOT}/PartoutError.cc"
         "${PARTOUT_CPP_ROOT}/extensions/ModuleExtensions.cc"

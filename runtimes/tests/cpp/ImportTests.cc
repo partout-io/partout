@@ -11,7 +11,6 @@
 #include <iostream>
 
 int main(int argc, char **argv) try {
-    Partout::Runtime::InitializeLog({});
     using Error = Partout::PartoutError;
     using Code = Partout::Models::PartoutErrorCode;
     assert(argc == 2);

@@ -22,15 +22,6 @@ std::string Version() {
     return partout_version();
 }
 
-void InitializeLog(const LogOptions &options) {
-    partout_log_options args{};
-    args.level = static_cast<int>(options.log_level);
-    args.private_data = options.logs_private_data;
-    args.callback = options.logger_fn;
-    args.ctx = options.logger_ctx;
-    partout_log_init(&args);
-}
-
 Models::TaggedProfile ImportProfile(
     const std::string &text,
     const std::optional<std::string> &name,

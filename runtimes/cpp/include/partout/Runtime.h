@@ -12,17 +12,6 @@
 namespace Partout::Runtime {
 PARTOUT_RUNTIME_API std::string Version();
 
-enum class LogLevel { Fault, Error, Notice, Info, Debug };
-
-struct LogOptions final {
-    LogLevel log_level = LogLevel::Debug;
-    bool logs_private_data = false;
-    // Per-message context and strings are borrowed during the call. logger_ctx
-    // must outlive registered callbacks; callbacks must not throw.
-    void (*logger_fn)(void *, int, const partout_log_context *, const char *) noexcept = nullptr;
-    void *logger_ctx = nullptr;
-};
-
 enum class CryptoBackend { Default, OpenSSL, MbedTLS, Native };
 
 struct DaemonOptions final {
@@ -33,8 +22,6 @@ struct DaemonOptions final {
     std::uint64_t min_data_count_delta = 0;
     CryptoBackend crypto = CryptoBackend::Default;
 };
-
-PARTOUT_RUNTIME_API void InitializeLog(const LogOptions &options);
 
 // Throws PartoutError for ABI failures, preserving the structured payload.
 // Malformed responses throw PartoutError(decoding); what() never contains configuration data.

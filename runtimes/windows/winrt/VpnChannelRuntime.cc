@@ -16,6 +16,7 @@
 #include <partout/extensions/ProfileExtensions.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
+#include <partout/Log.h>
 #include "backend/Log.h"
 #include "backend/Errors.h"
 #include "backend/ABI.h"
@@ -40,7 +41,6 @@ struct VpnChannelRuntime::Impl {
     VpnChannel channel;
     std::string profile;
     std::string cache_dir;
-    partout_log_options c_log_options;
     partout_daemon_options c_daemon_options;
     Models::TunnelControllerOptions controller_options;
     std::atomic_bool canceled{false};
@@ -55,7 +55,7 @@ struct VpnChannelRuntime::Impl {
     std::condition_variable startup_changed;
     StartupStatus startup_status = StartupStatus::waiting;
 
-    Impl(VpnChannel const &value, const std::string &profile_json, const Runtime::LogOptions &log_options,
+    Impl(VpnChannel const &value, const std::string &profile_json,
          const Runtime::DaemonOptions &daemon_options, Models::TunnelControllerOptions controller_options_value
     );
     ~Impl();
@@ -71,11 +71,10 @@ struct VpnChannelRuntime::Impl {
 
 VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
                                      const std::string &profile,
-                                     const Runtime::LogOptions &log_options,
                                      const Runtime::DaemonOptions &daemon_options,
                                      Models::TunnelControllerOptions controller_options
 ) try
-    : impl_(std::make_unique<Impl>(channel, profile, log_options, daemon_options, std::move(controller_options))) {} catch (...) {
+    : impl_(std::make_unique<Impl>(channel, profile, daemon_options, std::move(controller_options))) {} catch (...) {
     throw WinRT::FromCurrentException();
 }
 
@@ -142,20 +141,15 @@ void VpnChannelRuntime::Cancel() noexcept {
 VpnChannelRuntime::Impl::Impl(
     VpnChannel const &value,
     const std::string &profile_json,
-    const Runtime::LogOptions &log_options,
     const Runtime::DaemonOptions &daemon_options,
     Models::TunnelControllerOptions controller_options_value
 )
     : channel(value), profile(profile_json),
       cache_dir(daemon_options.cache_dir.value_or(std::string())),
-      c_log_options{}, c_daemon_options{}, controller_options(std::move(controller_options_value)) {
+      c_daemon_options{}, controller_options(std::move(controller_options_value)) {
     if (!channel || profile.empty()) {
         throw hresult_invalid_argument();
     }
-    c_log_options.level = static_cast<int>(log_options.log_level);
-    c_log_options.private_data = log_options.logs_private_data;
-    c_log_options.callback = log_options.logger_fn;
-    c_log_options.ctx = log_options.logger_ctx;
     c_daemon_options.starts_immediately = daemon_options.starts_immediately;
     c_daemon_options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
     c_daemon_options.cache_dir = daemon_options.cache_dir ? cache_dir.c_str() : nullptr;
@@ -181,8 +175,6 @@ void VpnChannelRuntime::Impl::Start() {
         startup_status = StartupStatus::waiting;
     }
     Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: connect requested");
-    partout_log_init(&c_log_options);
-    Log::SetLogger(&c_log_options);
     try {
         Models::TaggedProfile decoded;
         try {
@@ -317,6 +309,9 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
         loop->Drain();
         loop.reset(); // Drains remaining commands, joins, then uninitializes MTA.
     }
+    try {
+        Partout::Log::Flush();
+    } catch (...) {}
 }
 
 void VpnChannelRuntime::Impl::WaitForConnection() {
@@ -367,13 +362,8 @@ bool VpnChannelRuntime::Impl::StartupCompleteLocked() const {
 
 void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view message) const noexcept {
     try {
-        channel.LogDiagnosticMessage(hstring{message});
-    } catch (...) {}
-    try {
-        if (c_log_options.callback) {
-            const auto text = to_string(hstring{message});
-            c_log_options.callback(c_log_options.ctx, level, nullptr, text.c_str());
-        }
+        const auto text = to_string(hstring{message});
+        partout_log_append(level, nullptr, text.c_str());
     } catch (...) {}
 }
 

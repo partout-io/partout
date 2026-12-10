@@ -12,8 +12,7 @@
 
 namespace Partout {
 // One runtime per channel. Callbacks must be serialized by the consumer.
-// Profile and cache_dir are copied; logger_ctx must outlive the runtime and
-// remain valid while registered with Partout's process-wide logger.
+// Profile and cache_dir are copied. Configure Partout::Log before connecting.
 class VpnChannelRuntime final {
 public:
     // Maximum wait for the started tunnel engine to report a connected state.
@@ -27,7 +26,6 @@ public:
     PARTOUT_RUNTIME_API VpnChannelRuntime(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
         const std::string &profile,
-        const Runtime::LogOptions &log_options,
         const Runtime::DaemonOptions &daemon_options,
         Models::TunnelControllerOptions controller_options = {}
     );
