@@ -9,8 +9,61 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#if defined(_WIN32)
+#include <windows.h>
+#include <TraceLoggingProvider.h>
+#include <winmeta.h>
+#endif
 
 namespace {
+#if defined(_WIN32)
+// Stable ETW provider ID for Partout.
+TRACELOGGING_DEFINE_PROVIDER(
+    etw_provider, "Partout",
+    (0xb56467e7, 0x7be6, 0x4c18, 0xa2, 0xe7, 0x68, 0x74, 0x81, 0xd1, 0x2d, 0x6a)
+);
+
+struct ETWRegistration final {
+    ETWRegistration() {
+        TraceLoggingRegister(etw_provider);
+    }
+
+    ~ETWRegistration() {
+        TraceLoggingUnregister(etw_provider);
+    }
+};
+
+template<UCHAR Level>
+void WriteETW(int severity, const partout_log_context *context, const char *message) noexcept {
+    TraceLoggingWrite(etw_provider, "Log",
+        TraceLoggingLevel(Level),
+        TraceLoggingKeyword(1),
+        TraceLoggingInt32(severity, "Severity"),
+        TraceLoggingUtf8String(message, "Message"),
+        TraceLoggingUtf8String(context ? context->category : nullptr, "Category"),
+        TraceLoggingUtf8String(context ? context->profile_id : nullptr, "ProfileId")
+    );
+}
+
+void ForwardToETW(void *, int level, const partout_log_context *context, const char *message) noexcept {
+    switch (level) {
+    case PartoutLogLevelFault:
+        WriteETW<WINEVENT_LEVEL_CRITICAL>(level, context, message);
+        break;
+    case PartoutLogLevelError:
+        WriteETW<WINEVENT_LEVEL_ERROR>(level, context, message);
+        break;
+    case PartoutLogLevelNotice:
+    case PartoutLogLevelInfo:
+        WriteETW<WINEVENT_LEVEL_INFO>(level, context, message);
+        break;
+    case PartoutLogLevelDebug:
+        WriteETW<WINEVENT_LEVEL_VERBOSE>(level, context, message);
+        break;
+    }
+}
+#endif
+
 std::mutex log_mutex;
 std::string log_path;
 Partout::Models::LogLevel log_level{Partout::Models::LogLevel::debug};
@@ -45,6 +98,10 @@ void Configure(const std::filesystem::path &file, const Models::LogOptions &opti
         throw PartoutError({Models::PartoutErrorCode::invalidValue});
     }
     partout_log_options args{};
+#if defined(_WIN32)
+    static ETWRegistration etw_registration;
+    args.callback = ForwardToETW;
+#endif
     args.level = RawLevel(options.maxLevel);
     args.private_data = private_data;
     args.format = options.format.c_str();

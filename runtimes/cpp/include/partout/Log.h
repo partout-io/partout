@@ -14,7 +14,7 @@
 namespace Partout::Log {
 PARTOUT_RUNTIME_API Models::LogOptions DefaultOptions();
 // Process-wide persistence. Callers format/redact messages and schedule flushing.
-// No OS callback is installed. Configure attempts to flush the previous queue before replacing it.
+// Windows forwards processed messages to ETW. Configure flushes before replacing the queue.
 PARTOUT_RUNTIME_API void Configure(
     const std::filesystem::path &file,
     const Models::LogOptions &options = DefaultOptions(),
