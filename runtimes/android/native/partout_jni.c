@@ -54,13 +54,13 @@ Java_io_partout_PartoutRuntime_logInit(
     char *c_tag = jni_tag ? pp_dup(jni_tag) : NULL;
     const char *c_format = (*env)->GetStringUTFChars(env, format, NULL);
     args.level = max_level;
+    args.private_data = private_data;
     args.format = c_format;
     args.max_file_bytes = max_size;
     args.max_age_seconds = max_age;
     args.max_history_lines = max_history_lines;
     args.max_history_bytes = max_history_bytes;
     args.max_pending_bytes = max_pending_bytes;
-    args.private_data = private_data;
     args.callback = android_logger;
     args.ctx = (void *)c_tag;
     partout_log_init(&args);
