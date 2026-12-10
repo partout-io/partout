@@ -13,8 +13,8 @@ public func pp_log_id(
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    let ctx = profileId.map { LogContext(profileId: $0) } ?? .global
-    pp_log(ctx, category, level, message())
+    let ctx = LogContext(category: category.rawValue, profileId: profileId)
+    pp_log(ctx, nil, level, message())
 }
 
 /// Logs to the global context.
@@ -23,17 +23,20 @@ public func pp_log_g(
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    pp_log(.global, category, level, message())
+    let ctx = LogContext(category: category.rawValue)
+    pp_log(ctx, nil, level, message())
 }
 
 /// Logs to a specific context.
 public func pp_log(
     _ ctx: LogContext,
-    _ category: LoggerCategory,
+    _ category: LoggerCategory?,
     _ level: LogLevel,
     _ message: @autoclosure () -> String
 ) {
-    var context = ctx
-    context.category = category.rawValue
-    PartoutLogger.shared.appendLog(level, context: context, message: message())
+    var ctxCopy = ctx
+    if let category {
+        ctxCopy.category = category.rawValue
+    }
+    PartoutLogger.shared.appendLog(level, context: ctxCopy, message: message())
 }
