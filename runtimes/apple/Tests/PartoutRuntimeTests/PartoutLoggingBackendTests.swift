@@ -14,7 +14,7 @@ struct PartoutLoggingBackendTests {
         let url = directory.appendingPathComponent("log")
         PartoutLoggingBackend.configure(url: url, options: .withDefaults(), privateData: true)
         let logger = PartoutLogger.shared
-        let context = LogContext(category: LoggerCategory.runtime.rawValue)
+        let context = LogContext(swiftCategory: .runtime)
         let formatted = DispatchSemaphore(value: 0)
         let resumeFormatting = DispatchSemaphore(value: 0)
         let updateStarted = DispatchSemaphore(value: 0)

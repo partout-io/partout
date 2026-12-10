@@ -26,7 +26,7 @@ public final class PartoutProviderRuntime: Sendable {
         cryptoBackend: CryptoBackend? = nil,
         featureFlags: Set<DaemonFeatureFlag> = []
     ) throws {
-        ctx = LogContext(category: LoggerCategory.runtime.rawValue, profileId: profile.id)
+        ctx = LogContext(swiftCategory: .runtime, profileId: profile.id)
         self.profile = profile
         let environment = UserDefaultsEnvironment(profileId: profile.id, defaults: defaults)
         self.environment = environment

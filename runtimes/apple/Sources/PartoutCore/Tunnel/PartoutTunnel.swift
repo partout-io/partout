@@ -32,7 +32,7 @@ public actor PartoutTunnel {
         willInstall: WillInstallBlock? = nil,
         environmentFactory: @escaping (Profile.ID) -> TunnelEnvironmentReader
     ) {
-        ctx = LogContext(category: LoggerCategory.runtime.rawValue)
+        ctx = LogContext(swiftCategory: .runtime)
         self.strategy = strategy
         self.refreshInterval = refreshInterval
         self.willInstall = willInstall

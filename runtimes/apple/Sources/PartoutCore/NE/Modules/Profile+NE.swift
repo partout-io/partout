@@ -22,7 +22,7 @@ extension Profile {
         with info: TunnelRemoteInfoWrapper?,
         options: TunnelControllerOptions = .init()
     ) -> NEPacketTunnelNetworkSettings {
-        let ctx = LogContext(category: LoggerCategory.ne.rawValue, profileId: id)
+        let ctx = LogContext(swiftCategory: .ne, profileId: id)
         let tunnelRemoteAddress = info?.address?.rawValue ?? NEPacketTunnelNetworkSettings.fakeRemoteAddress
         var neSettings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: tunnelRemoteAddress)
 

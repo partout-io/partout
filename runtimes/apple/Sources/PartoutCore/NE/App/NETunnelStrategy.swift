@@ -52,7 +52,7 @@ public actor NETunnelStrategy {
         preferences: NETunnelPreferences,
         fingerprint: @escaping @Sendable (Profile) -> String?
     ) {
-        ctx = LogContext(category: LoggerCategory.ne.rawValue)
+        ctx = LogContext(swiftCategory: .ne)
         pp_log(ctx, .info, "NETunnelStrategy.init()")
         self.bundleIdentifier = bundleIdentifier
         self.source = source
