@@ -5,18 +5,16 @@
 #include <windows.h>
 #include <chrono>
 #include <condition_variable>
-#include <cwchar>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.h>
 #include <partout/extensions/ProfileExtensions.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
-#include "backend/Log.h"
+#include <partout/Log.h>
 #include "backend/Errors.h"
 #include "backend/ABI.h"
 #include "backend/Platform.h"
@@ -40,7 +38,6 @@ struct VpnChannelRuntime::Impl {
     VpnChannel channel;
     std::string profile;
     std::string cache_dir;
-    partout_log_options c_log_options;
     partout_daemon_options c_daemon_options;
     Models::TunnelControllerOptions controller_options;
     std::atomic_bool canceled{false};
@@ -55,7 +52,7 @@ struct VpnChannelRuntime::Impl {
     std::condition_variable startup_changed;
     StartupStatus startup_status = StartupStatus::waiting;
 
-    Impl(VpnChannel const &value, const std::string &profile_json, const Runtime::LogOptions &log_options,
+    Impl(VpnChannel const &value, const std::string &profile_json,
          const Runtime::DaemonOptions &daemon_options, Models::TunnelControllerOptions controller_options_value
     );
     ~Impl();
@@ -66,16 +63,14 @@ struct VpnChannelRuntime::Impl {
     void OnConnectionStatus(const Models::ConnectionStatus &status) noexcept;
     void CheckChannel(VpnChannel const &value) const;
     bool StartupCompleteLocked() const;
-    void Log(partout_log_level level, std::wstring_view message) const noexcept;
 };
 
 VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
                                      const std::string &profile,
-                                     const Runtime::LogOptions &log_options,
                                      const Runtime::DaemonOptions &daemon_options,
                                      Models::TunnelControllerOptions controller_options
 ) try
-    : impl_(std::make_unique<Impl>(channel, profile, log_options, daemon_options, std::move(controller_options))) {} catch (...) {
+    : impl_(std::make_unique<Impl>(channel, profile, daemon_options, std::move(controller_options))) {} catch (...) {
     throw WinRT::FromCurrentException();
 }
 
@@ -90,9 +85,9 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
 
 void VpnChannelRuntime::Disconnect(VpnChannel const &channel) try {
     impl_->CheckChannel(channel);
-    impl_->Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: disconnect requested");
+    Log::AppendDebug("Partout::VpnChannelRuntime: disconnect requested");
     impl_->Stop();
-    impl_->Log(PartoutLogLevelInfo, L"Partout::VpnChannelRuntime: disconnected");
+    Log::AppendInfo("Partout::VpnChannelRuntime: disconnected");
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -124,8 +119,7 @@ void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel,
                                             VpnPacketBuffer &keep_alive_packet) try {
     impl_->CheckChannel(channel);
     keep_alive_packet = nullptr;
-    impl_->Log(PartoutLogLevelDebug,
-               L"Partout::VpnChannelRuntime: keepalive requested: payload=none");
+    Log::AppendDebug("Partout::VpnChannelRuntime: keepalive requested: payload=none");
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -142,20 +136,15 @@ void VpnChannelRuntime::Cancel() noexcept {
 VpnChannelRuntime::Impl::Impl(
     VpnChannel const &value,
     const std::string &profile_json,
-    const Runtime::LogOptions &log_options,
     const Runtime::DaemonOptions &daemon_options,
     Models::TunnelControllerOptions controller_options_value
 )
     : channel(value), profile(profile_json),
       cache_dir(daemon_options.cache_dir.value_or(std::string())),
-      c_log_options{}, c_daemon_options{}, controller_options(std::move(controller_options_value)) {
+      c_daemon_options{}, controller_options(std::move(controller_options_value)) {
     if (!channel || profile.empty()) {
         throw hresult_invalid_argument();
     }
-    c_log_options.level = static_cast<int>(log_options.log_level);
-    c_log_options.private_data = log_options.logs_private_data;
-    c_log_options.callback = log_options.logger_fn;
-    c_log_options.ctx = log_options.logger_ctx;
     c_daemon_options.starts_immediately = daemon_options.starts_immediately;
     c_daemon_options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
     c_daemon_options.cache_dir = daemon_options.cache_dir ? cache_dir.c_str() : nullptr;
@@ -180,9 +169,7 @@ void VpnChannelRuntime::Impl::Start() {
         if (canceled.load()) throw hresult_canceled();
         startup_status = StartupStatus::waiting;
     }
-    Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: connect requested");
-    partout_log_init(&c_log_options);
-    Log::SetLogger(&c_log_options);
+    Log::AppendDebug("Partout::VpnChannelRuntime: connect requested");
     try {
         Models::TaggedProfile decoded;
         try {
@@ -276,16 +263,14 @@ void VpnChannelRuntime::Impl::Start() {
             throw hresult_error(E_FAIL, L"Unable to start Partout daemon");
         }
         daemon_started = true;
-        Log(PartoutLogLevelDebug, L"Partout::VpnChannelRuntime: waiting for connection");
+        Log::AppendDebug("Partout::VpnChannelRuntime: waiting for connection");
         WaitForConnection();
-        Log(PartoutLogLevelInfo, L"Partout::VpnChannelRuntime: connected");
+        Log::AppendInfo("Partout::VpnChannelRuntime: connected");
     } catch (...) {
         const auto failure = to_hresult();
-        wchar_t message[128]{};
-        std::swprintf(message, 128,
-                      L"Partout::VpnChannelRuntime: connect failed: HRESULT=0x%08x",
-                      static_cast<unsigned int>(failure.value));
-        Log(PartoutLogLevelError, message);
+        Log::AppendError("Partout::VpnChannelRuntime: connect failed: HRESULT=0x%08x",
+            static_cast<unsigned int>(failure.value)
+        );
         Stop();
         try {
             channel.SetErrorMessage(L"Unable to start Partout VPN channel");
@@ -317,6 +302,9 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
         loop->Drain();
         loop.reset(); // Drains remaining commands, joins, then uninitializes MTA.
     }
+    try {
+        Partout::Log::Flush();
+    } catch (...) {}
 }
 
 void VpnChannelRuntime::Impl::WaitForConnection() {
@@ -363,18 +351,6 @@ void VpnChannelRuntime::Impl::CheckChannel(VpnChannel const &value) const {
 bool VpnChannelRuntime::Impl::StartupCompleteLocked() const {
     return startup_status == StartupStatus::connected ||
            startup_status == StartupStatus::failed;
-}
-
-void VpnChannelRuntime::Impl::Log(partout_log_level level, std::wstring_view message) const noexcept {
-    try {
-        channel.LogDiagnosticMessage(hstring{message});
-    } catch (...) {}
-    try {
-        if (c_log_options.callback) {
-            const auto text = to_string(hstring{message});
-            c_log_options.callback(c_log_options.ctx, level, nullptr, text.c_str());
-        }
-    } catch (...) {}
 }
 
 } // namespace Partout

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <windows.h>
 #include "Tun.h"
-#include "Log.h"
+#include <partout/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -49,10 +49,10 @@ int32_t Tun::State::Write(const uint8_t *bytes, size_t length, bool send) {
         flush();
     } catch (...) {
         const auto error = to_hresult().value;
-        Log::Write(
-            PartoutLogLevelError,
+        Log::AppendError(
             "Partout::Tun: %s write failed: stage=%s, HRESULT=0x%08x, length=%zu, capacity=%u",
-            send ? "link" : "TUN", stage, static_cast<unsigned int>(error), length, capacity);
+            send ? "link" : "TUN", stage, static_cast<unsigned int>(error), length, capacity
+        );
         // Return an unused pool buffer even if preparing the packet failed.
         if (packet) {
             try {

@@ -18,8 +18,8 @@ add_test(NAME partout-exports COMMAND ${CMAKE_COMMAND}
     "-DLINKER=${CMAKE_LINKER}"
     "-DLIBRARY=$<TARGET_FILE:Partout::Partout>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/exports.cmake")
-set(winrt_tests log network tun_settings winrt-tunnel-strategy runtime-loop)
-set(winrt_test_sources LogTests NetworkMonitorTests TunSettingsTests WinRTTunnelStrategyTests RuntimeLoopTests)
+set(winrt_tests network tun_settings winrt-tunnel-strategy runtime-loop)
+set(winrt_test_sources NetworkMonitorTests TunSettingsTests WinRTTunnelStrategyTests RuntimeLoopTests)
 foreach(test source IN ZIP_LISTS winrt_tests winrt_test_sources)
     add_executable(partout-${test}-test ${source}.cc)
     target_include_directories(partout-${test}-test PRIVATE
@@ -42,6 +42,6 @@ endforeach()
 
 # Backend unit tests use the private static implementation; the public link test
 # above exercises the installed DLL API without exporting internal helpers.
-foreach(test IN ITEMS log network tun_settings runtime-loop)
+foreach(test IN ITEMS network tun_settings runtime-loop)
     target_link_libraries(partout-${test}-test PRIVATE partout-winrt-runtime)
 endforeach()

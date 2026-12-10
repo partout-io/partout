@@ -10,7 +10,7 @@
 #include <partout/winrt/WinRTTunnelStrategy.h>
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/TunnelSnapshot.h>
-#include "backend/Log.h"
+#include <partout/Log.h>
 #include "backend/Errors.h"
 #include <appmodel.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
@@ -242,7 +242,7 @@ std::optional<VpnManagementConnectionStatus> WinRTTunnelStrategy::ReadConnection
 
 WinRTTunnelStrategy::WinRTTunnelStrategy(const std::string &server_uri) : server_uri_(server_uri) {
     if (server_uri_.empty()) throw PartoutError({Models::PartoutErrorCode::invalidValue});
-    Log::Write(PartoutLogLevelInfo, "Partout::Tunnel initialized\n");
+    Log::AppendInfo("Partout::Tunnel initialized\n");
 }
 
 WinRTTunnelStrategy::~WinRTTunnelStrategy() = default;

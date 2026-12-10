@@ -5,7 +5,7 @@
 #include <windows.h>
 #include "RuntimeLoop.h"
 #include "Socket.h"
-#include "Log.h"
+#include <partout/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -45,8 +45,9 @@ bool TunnelController::Associate(Socket &socket) noexcept {
             socket_ = &socket;
         }
     } catch (...) {
-        Log::Write(PartoutLogLevelError, "Partout::TunnelController: associate failed: HRESULT=0x%08x",
-                    static_cast<unsigned int>(to_hresult().value));
+        Log::AppendError("Partout::TunnelController: associate failed: HRESULT=0x%08x",
+            static_cast<unsigned int>(to_hresult().value)
+        );
         return false;
     }
     return true;
@@ -79,7 +80,7 @@ void TunnelController::AssociateUnconnected(Socket &socket) {
     }
     idle_transport_ = idle;
     transport_ = idle;
-    Log::Write(PartoutLogLevelDebug, "Partout::TunnelController: idle UDP transport ready");
+    Log::AppendDebug("Partout::TunnelController: idle UDP transport ready");
 }
 
 std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
@@ -109,9 +110,9 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
             transport_);
         started_ = true;
         socket_ = nullptr; // TakeOver's receiver retains the socket state.
-        Log::Write(PartoutLogLevelInfo,
-                    "Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
-                    settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU());
+        Log::AppendInfo("Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
+            settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
+        );
     }
     std::lock_guard lock(state_->receive_mutex);
     state_->tun = tun.get();
@@ -141,21 +142,22 @@ void TunnelController::Close() noexcept {
             state_->channel.Stop();
             started_ = false;
         } catch (...) {
-            Log::Write(PartoutLogLevelError, "Partout::TunnelController: close failed: HRESULT=0x%08x",
-                        static_cast<unsigned int>(to_hresult().value));
+            Log::AppendError("Partout::TunnelController: close failed: HRESULT=0x%08x",
+                static_cast<unsigned int>(to_hresult().value)
+            );
         }
         Tun::State::Counters counters;
         {
             std::lock_guard lock(state_->receive_mutex);
             counters = state_->counters;
         }
-        Log::Write(PartoutLogLevelInfo,
-                    "Partout::TunnelController: packet totals: tun_read=%llu, tun_dropped=%llu, "
-                    "link_send=%llu, link_send_failed=%llu, link_read=%llu, tun_write=%llu, "
-                    "tun_write_failed=%llu",
-                    counters.tun_read, counters.tun_dropped, counters.link_send,
-                    counters.link_send_failed, counters.link_read, counters.tun_write,
-                    counters.tun_write_failed);
+        Log::AppendInfo("Partout::TunnelController: packet totals: tun_read=%llu, tun_dropped=%llu, "
+            "link_send=%llu, link_send_failed=%llu, link_read=%llu, tun_write=%llu, "
+            "tun_write_failed=%llu",
+            counters.tun_read, counters.tun_dropped, counters.link_send,
+            counters.link_send_failed, counters.link_read, counters.tun_write,
+            counters.tun_write_failed
+        );
     }
     // Release setup resources even if channel startup failed.
     try {

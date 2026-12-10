@@ -7,7 +7,7 @@
 #include <windows.h>
 
 #include "Socket.h"
-#include "Log.h"
+#include <partout/Log.h>
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Networking.h>
@@ -109,11 +109,11 @@ struct Socket::State {
         }
         if (!callback || (paused && !error)) return;
         if (error == PartoutTransportEOF) {
-            Log::Write(PartoutLogLevelInfo, "Partout::Socket: TCP peer closed the connection");
+            Log::AppendInfo("Partout::Socket: TCP peer closed the connection");
         } else if (error) {
-            Log::Write(PartoutLogLevelError,
-                        "Partout::Socket: I/O failed: HRESULT=0x%08x, channel_owned=%s",
-                        static_cast<unsigned int>(error), channel_owned ? "true" : "false");
+            Log::AppendError("Partout::Socket: I/O failed: HRESULT=0x%08x, channel_owned=%s",
+                static_cast<unsigned int>(error), channel_owned ? "true" : "false"
+            );
         }
         paused = !callback(bytes, size, source, error);
     }
@@ -135,9 +135,9 @@ Socket::~Socket() noexcept {
     SetOnReceive({});
     if (adapter_) {
         std::lock_guard lock(state_->mutex);
-        Log::Write(PartoutLogLevelInfo,
-                    "Partout::Socket: independent UDP totals: received=%llu, sent=%llu",
-                    state_->received, state_->sent);
+        Log::AppendInfo("Partout::Socket: independent UDP totals: received=%llu, sent=%llu",
+            state_->received, state_->sent
+        );
     }
     receive_registration_.revoke();
     // Close each transport independently.
@@ -202,9 +202,10 @@ bool Socket::Open(const char *hostname, uint16_t port, const partout_socket_open
             if (adapter_) {
                 if (!ipv4_wildcard && !ipv6_wildcard) throw hresult_invalid_argument();
                 datagram_.BindServiceNameAsync(local_service, adapter_).get();
-                Log::Write(PartoutLogLevelDebug, "Partout::Socket: UDP bound: port=%ls, adapter=%ls",
-                            datagram_.Information().LocalPort().c_str(),
-                            to_hstring(adapter_.NetworkAdapterId()).c_str());
+                Log::AppendDebug("Partout::Socket: UDP bound: port=%ls, adapter=%ls",
+                    datagram_.Information().LocalPort().c_str(),
+                    to_hstring(adapter_.NetworkAdapterId()).c_str()
+                );
             } else if (ipv4_wildcard || (options->dual_stack && ipv6_wildcard)) {
                 datagram_.BindServiceNameAsync(local_service).get();
             } else {
@@ -217,22 +218,24 @@ bool Socket::Open(const char *hostname, uint16_t port, const partout_socket_open
             WaitForConnect(stream_.ConnectAsync(host, service, SocketProtectionLevel::PlainSocket),
                            options->timeout_ms);
         }
-        Log::Write(PartoutLogLevelDebug,
-                    "Partout::Socket: opened: protocol=%s, endpoint=%s:%u, mode=%s, dual_stack=%s",
-                    datagram_ ? "UDP" : "TCP", hostname, static_cast<unsigned int>(port),
-                    unconnected_ ? "unconnected" : "connected",
-                    options->dual_stack ? "true" : "false");
+        Log::AppendDebug("Partout::Socket: opened: protocol=%s, endpoint=%s:%u, mode=%s, dual_stack=%s",
+            datagram_ ? "UDP" : "TCP", hostname, static_cast<unsigned int>(port),
+            unconnected_ ? "unconnected" : "connected",
+            options->dual_stack ? "true" : "false"
+        );
     } catch (hresult_error const &error) {
         // Conversion allocates; diagnostics must not throw across the C ABI.
         try {
             const auto message = to_string(error.message());
-            Log::Write(PartoutLogLevelError, "Partout::Socket: open failed: HRESULT=0x%08x (%s)",
-                        static_cast<unsigned int>(error.code().value), message.c_str());
+            Log::AppendError("Partout::Socket: open failed: HRESULT=0x%08x (%s)",
+                static_cast<unsigned int>(error.code().value), message.c_str()
+            );
         } catch (...) {}
         return false;
     } catch (...) {
-        Log::Write(PartoutLogLevelError, "Partout::Socket: open failed: HRESULT=0x%08x",
-                    static_cast<unsigned int>(to_hresult().value));
+        Log::AppendError("Partout::Socket: open failed: HRESULT=0x%08x",
+            static_cast<unsigned int>(to_hresult().value)
+        );
         return false;
     }
     return true;
@@ -387,8 +390,9 @@ int32_t Socket::Write(Buffer buffer, const partout_socket_address *destination) 
         }
     } catch (...) {
         const auto error = to_hresult().value;
-        Log::Write(PartoutLogLevelError, "Partout::Socket: write failed: HRESULT=0x%08x, length=%zu",
-                    static_cast<unsigned int>(error), static_cast<size_t>(length));
+        Log::AppendError("Partout::Socket: write failed: HRESULT=0x%08x, length=%zu",
+            static_cast<unsigned int>(error), static_cast<size_t>(length)
+        );
         return error;
     }
     return 0;

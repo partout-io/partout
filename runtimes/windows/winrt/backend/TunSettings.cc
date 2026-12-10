@@ -3,7 +3,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "TunSettings.h"
-#include "Log.h"
+#include <partout/Log.h>
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <charconv>
 #include <stdexcept>
@@ -104,9 +104,9 @@ void TunSettings::ApplyDNS(const Models::DNSModule &settings) {
         domains.Append(VpnDomainNameInfo{to_hstring(*settings.domainName),
                                          VpnDomainNameType::Suffix, servers, proxies});
     if (!names.empty() && policy != Models::DNSModuleDomainPolicy::match)
-        Log::Write(
-            PartoutLogLevelNotice,
-            "Partout::TunSettings: DNS search suffixes unsupported; DNS resolution rules applied");
+        Log::AppendNotice(
+            "Partout::TunSettings: DNS search suffixes unsupported; DNS resolution rules applied"
+        );
 }
 
 void TunSettings::ApplyMTU(int32_t mtu) {
