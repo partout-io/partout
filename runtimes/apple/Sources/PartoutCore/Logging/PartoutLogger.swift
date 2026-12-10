@@ -7,24 +7,24 @@ public final class PartoutLogger: @unchecked Sendable {
     public static let shared = PartoutLogger()
 
     private let lock = NSRecursiveLock()
-    private var destination: (any LoggingBackend)?
-    private var configuration: (level: LogLevel, privateData: Bool)
+    private var _backend: (any LoggingBackend)?
+    private var _settings: (level: LogLevel, privateData: Bool)
 
     public init(
         backend: (any LoggingBackend)? = nil,
         maxLevel: LogLevel = .debug,
         logsPrivateData: Bool = false
     ) {
-        destination = backend
-        configuration = (maxLevel, logsPrivateData)
+        _backend = backend
+        _settings = (maxLevel, logsPrivateData)
     }
 
     public var backend: (any LoggingBackend)? {
-        lock.withLock { destination }
+        lock.withLock { _backend }
     }
 
     public var settings: (level: LogLevel, privateData: Bool) {
-        get { lock.withLock { configuration } }
+        get { lock.withLock { _settings } }
         set { update(newValue.level, newValue.privateData) }
     }
 
@@ -34,30 +34,30 @@ public final class PartoutLogger: @unchecked Sendable {
     /// Installs an already-configured backend at startup.
     public func configure(backend: (any LoggingBackend)?, maxLevel: LogLevel, logsPrivateData: Bool) {
         lock.withLock {
-            destination = backend
-            configuration = (maxLevel, logsPrivateData)
+            _backend = backend
+            _settings = (maxLevel, logsPrivateData)
         }
     }
 
     public func appendLog(_ level: LogLevel, context: LogContext? = nil, message: @autoclosure () -> String) {
         lock.withLock {
-            guard let destination, level <= configuration.level else { return }
-            let privateData = configuration.privateData
+            guard let _backend, level <= _settings.level else { return }
+            let privateData = _settings.privateData
             let text = message()
             // A formatter may change privacy recursively on this same thread.
-            guard privateData == configuration.privateData else { return }
-            destination.append(level, context: context, message: text)
+            guard privateData == _settings.privateData else { return }
+            _backend.append(level, context: context, message: text)
         }
     }
 
     public func update(_ level: LogLevel?, _ privateData: Bool?) {
         lock.withLock {
-            let next = (level ?? configuration.level, privateData ?? configuration.privateData)
-            guard next != configuration else { return }
+            let nextSettings = (level ?? _settings.level, privateData ?? _settings.privateData)
+            guard nextSettings != _settings else { return }
             // Zig applies these settings even if truncating the old log fails.
-            configuration = next
+            _settings = nextSettings
             do {
-                try destination?.update(level: next.0, privateData: next.1)
+                try _backend?.update(level: nextSettings.0, privateData: nextSettings.1)
             } catch {
                 NSLog("Partout: Unable to update logging: \(error)")
             }
@@ -65,11 +65,11 @@ public final class PartoutLogger: @unchecked Sendable {
     }
 
     public func live(_ sinceLast: TimeInterval, _ maxLevel: LogLevel) -> [LogLine] {
-        lock.withLock { destination?.live(sinceLast: sinceLast, maxLevel: maxLevel) ?? [] }
+        lock.withLock { _backend?.live(sinceLast: sinceLast, maxLevel: maxLevel) ?? [] }
     }
 
     public func flush() {
-        lock.withLock { destination?.flush() }
+        lock.withLock { _backend?.flush() }
     }
 }
 
