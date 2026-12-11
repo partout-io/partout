@@ -14,8 +14,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Zig
-        uses: partout-io/setup-zig@main
+      - uses: partout-io/setup-zig@main
       - name: Verify C ABI build excludes C++
         run: cmake -S ci/tests/c-abi -B .cmake-c-abi
       - name: Build with CMake (no vendors)
@@ -25,13 +24,13 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" -DPP_BUILD_CPP_RUNTIME=ON
           cmake --build .cmake --parallel 2
           cmake --install .cmake
-      - name: Configure C++ runtime tests
+      - name: Configure C++ tests
         shell: bash
         run: >-
           cmake -S runtimes/tests/cpp -B .cmake-cpp-tests
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/$INSTALL_DIR"
-      - name: Build C++ runtime tests
+      - name: Build C++ tests
         run: cmake --build .cmake-cpp-tests --config Release --parallel 2
       - name: Run C++ tests
         run: ctest --test-dir .cmake-cpp-tests -C Release --output-on-failure --no-tests=error
@@ -57,13 +56,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Visual Studio
-        uses: egor-tensin/vs-shell@v2
+      - uses: egor-tensin/vs-shell@v2
         with:
           arch: ${{ env.ARCH }}
-      - name: Set up Zig
-        uses: partout-io/setup-zig@main
-      - name: Build WinRT runtime tests
+      - uses: partout-io/setup-zig@main
+      - name: Build WinRT tests
         shell: pwsh
         run: |
           cmake -G "Ninja Multi-Config" -S . -B .cmake `
@@ -71,10 +68,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build .cmake --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run WinRT runtime tests
+      - name: Run WinRT tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
-      - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
+      - name: Run WinRT/Zig tests
         if: ${{ !cancelled() }}
         shell: pwsh
         run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
@@ -85,13 +82,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Visual Studio
-        uses: egor-tensin/vs-shell@v2
+      - uses: egor-tensin/vs-shell@v2
         with:
           arch: ${{ env.ARCH }}
-      - name: Set up Zig
-        uses: partout-io/setup-zig@main
-      - name: Build Wintun runtime tests
+      - uses: partout-io/setup-zig@main
+      - name: Build Wintun tests
         shell: pwsh
         run: |
           cmake -G "Ninja Multi-Config" -S . -B .cmake `
@@ -99,6 +94,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build .cmake --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run Wintun runtime tests
+      - name: Run Wintun tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
