@@ -139,7 +139,7 @@ Models::LogLevel MaxLevel() {
 }
 
 bool LogsPrivateData() {
-    return pp_log_private_data();
+    return partout_log_private_data();
 }
 
 const char *Sensitive(const char *value) {

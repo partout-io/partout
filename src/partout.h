@@ -92,6 +92,9 @@ bool partout_log_flush(const char *path);
  * since_ms is inclusive Unix ms; max_level is a PartoutLogLevel. Caller frees the result. */
 char *partout_log_live(int64_t since_ms, int max_level);
 
+/* Reports whether sensitive values may be logged. False before initialization. */
+bool partout_log_private_data(void);
+
 /* Imports return allocated ABIEnvelope JSON; raw variants return result JSON directly.
  * Caller frees the result; NULL means failure/no result. context_json is optional ModuleImportContext.
  * Profiles accept optional name/UUID overrides; NULL profile_id preserves the ID, invalid UUIDs fail. */

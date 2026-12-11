@@ -13,6 +13,7 @@ partout_log_append
 partout_log_update
 partout_log_flush
 partout_log_live
+partout_log_private_data
 
 # Profile and module import/export
 partout_import_profile
