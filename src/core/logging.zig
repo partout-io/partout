@@ -321,9 +321,9 @@ fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
 comptime {
     @export(&partoutLogAppend, .{ .name = "partout_log_append" });
     @export(&partoutLogUpdate, .{ .name = "partout_log_update" });
-    @export(&ppLogPrivateData, .{ .name = "pp_log_private_data", .visibility = .hidden });
     @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
     @export(&partoutLogLive, .{ .name = "partout_log_live" });
+    @export(&ppLogPrivateData, .{ .name = "pp_log_private_data", .visibility = .hidden });
 }
 
 // MARK: Dispatch to local storage and the runtime

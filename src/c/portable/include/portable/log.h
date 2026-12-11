@@ -13,6 +13,9 @@
 #pragma clang assume_nonnull begin
 #endif
 
+/* Internal bridge to the core privacy setting. False before initialization. */
+bool pp_log_private_data(void);
+
 /* The caller exclusively owns the active log and its archives.
  * All file operations take a basename followed by its directory ("." for cwd).
  * Open/create the file for binary append, creating its parent directory.
