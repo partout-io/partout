@@ -15,7 +15,12 @@
 #include <unistd.h>
 #endif
 
+#define PP_LOG_ARCHIVE_FORMAT "%s.%u.%s"
+
 #if PARTOUT_WINDOWS
+/* Up to four UTF-8 bytes per character in WIN32_FIND_DATAW.cFileName. */
+#define PP_LOG_WINDOWS_FILENAME_CAPACITY (4 * MAX_PATH)
+
 /* FILETIME counts 100-nanosecond ticks since 1601-01-01 UTC;
  * the Unix epoch starts 11,644,473,600 seconds later. */
 static inline int64_t pp_log_windows_unix_time(FILETIME filetime) {
@@ -118,11 +123,11 @@ bool pp_log_rotate(const char *basename, const char *directory, const char *uuid
     char *path = pp_log_path(basename, directory);
     if (!path) return false;
     const uint32_t timestamp = pp_time_unix_seconds();
-    const int length = snprintf(NULL, 0, "%s.%u.%s", path, (unsigned)timestamp, uuid);
+    const int length = snprintf(NULL, 0, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
     if (length < 0) goto failure;
     char *archive = malloc((size_t)length + 1);
     if (!archive) goto failure;
-    snprintf(archive, (size_t)length + 1, "%s.%u.%s", path, (unsigned)timestamp, uuid);
+    snprintf(archive, (size_t)length + 1, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
     const bool success = pp_log_file_rename(path, archive);
     pp_free(archive);
     pp_free(path);
@@ -151,7 +156,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
     do {
         if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
         if (pp_log_windows_unix_time(entry.ftLastWriteTime) >= cutoff) continue;
-        char name[4 * MAX_PATH];
+        char name[PP_LOG_WINDOWS_FILENAME_CAPACITY];
         if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
                                name, sizeof(name), NULL, NULL) && pp_log_is_archive(name, basename)) {
             pp_log_delete_archive(name, directory);
