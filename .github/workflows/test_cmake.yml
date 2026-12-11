@@ -30,6 +30,10 @@ jobs:
           arch: ${{ matrix.arch }}
       - name: Set up Zig
         uses: partout-io/setup-zig@main
+      - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
       - name: Verify C ABI build excludes C++
         if: runner.os == 'Linux'
         run: cmake -S ci/tests/c-abi -B .cmake-c-abi
