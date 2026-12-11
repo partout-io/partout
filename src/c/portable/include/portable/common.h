@@ -102,6 +102,11 @@ void pp_zero(void *ptr, size_t count) {
 }
 
 char *pp_dup(const char *str);
+/* UTF-8 paths. Streams are owned by the caller and closed with fclose(). */
+FILE *_Nullable pp_fopen(const char *path, const char *mode);
+char *_Nullable pp_file_read(const char *rel_path, const char *_Nullable parent);
+bool pp_file_create_directory(const char *path);
+bool pp_file_is_directory(const char *path);
 
 /* Return seconds since the Unix epoch, or zero if unavailable. */
 uint32_t pp_time_unix_seconds(void);
