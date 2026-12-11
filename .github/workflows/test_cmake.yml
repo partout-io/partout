@@ -30,10 +30,6 @@ jobs:
           arch: ${{ matrix.arch }}
       - name: Set up Zig
         uses: partout-io/setup-zig@main
-      - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
       - name: Verify C ABI build excludes C++
         if: runner.os == 'Linux'
         run: cmake -S ci/tests/c-abi -B .cmake-c-abi
@@ -106,3 +102,19 @@ jobs:
         run: cmake --build .cmake-sdk-consumer --config Release --parallel 2
       - name: Run installed SDK consumer
         run: ctest --test-dir .cmake-sdk-consumer -C Release --output-on-failure --no-tests=error
+
+  windows-zig:
+    name: Windows Zig tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Visual Studio
+        uses: egor-tensin/vs-shell@v2
+        with:
+          arch: x64
+      - name: Set up Zig
+        uses: partout-io/setup-zig@main
+      - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
+        shell: pwsh
+        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
