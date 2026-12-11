@@ -74,7 +74,7 @@ static bool pp_log_is_archive(const char *basename, const char *name) {
     return errno != ERANGE && *end == '.' && end[1] != '\0';
 }
 
-static void pp_log_delete_archive(const char *directory, const char *name) {
+static void pp_log_delete_archive(const char *name, const char *directory) {
     char *path = pp_log_path(name, directory);
     if (!path) return;
     (void)pp_file_remove(path);
@@ -154,7 +154,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
         char name[4 * MAX_PATH];
         if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
                                name, sizeof(name), NULL, NULL) && pp_log_is_archive(basename, name)) {
-            pp_log_delete_archive(directory, name);
+            pp_log_delete_archive(name, directory);
         }
     } while (FindNextFileW(handle, &entry));
     FindClose(handle);
@@ -167,7 +167,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
         struct stat status;
         if (fstatat(dirfd(dir), entry->d_name, &status, AT_SYMLINK_NOFOLLOW) == 0 &&
             S_ISREG(status.st_mode) && (int64_t)status.st_mtime < cutoff) {
-            pp_log_delete_archive(directory, entry->d_name);
+            pp_log_delete_archive(entry->d_name, directory);
         }
     }
     closedir(dir);
