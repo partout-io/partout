@@ -81,7 +81,7 @@ failure:
     return NULL;
 }
 
-bool pp_log_write(FILE *file, const uint8_t *record, size_t count) {
+bool pp_log_append(FILE *file, const uint8_t *record, size_t count) {
     return pp_file_write(file, record, count) == count && fflush(file) == 0;
 }
 

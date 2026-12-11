@@ -132,7 +132,7 @@ test "portable log supports long relative Unicode paths" {
     {
         const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
-        try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6));
+        try std.testing.expect(portable_c.pp_log_append(file, "saved\n", 6));
     }
     const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
     defer portable_c.pp_free(text);
@@ -154,7 +154,7 @@ test "portable file append shares access with readers and writers" {
     defer _ = portable_c.pp_file_close(writer);
     const other_writer = portable_c.pp_file_open(path, "ab") orelse return error.TestUnexpectedResult;
     defer _ = portable_c.pp_file_close(other_writer);
-    try std.testing.expect(portable_c.pp_log_write(writer, "after\n", 6));
+    try std.testing.expect(portable_c.pp_log_append(writer, "after\n", 6));
     const contents = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
     defer portable_c.pp_free(contents);
     try std.testing.expectEqualStrings("before\nafter\n", std.mem.span(contents));
@@ -182,7 +182,7 @@ test "portable log appends to write-only files without truncating" {
         const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 17), offset);
-        try std.testing.expect(portable_c.pp_log_write(file, "new\n", 4));
+        try std.testing.expect(portable_c.pp_log_append(file, "new\n", 4));
     }
     if (builtin.os.tag != .windows) {
         try original.setPermissions(std.testing.io, .fromMode(0o600));
@@ -207,10 +207,10 @@ test "portable log appends records and resets" {
         const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 0), offset);
-        try std.testing.expect(portable_c.pp_log_write(file, "one\n", 4));
+        try std.testing.expect(portable_c.pp_log_append(file, "one\n", 4));
         // Existing bytes, including partial records, are preserved.
         try std.testing.expectEqual(@as(usize, 10), portable_c.pp_file_write(file, "stale-tail", 10));
-        try std.testing.expect(portable_c.pp_log_write(file, "two\n", 4));
+        try std.testing.expect(portable_c.pp_log_append(file, "two\n", 4));
     }
     const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
     defer portable_c.pp_free(text);
@@ -218,7 +218,7 @@ test "portable log appends records and resets" {
     {
         const read_only = portable_c.pp_file_open(path, "rb") orelse return error.TestUnexpectedResult;
         defer _ = portable_c.pp_file_close(read_only);
-        try std.testing.expect(!portable_c.pp_log_write(read_only, "fail", 4));
+        try std.testing.expect(!portable_c.pp_log_append(read_only, "fail", 4));
     }
     {
         const file = try openLog(path, &offset);
@@ -244,7 +244,7 @@ test "portable log rotation and retention preserve unrelated files" {
     var offset: u64 = 0;
     {
         const file = try openLog(path, &offset);
-        try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6));
+        try std.testing.expect(portable_c.pp_log_append(file, "saved\n", 6));
         try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
     }
     const archive_id = "12345678-1234-4234-8234-123456789ABC";

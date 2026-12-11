@@ -619,6 +619,6 @@ pub const FileWriter = struct {
     write: *const fn (*portable_c.FILE, []const u8) error{InputOutput}!void = writeDefault,
 
     pub fn writeDefault(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
-        if (!portable_c.pp_log_write(file, bytes.ptr, bytes.len)) return error.InputOutput;
+        if (!portable_c.pp_log_append(file, bytes.ptr, bytes.len)) return error.InputOutput;
     }
 };

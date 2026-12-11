@@ -20,7 +20,7 @@ FILE *_Nullable pp_log_open(const char *basename, const char *directory, uint64_
 
 /* Append and flush one record. Failure may leave a partial or complete record;
  * retrying can duplicate bytes. No crash-durability guarantee is implied. */
-bool pp_log_write(FILE *file, const uint8_t *record, size_t count);
+bool pp_log_append(FILE *file, const uint8_t *record, size_t count);
 
 /* Close any active stream before rotation/reset. Archives use the existing
  * <basename>.<Unix seconds>.<UUID> naming convention in directory. The caller supplies a
