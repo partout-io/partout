@@ -588,9 +588,10 @@ pub const LocalLogger = struct {
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
             if (size > 0 and (size >= self.options.max_size or text.len > self.options.max_size - size)) {
+                const archive_id = (try uuid.newId()) ++ [_]u8{0};
                 const closed = portable_c.pp_file_close(file);
                 file_open = false;
-                if (closed != 0 or !portable_c.pp_log_rotate(path_z)) return error.InputOutput;
+                if (closed != 0 or !portable_c.pp_log_rotate(path_z, &archive_id)) return error.InputOutput;
                 file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
                 file_open = true;
             }

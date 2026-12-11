@@ -21,8 +21,9 @@ FILE *_Nullable pp_log_open(const char *path, uint64_t *size);
 bool pp_log_write(FILE *file, const uint8_t *record, size_t count);
 
 /* Close any active stream before rotation/reset. Archives use the existing
- * <path>.<Unix seconds>.<UUID> naming convention. */
-bool pp_log_rotate(const char *path);
+ * <path>.<Unix seconds>.<UUID> naming convention. The caller supplies a
+ * NUL-terminated canonical UUID string. */
+bool pp_log_rotate(const char *path, const char *uuid);
 bool pp_log_reset(const char *path);
 
 /* Best-effort retention of this log's regular-file archives only.

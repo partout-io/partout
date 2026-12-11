@@ -6,7 +6,6 @@
 
 #include "portable/file.h"
 #include "portable/log.h"
-#include "portable/prng.h"
 #include <ctype.h>
 #if PARTOUT_WINDOWS
 #include <Windows.h>
@@ -99,20 +98,7 @@ bool pp_log_reset(const char *path) {
     return file && pp_file_close(file) == 0;
 }
 
-bool pp_log_rotate(const char *path) {
-    uint8_t bytes[16];
-    if (!pp_prng_do(bytes, sizeof(bytes))) return false;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const char hex[] = "0123456789ABCDEF";
-    char uuid[37];
-    size_t index = 0;
-    for (size_t i = 0; i < sizeof(bytes); ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) uuid[index++] = '-';
-        uuid[index++] = hex[bytes[i] >> 4];
-        uuid[index++] = hex[bytes[i] & 0xf];
-    }
-    uuid[index] = '\0';
+bool pp_log_rotate(const char *path, const char *uuid) {
     const uint32_t timestamp = pp_time_unix_seconds();
     const int length = snprintf(NULL, 0, "%s.%u.%s", path, (unsigned)timestamp, uuid);
     if (length < 0) return false;

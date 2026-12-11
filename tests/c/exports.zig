@@ -133,7 +133,7 @@ test "portable log supports long relative Unicode paths" {
     const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
     defer portable_c.pp_free(text);
     try std.testing.expectEqualStrings("saved\n", std.mem.span(text));
-    try std.testing.expect(portable_c.pp_log_rotate(path));
+    try std.testing.expect(portable_c.pp_log_rotate(path, "12345678-1234-4234-8234-123456789ABC"));
     try std.testing.expect(portable_c.pp_log_reset(path));
 }
 
@@ -235,7 +235,8 @@ test "portable log rotation and retention preserve unrelated files" {
         try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6));
         try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
     }
-    try std.testing.expect(portable_c.pp_log_rotate(path));
+    const archive_id = "12345678-1234-4234-8234-123456789ABC";
+    try std.testing.expect(portable_c.pp_log_rotate(path, archive_id));
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
     var iterator = tmp.dir.iterate();
     const entry = (try iterator.next(std.testing.io)) orelse return error.TestUnexpectedResult;
@@ -243,7 +244,7 @@ test "portable log rotation and retention preserve unrelated files" {
     defer allocator.free(archive);
     try std.testing.expect(std.mem.startsWith(u8, archive, "tunnel.log."));
     const separator = std.mem.lastIndexOfScalar(u8, archive, '.') orelse return error.TestUnexpectedResult;
-    try std.testing.expect(source.core_uuid.isV4(archive[separator + 1 ..]));
+    try std.testing.expectEqualStrings(archive_id, archive[separator + 1 ..]);
     {
         const old = try tmp.dir.openFile(std.testing.io, archive, .{ .mode = .read_write });
         defer old.close(std.testing.io);
