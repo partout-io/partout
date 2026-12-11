@@ -194,9 +194,7 @@ void pp_log_prune(const char *path, uint64_t max_age_seconds) {
     if (handle != INVALID_HANDLE_VALUE) {
         do {
             if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-            const uint64_t ticks = ((uint64_t)entry.ftLastWriteTime.dwHighDateTime << 32) |
-                entry.ftLastWriteTime.dwLowDateTime;
-            const int64_t modified = (int64_t)(ticks / 10000000) - INT64_C(11644473600);
+            const int64_t modified = PP_WINDOWS_FILETIME_TO_UNIX_SECONDS(entry.ftLastWriteTime);
             if (modified >= cutoff) continue;
             char name[4 * MAX_PATH];
             if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
