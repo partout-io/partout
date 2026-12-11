@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
 
 env:
+  ARCH: x64
   INSTALL_DIR: dist
 
 jobs:
   linux:
-    name: Linux x64
+    name: Linux
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -51,7 +52,7 @@ jobs:
         run: ctest --test-dir .cmake-sdk-consumer -C Release --output-on-failure --no-tests=error
 
   winrt:
-    name: Windows WinRT x64
+    name: Windows WinRT
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -59,7 +60,7 @@ jobs:
       - name: Set up Visual Studio
         uses: egor-tensin/vs-shell@v2
         with:
-          arch: x64
+          arch: ${{ env.ARCH }}
       - name: Set up Zig
         uses: partout-io/setup-zig@main
       - name: Build WinRT runtime tests
@@ -75,7 +76,7 @@ jobs:
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
 
   wintun:
-    name: Windows Wintun x64
+    name: Windows Wintun
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -83,7 +84,7 @@ jobs:
       - name: Set up Visual Studio
         uses: egor-tensin/vs-shell@v2
         with:
-          arch: x64
+          arch: ${{ env.ARCH }}
       - name: Set up Zig
         uses: partout-io/setup-zig@main
       - name: Build Wintun runtime tests
@@ -107,7 +108,7 @@ jobs:
       - name: Set up Visual Studio
         uses: egor-tensin/vs-shell@v2
         with:
-          arch: x64
+          arch: ${{ env.ARCH }}
       - name: Set up Zig
         uses: partout-io/setup-zig@main
       - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
