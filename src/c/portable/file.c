@@ -77,7 +77,8 @@ FILE *pp_file_open(const char *path, const char *mode) {
 }
 
 char *pp_file_read(const char *rel_path, const char *parent) {
-    char *abs_path = NULL;
+    const char *path = rel_path;
+    char *joined_path = NULL;
     FILE *file = NULL;
     char *buffer = NULL;
 
@@ -85,19 +86,16 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     if (parent) {
         const int path_len = snprintf(NULL, 0, "%s/%s", parent, rel_path);
         if (path_len < 0) goto failure;
-        abs_path = calloc(1, path_len + 1);
-        if (!abs_path) goto failure;
-        snprintf(abs_path, path_len + 1, "%s/%s", parent, rel_path);
-    } else {
-        abs_path = pp_dup(rel_path);
-        if (!abs_path) goto failure;
+        joined_path = malloc((size_t)path_len + 1);
+        if (!joined_path) goto failure;
+        snprintf(joined_path, (size_t)path_len + 1, "%s/%s", parent, rel_path);
+        path = joined_path;
     }
 
-    /* Open file at absolute path. */
-    file = pp_file_open(abs_path, "rb");
+    file = pp_file_open(path, "rb");
     if (!file) goto failure;
-    pp_free(abs_path);
-    abs_path = NULL;
+    pp_free(joined_path);
+    joined_path = NULL;
 
     /* Compute file size. */
     if (fseek(file, 0, SEEK_END) != 0) goto failure;
@@ -119,9 +117,9 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     buffer[buffer_size] = '\0';
     return buffer;
 failure:
-    if (buffer) pp_free(buffer);
+    pp_free(buffer);
     if (file) fclose(file);
-    if (abs_path) pp_free(abs_path);
+    pp_free(joined_path);
     return NULL;
 }
 
@@ -144,13 +142,18 @@ static bool pp_file_create_single_directory(const char *path) {
 #if PARTOUT_WINDOWS
     wchar_t *wide_path = pp_file_windows_path(path);
     if (!wide_path) return false;
-    const BOOL created = CreateDirectoryW(wide_path, NULL);
+    bool success = CreateDirectoryW(wide_path, NULL);
+    if (!success) {
+        const DWORD attributes = GetFileAttributesW(wide_path);
+        success = attributes != INVALID_FILE_ATTRIBUTES &&
+                  (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
     pp_free(wide_path);
-    if (created) return true;
+    return success;
 #else
     if (mkdir(path, 0755) == 0) return true;
-#endif
     return pp_file_is_directory(path);
+#endif
 }
 
 static bool pp_file_is_separator(char value) {
@@ -226,11 +229,12 @@ pp_file *pp_file_create(const char *path) {
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_ALWAYS,
         FILE_ATTRIBUTE_NORMAL, NULL);
     pp_free(wide);
-    if (file->handle == INVALID_HANDLE_VALUE) {
+    const bool success = file->handle != INVALID_HANDLE_VALUE;
 #else
     file->fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
-    if (file->fd < 0) {
+    const bool success = file->fd >= 0;
 #endif
+    if (!success) {
         pp_free(file);
         return NULL;
     }
@@ -329,7 +333,8 @@ struct pp_file_iterator {
     HANDLE handle;
     WIN32_FIND_DATAW entry;
     bool first;
-    char *name;
+    /* UTF-8 output for cFileName, including its terminating NUL. */
+    char name[4 * MAX_PATH];
 #else
     DIR *dir;
 #endif
@@ -357,11 +362,12 @@ pp_file_iterator *pp_file_iterate(const char *directory) {
     const DWORD error = GetLastError();
     pp_free(wide);
     iterator->first = true;
-    if (iterator->handle == INVALID_HANDLE_VALUE && error != ERROR_FILE_NOT_FOUND) {
+    const bool success = iterator->handle != INVALID_HANDLE_VALUE || error == ERROR_FILE_NOT_FOUND;
 #else
     iterator->dir = opendir(directory);
-    if (!iterator->dir) {
+    const bool success = iterator->dir != NULL;
 #endif
+    if (!success) {
         pp_free(iterator);
         return NULL;
     }
@@ -375,13 +381,8 @@ int pp_file_next(pp_file_iterator *iterator, const char **name, bool *is_file, i
         return GetLastError() == ERROR_NO_MORE_FILES ? 0 : -1;
     }
     iterator->first = false;
-    pp_free(iterator->name);
-    iterator->name = NULL;
-    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, iterator->entry.cFileName, -1, NULL, 0, NULL, NULL);
-    if (size <= 0) return -1;
-    iterator->name = malloc((size_t)size);
-    if (!iterator->name) return -1;
-    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, iterator->entry.cFileName, -1, iterator->name, size, NULL, NULL)) return -1;
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, iterator->entry.cFileName, -1,
+                            iterator->name, sizeof(iterator->name), NULL, NULL)) return -1;
     *name = iterator->name;
     *is_file = (iterator->entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
     const uint64_t ticks = ((uint64_t)iterator->entry.ftLastWriteTime.dwHighDateTime << 32) |
@@ -403,7 +404,6 @@ int pp_file_next(pp_file_iterator *iterator, const char **name, bool *is_file, i
 void pp_file_iterator_close(pp_file_iterator *iterator) {
 #if PARTOUT_WINDOWS
     if (iterator->handle != INVALID_HANDLE_VALUE) FindClose(iterator->handle);
-    pp_free(iterator->name);
 #else
     closedir(iterator->dir);
 #endif
