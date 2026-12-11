@@ -126,7 +126,7 @@ test "portable log supports long relative Unicode paths" {
     defer allocator.free(path);
     var offset: u64 = 0;
     {
-        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6));
     }
@@ -175,7 +175,7 @@ test "portable log appends to write-only files without truncating" {
     defer allocator.free(path);
     var offset: u64 = 0;
     {
-        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 17), offset);
         try std.testing.expect(portable_c.pp_log_write(file, "new\n", 4));
@@ -196,7 +196,7 @@ test "portable log appends records and resets" {
     defer allocator.free(path);
     var offset: u64 = 0;
     {
-        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 0), offset);
         try std.testing.expect(portable_c.pp_log_write(file, "one\n", 4));
@@ -213,7 +213,7 @@ test "portable log appends records and resets" {
         try std.testing.expect(!portable_c.pp_log_write(read_only, "fail", 4));
     }
     {
-        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        const file = try openLog(path, &offset);
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 18), offset);
     }
@@ -231,7 +231,7 @@ test "portable log rotation and retention preserve unrelated files" {
     defer allocator.free(path);
     var offset: u64 = 0;
     {
-        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        const file = try openLog(path, &offset);
         try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6));
         try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
     }
@@ -264,13 +264,23 @@ test "portable log rotation and retention preserve unrelated files" {
     }
     const archive_directory = "tunnel.log.1.12345678-1234-4234-8234-123456789ABD";
     try tmp.dir.createDir(std.testing.io, archive_directory, .default_dir);
-    portable_c.pp_log_prune(path, 0);
+    const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+    defer allocator.free(directory);
+    const basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
+    defer allocator.free(basename);
+    portable_c.pp_log_prune(directory, basename, 0);
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-    portable_c.pp_log_prune(path, std.math.maxInt(u64));
+    portable_c.pp_log_prune(directory, basename, std.math.maxInt(u64));
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-    portable_c.pp_log_prune(path, 3600);
+    portable_c.pp_log_prune(directory, basename, 3600);
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
     for ([_][]const u8{ unrelated, malformed, recent, archive_directory, "tunnel.log" }) |name| {
         _ = try tmp.dir.statFile(std.testing.io, name, .{});
     }
+}
+
+fn openLog(path: [:0]const u8, size: *u64) !*portable_c.FILE {
+    const directory = try std.testing.allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+    defer std.testing.allocator.free(directory);
+    return portable_c.pp_log_open(path, directory, size) orelse error.TestUnexpectedResult;
 }

@@ -566,8 +566,12 @@ pub const LocalLogger = struct {
     pub fn flushFile(self: *LocalLogger, writer: FileWriter, path: []const u8) !void {
         const path_z = try filePath(self.allocator, path);
         defer self.allocator.free(path_z);
+        const directory = try filePath(self.allocator, std.fs.path.dirname(path) orelse ".");
+        defer self.allocator.free(directory);
+        const basename = try filePath(self.allocator, std.fs.path.basename(path));
+        defer self.allocator.free(basename);
         var size: u64 = 0;
-        var file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
+        var file = portable_c.pp_log_open(path_z, directory, &size) orelse return error.InputOutput;
         var file_open = true;
         defer if (file_open) {
             _ = portable_c.pp_file_close(file);
@@ -579,7 +583,7 @@ pub const LocalLogger = struct {
             if (self.path) |previous| self.allocator.free(previous);
             self.path = owned_path;
         }
-        defer portable_c.pp_log_prune(path_z, self.options.max_age);
+        defer portable_c.pp_log_prune(directory, basename, self.options.max_age);
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
@@ -592,7 +596,7 @@ pub const LocalLogger = struct {
                 const closed = portable_c.pp_file_close(file);
                 file_open = false;
                 if (closed != 0 or !portable_c.pp_log_rotate(path_z, &archive_id)) return error.InputOutput;
-                file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
+                file = portable_c.pp_log_open(path_z, directory, &size) orelse return error.InputOutput;
                 file_open = true;
             }
             const end = try std.math.add(u64, size, text.len);

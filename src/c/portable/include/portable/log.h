@@ -12,9 +12,10 @@
 #endif
 
 /* The caller exclusively owns the active log and its archives.
- * Open/create a log for binary append and its parents, returning its size.
+ * Open/create path for binary append, creating its supplied parent directory.
+ * Return the file size through size; use "." for a path without a directory.
  * The unbuffered stream belongs to the caller; close it with pp_file_close(). */
-FILE *_Nullable pp_log_open(const char *path, uint64_t *size);
+FILE *_Nullable pp_log_open(const char *path, const char *directory, uint64_t *size);
 
 /* Append and flush one record. Failure may leave a partial or complete record;
  * retrying can duplicate bytes. No crash-durability guarantee is implied. */
@@ -26,9 +27,9 @@ bool pp_log_write(FILE *file, const uint8_t *record, size_t count);
 bool pp_log_rotate(const char *path, const char *uuid);
 bool pp_log_reset(const char *path);
 
-/* Best-effort retention of this log's regular-file archives only.
+/* Best-effort retention of basename's regular-file archives in directory.
  * Zero disables retention. The active log and unrelated files are preserved. */
-void pp_log_prune(const char *path, uint64_t max_age_seconds);
+void pp_log_prune(const char *directory, const char *basename, uint64_t max_age_seconds);
 
 #ifdef __clang__
 #pragma clang assume_nonnull end
