@@ -25,6 +25,7 @@ bool pp_openssl_crypto_init_seed(const uint8_t *src, const size_t len) {
 #include <openssl/evp.h>
 #include <string.h>
 #include "portable/common.h"
+#include "portable/file.h"
 #include "crypto/crypto_base.h"
 #include "crypto_openssl.h"
 
@@ -1118,7 +1119,7 @@ char *pp_openssl_tls_ca_md5(const pp_tls tls) {
     uint8_t md[16];
     unsigned int len;
 
-    FILE *pem = pp_fopen(tls->opt->ca_path, "r");
+    FILE *pem = pp_file_open(tls->opt->ca_path, "r");
     if (!pem) {
         goto failure;
     }

@@ -494,9 +494,9 @@ pub const LocalLogger = struct {
             const token = if (remaining.len >= 2 and remaining[0] == '%') remaining[1] else 0;
             switch (token) {
                 't' => {
-                    var time: [9]u8 = undefined;
+                    var time: [portable_c.PP_TIME_LOCAL_HMS_LENGTH]u8 = undefined;
                     if (!portable_c.pp_time_local_hms(@divFloor(line.timestamp_ms, 1000), &time)) return error.InvalidTimestamp;
-                    writer.writeAll(time[0..8]) catch return error.OutOfMemory;
+                    writer.writeAll(time[0 .. time.len - 1]) catch return error.OutOfMemory;
                 },
                 'u' => writer.print("{d}", .{line.timestamp_ms}) catch return error.OutOfMemory,
                 'l' => {

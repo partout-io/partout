@@ -46,16 +46,7 @@ char *pp_dup(const char *str) {
     return ptr;
 }
 
-FILE *pp_fopen(const char *filename, const char *mode) {
-#if PARTOUT_WINDOWS
-    FILE *file = NULL;
-    return fopen_s(&file, filename, mode) == 0 ? file : NULL;
-#else
-    return fopen(filename, mode);
-#endif
-}
-
-bool pp_time_local_hms(int64_t seconds, char output[9]) {
+bool pp_time_local_hms(int64_t seconds, char output[PP_TIME_LOCAL_HMS_LENGTH]) {
     const time_t timestamp = (time_t)seconds;
     struct tm local;
 #if PARTOUT_WINDOWS
@@ -63,7 +54,7 @@ bool pp_time_local_hms(int64_t seconds, char output[9]) {
 #else
     if (!localtime_r(&timestamp, &local)) return false;
 #endif
-    return strftime(output, 9, "%H:%M:%S", &local) == 8;
+    return strftime(output, PP_TIME_LOCAL_HMS_LENGTH, "%H:%M:%S", &local) == PP_TIME_LOCAL_HMS_LENGTH - 1;
 }
 
 uint32_t pp_time_unix_seconds(void) {

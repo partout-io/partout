@@ -16,7 +16,7 @@
 
 #if PARTOUT_WINDOWS
 /* Convert on the heap: Windows long paths must not consume thread stack. */
-static wchar_t *pp_file_windows_path(const char *path) {
+static wchar_t *pp_file_windows_string(const char *path) {
     const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
     if (count <= 0) return NULL;
     wchar_t *input = malloc((size_t)count * sizeof(wchar_t));
@@ -25,6 +25,12 @@ static wchar_t *pp_file_windows_path(const char *path) {
         pp_free(input);
         return NULL;
     }
+    return input;
+}
+
+static wchar_t *pp_file_windows_path(const char *path) {
+    wchar_t *input = pp_file_windows_string(path);
+    if (!input) return NULL;
     for (wchar_t *cursor = input; *cursor; ++cursor) {
         if (*cursor == L'/') *cursor = L'\\';
     }
@@ -56,6 +62,20 @@ static wchar_t *pp_file_windows_path(const char *path) {
 }
 #endif
 
+FILE *pp_file_open(const char *path, const char *mode) {
+#if PARTOUT_WINDOWS
+    wchar_t *wide_path = pp_file_windows_path(path);
+    wchar_t *wide_mode = pp_file_windows_string(mode);
+    FILE *file = NULL;
+    if (wide_path && wide_mode) (void)_wfopen_s(&file, wide_path, wide_mode);
+    pp_free(wide_path);
+    pp_free(wide_mode);
+    return file;
+#else
+    return fopen(path, mode);
+#endif
+}
+
 char *pp_file_read(const char *rel_path, const char *parent) {
     char *abs_path = NULL;
     FILE *file = NULL;
@@ -74,14 +94,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     }
 
     /* Open file at absolute path. */
-#if PARTOUT_WINDOWS
-    wchar_t *wide_path = pp_file_windows_path(abs_path);
-    if (!wide_path) goto failure;
-    (void)_wfopen_s(&file, wide_path, L"rb");
-    pp_free(wide_path);
-#else
-    file = pp_fopen(abs_path, "rb");
-#endif
+    file = pp_file_open(abs_path, "rb");
     if (!file) goto failure;
     pp_free(abs_path);
     abs_path = NULL;
@@ -200,7 +213,7 @@ struct pp_file {
 #endif
 };
 
-pp_file *pp_file_open(const char *path) {
+pp_file *pp_file_create(const char *path) {
     pp_file *file = malloc(sizeof(*file));
     if (!file) return NULL;
 #if PARTOUT_WINDOWS

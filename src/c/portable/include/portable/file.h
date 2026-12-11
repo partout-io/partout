@@ -11,6 +11,9 @@
 #pragma clang assume_nonnull begin
 #endif
 
+/* Open a UTF-8 path as a C stream. The caller closes it with fclose(). */
+FILE *_Nullable pp_file_open(const char *path, const char *mode);
+
 /* Read a whole file into a string. */
 char *_Nullable pp_file_read(const char *rel_path, const char *_Nullable parent);
 
@@ -25,7 +28,7 @@ typedef struct pp_file pp_file;
 typedef struct pp_file_iterator pp_file_iterator;
 
 /* Open for writing, creating if absent without truncating existing contents. */
-pp_file *_Nullable pp_file_open(const char *path);
+pp_file *_Nullable pp_file_create(const char *path);
 void pp_file_close(pp_file *file);
 bool pp_file_size(pp_file *file, uint64_t *size);
 /* A failed write may have written a prefix. Retry at the same offset. */
