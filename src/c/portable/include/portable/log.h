@@ -5,7 +5,7 @@
  */
 
 #pragma once
-#include "common.h"
+#include "file.h"
 
 #ifdef __clang__
 #pragma clang assume_nonnull begin
@@ -13,7 +13,7 @@
 
 /* The caller exclusively owns the active log and its archives.
  * Open/create a log and its parents without truncating, returning its size.
- * The unbuffered stream belongs to the caller; close it with fclose(). */
+ * The unbuffered stream belongs to the caller; close it with pp_file_close(). */
 FILE *_Nullable pp_log_open(const char *path, uint64_t *size);
 
 /* Write one formatted record at the last acknowledged offset, remove any stale

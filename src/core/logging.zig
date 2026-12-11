@@ -571,7 +571,7 @@ pub const LocalLogger = struct {
         var file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
         var file_open = true;
         defer if (file_open) {
-            _ = portable_c.fclose(file);
+            _ = portable_c.pp_file_close(file);
         };
         const same_path = if (self.path) |previous| std.mem.eql(u8, previous, path) else false;
         if (!same_path) {
@@ -592,7 +592,7 @@ pub const LocalLogger = struct {
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
             if (self.file_offset > 0 and (self.file_offset >= self.options.max_size or text.len > self.options.max_size - self.file_offset)) {
-                const closed = portable_c.fclose(file);
+                const closed = portable_c.pp_file_close(file);
                 file_open = false;
                 if (closed != 0 or !portable_c.pp_log_rotate(path_z)) return error.InputOutput;
                 self.file_offset = 0;

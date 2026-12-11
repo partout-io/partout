@@ -12,8 +12,11 @@
 #pragma clang assume_nonnull begin
 #endif
 
-/* UTF-8 paths. Streams are owned by the caller and closed with fclose(). */
+/* UTF-8 paths. Streams are owned by the caller and closed with pp_file_close(). */
 FILE *_Nullable pp_file_open(const char *path, const char *mode);
+/* Close the stream, returning zero on success or EOF on failure.
+ * The stream is invalid after this call, even on failure. */
+int pp_file_close(FILE *file);
 /* Read a whole file into a NUL-terminated buffer; release with pp_free(). */
 char *_Nullable pp_file_read(const char *rel_path, const char *_Nullable parent);
 /* Create missing parent directories too; an existing directory is success. */

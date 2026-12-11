@@ -104,7 +104,7 @@ test "portable log supports long relative Unicode paths" {
     var offset: u64 = 0;
     {
         const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
-        defer _ = portable_c.fclose(file);
+        defer _ = portable_c.pp_file_close(file);
         try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6, &offset));
     }
     const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
@@ -123,7 +123,7 @@ test "portable log records retry at acknowledged offsets and reset" {
     var offset: u64 = 0;
     {
         const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
-        defer _ = portable_c.fclose(file);
+        defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 0), offset);
         try std.testing.expect(portable_c.pp_log_write(file, "one\n", 4, &offset));
         try std.testing.expectEqual(@as(u64, 4), offset);
@@ -140,14 +140,14 @@ test "portable log records retry at acknowledged offsets and reset" {
     try std.testing.expectEqualStrings("one\ntwo\n", std.mem.span(text));
     {
         const read_only = portable_c.pp_file_open(path, "rb") orelse return error.TestUnexpectedResult;
-        defer _ = portable_c.fclose(read_only);
+        defer _ = portable_c.pp_file_close(read_only);
         var failed_offset: u64 = 0;
         try std.testing.expect(!portable_c.pp_log_write(read_only, "fail", 4, &failed_offset));
         try std.testing.expectEqual(@as(u64, 0), failed_offset);
     }
     {
         const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
-        defer _ = portable_c.fclose(file);
+        defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 8), offset);
     }
     try std.testing.expect(portable_c.pp_log_reset(path));
@@ -166,7 +166,7 @@ test "portable log rotation and retention preserve unrelated files" {
     {
         const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
         try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6, &offset));
-        try std.testing.expectEqual(@as(c_int, 0), portable_c.fclose(file));
+        try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
     }
     try std.testing.expect(portable_c.pp_log_rotate(path));
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));

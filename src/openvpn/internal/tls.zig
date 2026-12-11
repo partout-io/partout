@@ -235,8 +235,8 @@ pub const TLSWrapper = struct {
     }
 
     fn writeCA(path: [:0]const u8, pem: []const u8) !void {
-        const file = portable_c.fopen(path.ptr, "wb") orelse return error.MissingCA;
-        defer _ = portable_c.fclose(file);
+        const file = portable_c.pp_file_open(path.ptr, "wb") orelse return error.MissingCA;
+        defer _ = portable_c.pp_file_close(file);
         if (pem.len == 0) return;
         if (portable_c.fwrite(pem.ptr, 1, pem.len, file) != pem.len) return error.MissingCA;
     }

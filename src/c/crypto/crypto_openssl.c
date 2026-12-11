@@ -1129,7 +1129,7 @@ char *pp_openssl_tls_ca_md5(const pp_tls tls) {
     }
     X509_digest(cert, alg, md, &len);
     X509_free(cert);
-    fclose(pem);
+    pp_file_close(pem);
     pp_assert(len == sizeof(md));//, @"Unexpected MD5 size (%d != %lu)", len, sizeof(md));
 
     char *hex = pp_alloc(2 * sizeof(md) + 1);
@@ -1141,7 +1141,7 @@ char *pp_openssl_tls_ca_md5(const pp_tls tls) {
     return hex;
 
 failure:
-    if (pem) fclose(pem);
+    if (pem) pp_file_close(pem);
     return NULL;
 }
 

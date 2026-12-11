@@ -71,7 +71,7 @@ FILE *pp_log_open(const char *path, uint64_t *size) {
     *size = (uint64_t)length;
     return file;
 failure:
-    fclose(file);
+    pp_file_close(file);
     return NULL;
 }
 
@@ -98,7 +98,7 @@ bool pp_log_write(FILE *file, const uint8_t *record, size_t count, uint64_t *off
 
 bool pp_log_reset(const char *path) {
     FILE *file = pp_file_open(path, "wb");
-    return file && fclose(file) == 0;
+    return file && pp_file_close(file) == 0;
 }
 
 bool pp_log_rotate(const char *path) {
