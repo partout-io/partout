@@ -36,6 +36,15 @@ typedef enum {
 struct partout_log_context;
 extern void partout_log_append(int level, const struct partout_log_context *_Nullable context, const char *message);
 
+/* Internal bridge to the core privacy setting. False before initialization. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+bool pp_log_private_data(void);
+#ifdef __cplusplus
+}
+#endif
+
 static inline
 void pp_clog(pp_log_level level, const char *message) {
     partout_log_append(level, NULL, message);

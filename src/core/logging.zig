@@ -304,6 +304,10 @@ fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     return true;
 }
 
+fn ppLogPrivateData() callconv(.c) bool {
+    return logsPrivateData();
+}
+
 fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
     mutex.lock();
     defer mutex.unlock();
@@ -317,6 +321,7 @@ fn partoutLogLive(since_ms: i64, max_level: c_int) callconv(.c) ?[*:0]u8 {
 comptime {
     @export(&partoutLogAppend, .{ .name = "partout_log_append" });
     @export(&partoutLogUpdate, .{ .name = "partout_log_update" });
+    @export(&ppLogPrivateData, .{ .name = "pp_log_private_data", .visibility = .hidden });
     @export(&partoutLogFlush, .{ .name = "partout_log_flush" });
     @export(&partoutLogLive, .{ .name = "partout_log_live" });
 }

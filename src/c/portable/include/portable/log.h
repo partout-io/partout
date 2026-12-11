@@ -7,6 +7,8 @@
 #pragma once
 #include "file.h"
 
+#define PP_LOG_REDACTED_VALUE "<redacted>"
+
 #ifdef __clang__
 #pragma clang assume_nonnull begin
 #endif

@@ -204,7 +204,7 @@ bool Socket::Open(const char *hostname, uint16_t port, const partout_socket_open
                 datagram_.BindServiceNameAsync(local_service, adapter_).get();
                 Log::AppendDebug("Partout::Socket: UDP bound: port=%ls, adapter=%ls",
                     datagram_.Information().LocalPort().c_str(),
-                    to_hstring(adapter_.NetworkAdapterId()).c_str()
+                    Log::Sensitive(to_hstring(adapter_.NetworkAdapterId()).c_str())
                 );
             } else if (ipv4_wildcard || (options->dual_stack && ipv6_wildcard)) {
                 datagram_.BindServiceNameAsync(local_service).get();
@@ -219,7 +219,7 @@ bool Socket::Open(const char *hostname, uint16_t port, const partout_socket_open
                            options->timeout_ms);
         }
         Log::AppendDebug("Partout::Socket: opened: protocol=%s, endpoint=%s:%u, mode=%s, dual_stack=%s",
-            datagram_ ? "UDP" : "TCP", hostname, static_cast<unsigned int>(port),
+            datagram_ ? "UDP" : "TCP", Log::Sensitive(hostname), static_cast<unsigned int>(port),
             unconnected_ ? "unconnected" : "connected",
             options->dual_stack ? "true" : "false"
         );
@@ -228,7 +228,7 @@ bool Socket::Open(const char *hostname, uint16_t port, const partout_socket_open
         try {
             const auto message = to_string(error.message());
             Log::AppendError("Partout::Socket: open failed: HRESULT=0x%08x (%s)",
-                static_cast<unsigned int>(error.code().value), message.c_str()
+                static_cast<unsigned int>(error.code().value), Log::Sensitive(message.c_str())
             );
         } catch (...) {}
         return false;

@@ -7,6 +7,7 @@
 #include "NetworkSettingsAPI.h"
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <partout/PartoutError.h>
+#include <partout/Log.h>
 #include <system_error>
 #include <algorithm>
 #include <charconv>
@@ -24,13 +25,32 @@ extern "C" {
 namespace {
 void ThrowIfWindowsError(ULONG status);
 void ThrowIfSocketError(int result);
-void LogCurrentException(const char *operation) noexcept;
 SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family);
 IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, bool network);
 const unsigned char *IPAddressBytes(const SOCKADDR_INET &address);
 bool PrefixContains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
 bool SamePhysicalRoute(const MIB_IPFORWARD_ROW2 &left, const MIB_IPFORWARD_ROW2 &right);
 
+void LogCurrentException(const char *operation) noexcept {
+    try {
+        const auto error = Partout::PartoutError::FromCurrentException();
+        pp_clog_v(PPLogLevelError, "Wintun %s failed: %s", operation, error.Code().ToString().c_str());
+        if (error.reason) {
+            try {
+                std::rethrow_exception(error.reason);
+            } catch (const std::system_error &cause) {
+                pp_clog_v(PPLogLevelError, "Wintun cause (%d): %s",
+                    cause.code().value(), Partout::Log::Sensitive(cause.what())
+                );
+            } catch (const std::exception &cause) {
+                pp_clog_v(PPLogLevelError, "Wintun cause: %s", Partout::Log::Sensitive(cause.what()));
+            } catch (...) {}
+        }
+    } catch (...) {
+        // Normalization may allocate; no exception may cross the C ABI.
+        pp_clog(PPLogLevelError, "Wintun error reporting failed");
+    }
+}
 }
 
 namespace Partout::Wintun {
@@ -632,26 +652,5 @@ bool PrefixContains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inn
         if ((IPAddressBytes(outer.Prefix)[bit / 8] & mask) != (IPAddressBytes(inner.Prefix)[bit / 8] & mask)) return false;
     }
     return true;
-}
-}
-
-namespace {
-void LogCurrentException(const char *operation) noexcept {
-    try {
-        const auto error = Partout::PartoutError::FromCurrentException();
-        pp_clog_v(PPLogLevelError, "Wintun %s failed: %s", operation, error.Code().ToString().c_str());
-        if (error.reason) {
-            try {
-                std::rethrow_exception(error.reason);
-            } catch (const std::system_error &cause) {
-                pp_clog_v(PPLogLevelError, "Wintun cause (%d): %s", cause.code().value(), cause.what());
-            } catch (const std::exception &cause) {
-                pp_clog_v(PPLogLevelError, "Wintun cause: %s", cause.what());
-            } catch (...) {}
-        }
-    } catch (...) {
-        // Normalization may allocate; no exception may cross the C ABI.
-        pp_clog(PPLogLevelError, "Wintun error reporting failed");
-    }
 }
 }
