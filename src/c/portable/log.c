@@ -10,7 +10,6 @@
 #include <ctype.h>
 #if PARTOUT_WINDOWS
 #include <Windows.h>
-#include <io.h>
 #else
 #include <dirent.h>
 #include <fcntl.h>
@@ -34,24 +33,6 @@ static int64_t pp_log_file_size(FILE *file) {
 #else
     if (fseeko(file, 0, SEEK_END) != 0) return -1;
     return ftello(file);
-#endif
-}
-
-static bool pp_log_file_seek(FILE *file, uint64_t offset) {
-#if PARTOUT_WINDOWS
-    return offset <= INT64_MAX && _fseeki64(file, (int64_t)offset, SEEK_SET) == 0;
-#else
-    const off_t position = (off_t)offset;
-    return position >= 0 && (uint64_t)position == offset && fseeko(file, position, SEEK_SET) == 0;
-#endif
-}
-
-static bool pp_log_file_truncate(FILE *file, uint64_t size) {
-#if PARTOUT_WINDOWS
-    return size <= INT64_MAX && _chsize_s(_fileno(file), (int64_t)size) == 0;
-#else
-    const off_t length = (off_t)size;
-    return length >= 0 && (uint64_t)length == size && ftruncate(fileno(file), length) == 0;
 #endif
 }
 
@@ -96,9 +77,9 @@ FILE *pp_log_open(const char *path, uint64_t *size) {
     const bool created = pp_file_create_directories(directory);
     pp_free(directory);
     if (!created) return NULL;
-    FILE *file = pp_file_open(path, "wb", true);
+    FILE *file = pp_file_open(path, "ab");
     if (!file) return NULL;
-    /* Do not retain unacknowledged bytes in a CRT buffer after a failed write. */
+    /* Report write failures without leaving buffered bytes to retry on close. */
     if (setvbuf(file, NULL, _IONBF, 0) != 0) goto failure;
     const int64_t length = pp_log_file_size(file);
     if (length < 0) goto failure;
@@ -109,19 +90,12 @@ failure:
     return NULL;
 }
 
-bool pp_log_write(FILE *file, const uint8_t *record, size_t count, uint64_t *offset) {
-    if (*offset > INT64_MAX || count > (uint64_t)INT64_MAX - *offset) return false;
-    const uint64_t end = *offset + count;
-    clearerr(file);
-    if (!pp_log_file_seek(file, *offset)) return false;
-    if (pp_file_write(file, record, count) != count || fflush(file) != 0) return false;
-    if (!pp_log_file_truncate(file, end)) return false;
-    *offset = end;
-    return true;
+bool pp_log_write(FILE *file, const uint8_t *record, size_t count) {
+    return pp_file_write(file, record, count) == count && fflush(file) == 0;
 }
 
 bool pp_log_reset(const char *path) {
-    FILE *file = pp_file_open(path, "wb", false);
+    FILE *file = pp_file_open(path, "wb");
     return file && pp_file_close(file) == 0;
 }
 

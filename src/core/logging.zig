@@ -395,7 +395,6 @@ pub const LocalLogger = struct {
     history: std.ArrayList(api.LogLine) = .empty,
     history_bytes: usize = 0,
     path: ?[]u8 = null,
-    file_offset: u64 = 0,
 
     pub const Options = api.LogOptions;
 
@@ -432,7 +431,6 @@ pub const LocalLogger = struct {
         const path_z = try filePath(self.allocator, path);
         defer self.allocator.free(path_z);
         if (!portable_c.pp_log_reset(path_z)) return error.InputOutput;
-        self.file_offset = 0;
     }
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
@@ -562,7 +560,8 @@ pub const LocalLogger = struct {
     }
 
     /// The file and its archives are exclusively owned by this logger. Successful
-    /// records leave the queue; retries overwrite from the last acknowledged offset.
+    /// records leave the queue; failed records remain pending. A failed append may
+    /// leave partial bytes, so a later flush can duplicate part or all of a record.
     /// This does not guarantee durability across process crashes or power loss.
     pub fn flushFile(self: *LocalLogger, writer: FileWriter, path: []const u8) !void {
         const path_z = try filePath(self.allocator, path);
@@ -579,10 +578,7 @@ pub const LocalLogger = struct {
             errdefer self.allocator.free(owned_path);
             if (self.path) |previous| self.allocator.free(previous);
             self.path = owned_path;
-            self.file_offset = size;
         }
-        // Diagnostics may delete or truncate the current file between flushes.
-        self.file_offset = @min(self.file_offset, size);
         defer portable_c.pp_log_prune(path_z, self.options.max_age);
         var written: usize = 0;
         defer {
@@ -591,17 +587,16 @@ pub const LocalLogger = struct {
         }
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
-            if (self.file_offset > 0 and (self.file_offset >= self.options.max_size or text.len > self.options.max_size - self.file_offset)) {
+            if (size > 0 and (size >= self.options.max_size or text.len > self.options.max_size - size)) {
                 const closed = portable_c.pp_file_close(file);
                 file_open = false;
                 if (closed != 0 or !portable_c.pp_log_rotate(path_z)) return error.InputOutput;
-                self.file_offset = 0;
                 file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
                 file_open = true;
             }
-            const end = try std.math.add(u64, self.file_offset, text.len);
-            try writer.write(file, text, self.file_offset);
-            self.file_offset = end;
+            const end = try std.math.add(u64, size, text.len);
+            try writer.write(file, text);
+            size = end;
             self.pending_bytes -= text.len;
             self.allocator.free(text);
             written += 1;
@@ -614,12 +609,11 @@ fn filePath(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
     return allocator.dupeSentinel(u8, path, 0);
 }
 
-/// File mutation boundary, injectable to verify retry/acknowledgement behavior.
+/// File mutation boundary, injectable to verify failed flushes.
 pub const FileWriter = struct {
-    write: *const fn (*portable_c.FILE, []const u8, u64) error{InputOutput}!void = writeDefault,
+    write: *const fn (*portable_c.FILE, []const u8) error{InputOutput}!void = writeDefault,
 
-    pub fn writeDefault(file: *portable_c.FILE, bytes: []const u8, offset: u64) error{InputOutput}!void {
-        var end = offset;
-        if (!portable_c.pp_log_write(file, bytes.ptr, bytes.len, &end)) return error.InputOutput;
+    pub fn writeDefault(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+        if (!portable_c.pp_log_write(file, bytes.ptr, bytes.len)) return error.InputOutput;
     }
 };

@@ -5,15 +5,11 @@
  */
 
 #include "portable/file.h"
-#include <fcntl.h>
-#include <sys/stat.h>
 #if PARTOUT_WINDOWS
 #include <Windows.h>
-#include <io.h>
 #include <pathcch.h>
-#include <share.h>
 #else
-#include <unistd.h>
+#include <sys/stat.h>
 #endif
 
 #if PARTOUT_WINDOWS
@@ -40,32 +36,7 @@ void pp_file_windows_path_free(wchar_t *path) {
 }
 #endif
 
-FILE *pp_file_open(const char *path, const char *mode, bool preserve_contents) {
-    /* fdopen does not truncate; omit append mode to allow positional writes. */
-    if (preserve_contents) {
-        if (strcmp(mode, "wb") != 0) {
-            errno = EINVAL;
-            return NULL;
-        }
-#if PARTOUT_WINDOWS
-        wchar_t *wide_path = pp_file_windows_path_create(path);
-        if (!wide_path) return NULL;
-        int fd = -1;
-        const errno_t error = _wsopen_s(&fd, wide_path,
-            _O_WRONLY | _O_CREAT | _O_BINARY | _O_NOINHERIT,
-            _SH_DENYNO, _S_IREAD | _S_IWRITE);
-        pp_file_windows_path_free(wide_path);
-        if (error != 0) return NULL;
-        FILE *file = _fdopen(fd, "wb");
-        if (!file) _close(fd);
-#else
-        const int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
-        if (fd < 0) return NULL;
-        FILE *file = fdopen(fd, "wb");
-        if (!file) close(fd);
-#endif
-        return file;
-    }
+FILE *pp_file_open(const char *path, const char *mode) {
 #if PARTOUT_WINDOWS
     wchar_t *wide_path = pp_file_windows_path_create(path);
     wchar_t *wide_mode = pp_windows_string_create(mode);
@@ -115,7 +86,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
         path = joined_path;
     }
 
-    file = pp_file_open(path, "rb", false);
+    file = pp_file_open(path, "rb");
     if (!file) goto failure;
     pp_free(joined_path);
     joined_path = NULL;

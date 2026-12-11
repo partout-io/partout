@@ -747,9 +747,9 @@ test "local logger rejects invalid bounds and oversized records without mutation
 
 test "partial flush acknowledges only complete records and preserves order" {
     const Fault = struct {
-        fn write(file: *portable_c.FILE, bytes: []const u8, offset: u64) error{InputOutput}!void {
-            try logging.FileWriter.writeDefault(file, bytes, offset);
-            if (offset > 0) return error.InputOutput;
+        fn write(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+            if (std.mem.eql(u8, bytes, "two\n")) return error.InputOutput;
+            try logging.FileWriter.writeDefault(file, bytes);
         }
     };
     var tmp = std.testing.tmpDir(.{ .iterate = true });
@@ -772,15 +772,15 @@ test "partial flush acknowledges only complete records and preserves order" {
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
 }
 
-test "directory flush retries partial and unacknowledged writes across calls" {
+test "directory flush preserves partial appends when retrying failed records" {
     const Fault = struct {
-        fn write(file: *portable_c.FILE, bytes: []const u8, offset: u64) error{InputOutput}!void {
-            try logging.FileWriter.writeDefault(file, bytes[0..@min(5, bytes.len)], offset);
+        fn write(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+            try logging.FileWriter.writeDefault(file, bytes[0..@min(5, bytes.len)]);
             return error.InputOutput;
         }
 
-        fn unacknowledgedWrite(file: *portable_c.FILE, bytes: []const u8, offset: u64) error{InputOutput}!void {
-            try logging.FileWriter.writeDefault(file, bytes, offset);
+        fn unacknowledgedWrite(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+            try logging.FileWriter.writeDefault(file, bytes);
             return error.InputOutput;
         }
     };
@@ -811,7 +811,11 @@ test "directory flush retries partial and unacknowledged writes across calls" {
             try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
             const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
             defer std.testing.allocator.free(contents);
-            try std.testing.expectEqualStrings(if (rotate) "retry\n" else "before\nretry\n", contents);
+            const expected = if (partial)
+                (if (rotate) "retryretryretry\n" else "before\nretryretryretry\n")
+            else
+                (if (rotate) "retry\nretry\nretry\n" else "before\nretry\nretry\nretry\n");
+            try std.testing.expectEqualStrings(expected, contents);
 
             const other_path = try std.fs.path.join(std.testing.allocator, &.{ std.fs.path.dirname(path).?, "other", "tunnel.log" });
             defer std.testing.allocator.free(other_path);
