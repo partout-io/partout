@@ -60,6 +60,9 @@ jobs:
         with:
           arch: ${{ env.ARCH }}
       - uses: partout-io/setup-zig@main
+      - name: Run Zig/WinRT tests
+        shell: pwsh
+        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
       - name: Build WinRT tests
         shell: pwsh
         run: |
@@ -77,10 +80,6 @@ jobs:
       - name: Verify output
         shell: pwsh
         run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
-      - name: Run WinRT/Zig tests
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
 
   wintun:
     name: Windows Wintun
