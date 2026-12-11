@@ -49,10 +49,75 @@ const ClearingAllocator = struct {
     }
 };
 
+// In-memory ABI peers exercise the Windows adapter without native sockets.
+// POSIX continues to use real UDP sockets in the same routing test.
+const CallbackPeer = struct {
+    const abi = source.ffi.io;
+    peers: []CallbackPeer = &.{},
+    capability: abi.partout_transport = undefined,
+    port: u16 = 0,
+    callback: abi.partout_transport_receive = null,
+    context: ?*anyopaque = null,
+
+    fn socket(self: *CallbackPeer) !*io.SocketWrapper {
+        if (comptime !source.net.uses_winrt) {
+            return (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })) orelse error.SocketFailed;
+        }
+        self.capability = .{
+            .context = self,
+            .release = release,
+            .subscribe = subscribe,
+            .@"resume" = resumeReads,
+            .stop = stop,
+            .write = write,
+            .local_address = address,
+            .unconnected = true,
+        };
+        return try io.SocketWrapper.wrap(std.testing.allocator, &self.capability);
+    }
+    fn release(raw: ?*anyopaque) callconv(.c) void {
+        _ = subscribe(raw, null, null);
+    }
+    fn subscribe(raw: ?*anyopaque, callback: abi.partout_transport_receive, context: ?*anyopaque) callconv(.c) bool {
+        const self: *CallbackPeer = @ptrCast(@alignCast(raw.?));
+        if (callback != null and self.callback != null) return false;
+        self.callback = callback;
+        self.context = context;
+        return true;
+    }
+    fn resumeReads(_: ?*anyopaque) callconv(.c) bool {
+        return true;
+    }
+    fn stop(_: ?*anyopaque) callconv(.c) void {}
+    fn address(raw: ?*anyopaque, out: [*c]abi.partout_socket_address) callconv(.c) bool {
+        const self: *CallbackPeer = @ptrCast(@alignCast(raw.?));
+        out.* = std.mem.zeroes(abi.partout_socket_address);
+        out.*.family = 4;
+        out.*.address[0] = 127;
+        out.*.address[3] = 1;
+        out.*.port = self.port;
+        return true;
+    }
+    fn write(raw: ?*anyopaque, bytes: [*c]const u8, size: usize, destination: [*c]const abi.partout_socket_address) callconv(.c) i32 {
+        const self: *CallbackPeer = @ptrCast(@alignCast(raw.?));
+        if (destination == null) return -1;
+        var from: abi.partout_socket_address = undefined;
+        _ = address(raw, &from);
+        for (self.peers) |*peer| {
+            if (peer.port != destination.*.port) continue;
+            const callback = peer.callback orelse return -1;
+            _ = callback(peer.context, bytes, size, &from, 0);
+            return 0;
+        }
+        return -1;
+    }
+};
+
 test "WireGuard passive UDP preserves multiple peer sources and reply destinations" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
+    var native_peers: [3]CallbackPeer = .{ .{ .port = 12000 }, .{}, .{} };
+    for (&native_peers) |*peer| peer.peers = &native_peers;
+    var next_port: u16 = 12001;
     var clearing = ClearingAllocator{ .arena = .init(std.testing.allocator) };
     defer clearing.arena.deinit();
     var receiver = try bridge.PassiveIO.init(Completion.finish);
@@ -60,7 +125,7 @@ test "WireGuard passive UDP preserves multiple peer sources and reply destinatio
     defer receiver.deinit();
     var peers: [2]bridge.PassiveIO = .{ try .init(Completion.finish), try .init(Completion.finish) };
     defer for (&peers) |*peer| peer.deinit();
-    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })).?;
+    const socket = try native_peers[0].socket();
     receiver.replaceLink(socket.linkDescriptor());
     var endpoint = std.mem.zeroes(c.wg_endpoint);
     endpoint.family = 4;
@@ -74,7 +139,9 @@ test "WireGuard passive UDP preserves multiple peer sources and reply destinatio
     for ([_]usize{ 0, 1, 0 }) |index| {
         const peer = &peers[index];
         peer.allocator = std.testing.allocator;
-        const peer_socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })).?;
+        native_peers[index + 1].port = next_port;
+        next_port += 1;
+        const peer_socket = try native_peers[index + 1].socket();
         const new_port = (try peer_socket.linkDescriptor().localAddress()).port;
         if (index == 0) {
             try std.testing.expect(new_port != previous_port);
@@ -154,7 +221,7 @@ test "WireGuard passive initial transport allocation failure stays closed and re
     passive.allocator = failing.allocator();
     var failure = FailureRecorder{};
     passive.failure = .{ .ctx = &failure, .report = FailureRecorder.report };
-    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })).?;
+    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false, .winrt = source.mock.winrtCallbacks() })).?;
     passive.replaceLink(socket.linkDescriptor());
     try std.testing.expect(!passive.hasIO());
     try std.testing.expectEqual(@as(usize, 1), failure.calls);
@@ -168,7 +235,7 @@ test "WireGuard passive initial transport allocation failure stays closed and re
     try std.testing.expectEqual(@as(usize, 1), failure.calls);
     // Replacing the failed link is an explicit recovery, unlike activation.
     passive.allocator = std.testing.allocator;
-    const replacement = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })).?;
+    const replacement = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false, .winrt = source.mock.winrtCallbacks() })).?;
     passive.replaceLink(replacement.linkDescriptor());
     try std.testing.expect(passive.hasIO());
     try std.testing.expect(!passive.closed);

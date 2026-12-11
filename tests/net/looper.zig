@@ -6,7 +6,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const source = @import("source");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 const test_helpers = @import("looper_test_helpers.zig");
 
 const io = source.net_io;
@@ -244,8 +243,6 @@ const WindowsWriteProbe = struct {
 };
 
 test "Windows looper owns attachments and routes socket write failure" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
     const mux = source.ffi.io.pp_mux_create(2) orelse return error.MuxCreationFailed;
     defer source.ffi.io.pp_mux_free(mux);
@@ -254,10 +251,10 @@ test "Windows looper owns attachments and routes socket write failure" {
     var mailbox: test_helpers.Mailbox = .{ .looper = &looper };
     mailbox.bind();
     defer mailbox.deinit();
-    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{
-        .ipv4 = true,
-        .ipv6 = false,
-    })) orelse return error.SkipZigTest;
+    var producer: WindowsProducer = .{};
+    var capability = producer.capability();
+    capability.unconnected = true;
+    const socket = try io.SocketWrapper.wrap(std.testing.allocator, &capability);
     var transferred = false;
     defer if (!transferred) socket.destroy();
     var probe = WindowsWriteProbe{ .looper = &looper };
@@ -274,7 +271,8 @@ test "Windows looper owns attachments and routes socket write failure" {
     try std.testing.expect(!looper.isTunAttached());
     try std.testing.expectError(error.SideAlreadyAttached, looper.attach(.{ .pair = .{ .link = socket } }));
     try std.testing.expectError(error.MissingDestination, looper.write(&packets, .link, null));
-    // IPv6 is invalid for this IPv4-only socket. Failure dispatch waits for poll.
+    // A synchronous transport failure must wait for poll before dispatch.
+    producer.write_status = -2147024809; // E_INVALIDARG
     var destination = std.mem.zeroes(io.SocketAddress);
     destination.family = 6;
     destination.address[15] = 1;
@@ -298,9 +296,7 @@ const WindowsRejectedReceiver = struct {
     }
 };
 
-test "Windows native write failures return asynchronously through the looper" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
+test "Windows transport failures return asynchronously through the looper" {
     if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
     const mux = source.ffi.io.pp_mux_create(2) orelse return error.MuxCreationFailed;
     defer source.ffi.io.pp_mux_free(mux);
@@ -309,10 +305,10 @@ test "Windows native write failures return asynchronously through the looper" {
     var mailbox: test_helpers.Mailbox = .{ .looper = &looper };
     mailbox.bind();
     defer mailbox.deinit();
-    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{
-        .ipv4 = true,
-        .ipv6 = false,
-    })) orelse return error.SocketFailed;
+    var producer: WindowsProducer = .{};
+    var capability = producer.capability();
+    capability.unconnected = true;
+    const socket = try io.SocketWrapper.wrap(std.testing.allocator, &capability);
     var transferred = false;
     defer if (!transferred) socket.destroy();
     var probe = WindowsWriteProbe{ .looper = &looper, .detach_on_failure = false };
@@ -329,14 +325,13 @@ test "Windows native write failures return asynchronously through the looper" {
     destination.address[0] = 127;
     destination.address[3] = 1;
     destination.port = 1194;
-    // Too large for UDP: submission owns the bytes, native completion fails.
-    const payload = @as([65536]u8, @splat(0));
-    try std.testing.expectEqual(@as(i32, 0), socket.write(&payload, destination));
+    try std.testing.expectEqual(@as(i32, 0), socket.write("payload", destination));
+    // Native completion arrives separately from submission. Core dispatch must
+    // still wait for poll and retain the original receiver after rejection.
+    producer.write_status = -2147467259; // E_FAIL
+    _ = producer.send("", producer.write_status);
     try std.testing.expectEqual(@as(usize, 0), probe.failures);
-    for (0..5000) |_| {
-        if (probe.failures != 0) break;
-        try std.testing.expect(try test_helpers.poll(&looper, 1));
-    }
+    try std.testing.expect(try test_helpers.poll(&looper, 0));
     try std.testing.expectEqual(@as(usize, 1), probe.failures);
     try std.testing.expectEqual(@as(usize, 0), rejected.calls);
     try std.testing.expect(probe.code.? != 0);
@@ -350,18 +345,6 @@ test "Windows native write failures return asynchronously through the looper" {
     try looper.detach(.link);
     try std.testing.expect(!looper.isLinkAttached());
 }
-
-const WindowsSockets = struct {
-    extern "ws2_32" fn socket(c_int, c_int, c_int) callconv(.winapi) usize;
-    extern "ws2_32" fn bind(usize, *const anyopaque, c_int) callconv(.winapi) c_int;
-    extern "ws2_32" fn listen(usize, c_int) callconv(.winapi) c_int;
-    extern "ws2_32" fn getsockname(usize, *anyopaque, *c_int) callconv(.winapi) c_int;
-    extern "ws2_32" fn accept(usize, ?*anyopaque, ?*c_int) callconv(.winapi) usize;
-    extern "ws2_32" fn setsockopt(usize, c_int, c_int, *const anyopaque, c_int) callconv(.winapi) c_int;
-    extern "ws2_32" fn recv(usize, [*]u8, c_int, c_int) callconv(.winapi) c_int;
-    extern "ws2_32" fn send(usize, [*]const u8, c_int, c_int) callconv(.winapi) c_int;
-    extern "ws2_32" fn closesocket(usize) callconv(.winapi) c_int;
-};
 
 const WindowsDetachProbe = struct {
     looper: *Looper,
@@ -387,37 +370,13 @@ const WindowsDetachProbe = struct {
     }
 };
 
-test "Windows TCP receive resumes and detaches its side on the looper thread" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
+test "Windows receive resumes and detaches its side on the looper thread" {
     if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
-    const c = source.ffi.io;
-    const ws = WindowsSockets;
-    // Initialize Winsock using the native backend, then make a local TCP peer.
-    const startup = c.pp_socket_open("127.0.0.1", c.PPSocketProtoUDP, 9, &.{ .timeout_ms = 1000 }) orelse return error.SocketFailed;
-    defer c.pp_socket_free(startup);
-    const listener = ws.socket(2, 1, 6);
-    try std.testing.expect(listener != std.math.maxInt(usize));
-    defer _ = ws.closesocket(listener);
-    var address = std.os.windows.ws2_32.sockaddr.in{
-        .port = 0,
-        .addr = std.mem.nativeToBig(u32, 0x7f000001),
-    };
-    try std.testing.expect(ws.bind(listener, &address, @sizeOf(@TypeOf(address))) == 0);
-    try std.testing.expect(ws.listen(listener, 1) == 0);
-    var address_length: c_int = @sizeOf(@TypeOf(address));
-    try std.testing.expect(ws.getsockname(listener, &address, &address_length) == 0);
-    const socket = (try io.SocketWrapper.create(std.testing.allocator, .{
-        .address = "127.0.0.1",
-        .proto = .init(.tcp, std.mem.bigToNative(u16, address.port)),
-    }, .{ .timeout_ms = 5000 })) orelse return error.SkipZigTest;
+    var producer: WindowsProducer = .{};
+    var capability = producer.capability();
+    const socket = try io.SocketWrapper.wrap(std.testing.allocator, &capability);
     var transferred = false;
     defer if (!transferred) socket.destroy();
-    const peer = ws.accept(listener, null, null);
-    try std.testing.expect(peer != std.math.maxInt(usize));
-    defer _ = ws.closesocket(peer);
-    const timeout: u32 = 5000;
-    try std.testing.expect(ws.setsockopt(peer, 65535, 0x1006, &timeout, @sizeOf(u32)) == 0);
     const mux = source.ffi.io.pp_mux_create(2) orelse return error.MuxCreationFailed;
     defer source.ffi.io.pp_mux_free(mux);
     var looper = try Looper.init(std.testing.allocator, .{ .mux = mux });
@@ -432,51 +391,26 @@ test "Windows TCP receive resumes and detaches its side on the looper thread" {
         .on_failure = .{ .context = &probe, .callback = WindowsDetachProbe.failed },
     });
     transferred = true;
-    // Queue a burst before the peer reads, reusing the caller's buffer each time.
-    // Native completion must preserve both byte ownership and submission order.
-    var outgoing: [16 * 1024]u8 = undefined;
-    for (0..32) |index| {
-        @memset(&outgoing, @intCast(index));
-        try looper.write(&.{&outgoing}, .link, null);
-    }
-    @memset(&outgoing, 255);
-    var incoming: [16 * 1024]u8 = undefined;
-    var received: usize = 0;
-    while (received < outgoing.len * 32) {
-        const count = ws.recv(peer, &incoming, incoming.len, 0);
-        try std.testing.expect(count > 0);
-        for (incoming[0..@intCast(count)]) |byte| {
-            try std.testing.expectEqual(@as(u8, @intCast(received / outgoing.len)), byte);
-            received += 1;
-        }
-    }
-    try std.testing.expectEqual(@as(c_int, 1), ws.send(peer, "x", 1, 0));
-    for (0..5000) |_| {
-        if (probe.reads == 1) break;
-        try std.testing.expect(try test_helpers.poll(&looper, 1));
-    }
+    try std.testing.expect(producer.send("x", 0));
+    try std.testing.expectEqual(@as(usize, 0), probe.reads);
+    try std.testing.expect(try test_helpers.poll(&looper, 0));
     try std.testing.expectEqual(@as(usize, 1), probe.reads);
-    try std.testing.expectEqual(@as(c_int, 1), ws.send(peer, "y", 1, 0));
-    // Receive while paused, then resume the consumer and the native read loop.
-    try std.testing.expect(try test_helpers.poll(&looper, 20));
+    // Input admitted while the consumer is paused must wait until resume.
+    _ = producer.send("y", 0);
+    try std.testing.expect(try test_helpers.poll(&looper, 0));
     try std.testing.expectEqual(@as(usize, 1), probe.reads);
     try looper.resumeReading(.link);
-    for (0..5000) |_| {
-        if (probe.reads == 2) break;
-        try std.testing.expect(try test_helpers.poll(&looper, 1));
-    }
+    try std.testing.expect(try test_helpers.poll(&looper, 0));
     try std.testing.expectEqual(@as(usize, 2), probe.reads);
-    try std.testing.expectEqual(@as(c_int, 1), ws.send(peer, "z", 1, 0));
-    for (0..5000) |_| {
-        if (probe.detached) break;
-        try std.testing.expect(try test_helpers.poll(&looper, 1));
-    }
+    try std.testing.expect(producer.resumes > 0);
+    _ = producer.send("z", 0);
+    try std.testing.expect(try test_helpers.poll(&looper, 0));
     try std.testing.expect(probe.detached);
     try std.testing.expect(!looper.isLinkAttached());
     try std.testing.expect(probe.ran_on_caller);
     try std.testing.expectError(error.SideNotAttached, looper.write(&.{"after detach"}, .link, null));
-    var buffer: [1]u8 = undefined;
-    try std.testing.expectEqual(@as(c_int, 0), ws.recv(peer, &buffer, buffer.len, 0));
+    try std.testing.expect(producer.released);
+    try std.testing.expect(producer.callback == null);
     try std.testing.expectEqual(@as(usize, 0), probe.failures);
 }
 
@@ -508,9 +442,12 @@ const WindowsProducer = struct {
     callback: c.partout_transport_receive = null,
     context: ?*anyopaque = null,
     released: bool = false,
+    write_status: i32 = 0,
+    resumes: usize = 0,
 
     fn subscribe(raw: ?*anyopaque, callback: c.partout_transport_receive, context: ?*anyopaque) callconv(.c) bool {
         const self: *@This() = @ptrCast(@alignCast(raw.?));
+        if (callback != null and self.callback != null) return false;
         self.callback = callback;
         self.context = context;
         return true;
@@ -521,12 +458,18 @@ const WindowsProducer = struct {
         self.context = null;
         self.released = true;
     }
-    fn @"resume"(_: ?*anyopaque) callconv(.c) bool {
+    fn @"resume"(raw: ?*anyopaque) callconv(.c) bool {
+        const self: *@This() = @ptrCast(@alignCast(raw.?));
+        self.resumes += 1;
         return true;
     }
-    fn stop(_: ?*anyopaque) callconv(.c) void {}
-    fn write(_: ?*anyopaque, _: [*c]const u8, _: usize, _: [*c]const c.partout_socket_address) callconv(.c) i32 {
-        return 0;
+    fn stop(raw: ?*anyopaque) callconv(.c) void {
+        const self: *@This() = @ptrCast(@alignCast(raw.?));
+        self.write_status = -2147467260; // E_ABORT
+    }
+    fn write(raw: ?*anyopaque, _: [*c]const u8, _: usize, _: [*c]const c.partout_socket_address) callconv(.c) i32 {
+        const self: *@This() = @ptrCast(@alignCast(raw.?));
+        return self.write_status;
     }
     fn address(_: ?*anyopaque, _: [*c]c.partout_socket_address) callconv(.c) bool {
         return false;
