@@ -142,7 +142,7 @@ pub const DaemonRuntime = struct {
         bindings: ?*const partout_c.partout_daemon_bindings,
     ) RuntimeError!*DaemonRuntime {
         const platform_options = try platformOptions(bindings);
-        if (!portable_c.pp_file_create_directory(options.cache_dir.ptr))
+        if (!portable_c.pp_file_create_directories(options.cache_dir.ptr))
             return error.CacheDirectory;
 
         const self = try allocator.create(DaemonRuntime);

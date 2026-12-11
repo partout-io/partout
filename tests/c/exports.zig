@@ -20,10 +20,10 @@ test "portable filesystem creates nested directories" {
     );
     defer allocator.free(nested);
 
-    try std.testing.expect(portable_c.pp_file_create_directory(nested.ptr));
+    try std.testing.expect(portable_c.pp_file_create_directories(nested.ptr));
     const directory = try tmp.dir.openDir(std.testing.io, "first/second", .{});
     directory.close(std.testing.io);
-    try std.testing.expect(portable_c.pp_file_create_directory(nested.ptr));
+    try std.testing.expect(portable_c.pp_file_create_directories(nested.ptr));
 }
 
 test "portable clock returns Unix time" {

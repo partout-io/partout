@@ -54,7 +54,7 @@ FILE *pp_log_open(const char *path, uint64_t *size) {
     if (!path[0]) return NULL;
     char *directory = pp_log_directory(path);
     if (!directory) return NULL;
-    const bool created = pp_file_create_directory(directory);
+    const bool created = pp_file_create_directories(directory);
     pp_free(directory);
     if (!created) return NULL;
     FILE *file = pp_file_open(path, "r+b");

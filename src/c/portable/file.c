@@ -125,7 +125,7 @@ static bool pp_file_is_directory(const char *path) {
 #endif
 }
 
-static bool pp_file_create_single_directory(const char *path) {
+static bool pp_file_create_directory(const char *path) {
 #if PARTOUT_WINDOWS
     wchar_t *wide_path = pp_windows_path(path);
     if (!wide_path) return false;
@@ -151,11 +151,11 @@ static bool pp_file_is_separator(char value) {
 #endif
 }
 
-bool pp_file_create_directory(const char *path) {
+bool pp_file_create_directories(const char *path) {
     if (!path || path[0] == '\0') return false;
     /* Try the target first: its parent may be writable even when inspecting
      * ancestors is restricted (for example, in a Windows AppContainer). */
-    if (pp_file_create_single_directory(path)) return true;
+    if (pp_file_create_directory(path)) return true;
 
     const size_t path_length = strlen(path);
     char *mutable_path = malloc(path_length + 1);
@@ -183,14 +183,14 @@ bool pp_file_create_directory(const char *path) {
 #endif
         const char separator = *cursor;
         *cursor = '\0';
-        if (!pp_file_create_single_directory(mutable_path)) {
+        if (!pp_file_create_directory(mutable_path)) {
             pp_free(mutable_path);
             return false;
         }
         *cursor = separator;
     }
 
-    const bool created = pp_file_create_single_directory(mutable_path);
+    const bool created = pp_file_create_directory(mutable_path);
     pp_free(mutable_path);
     return created;
 }
