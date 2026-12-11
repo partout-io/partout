@@ -12,8 +12,10 @@
 #pragma clang assume_nonnull begin
 #endif
 
-/* UTF-8 paths. Streams are owned by the caller and closed with pp_file_close(). */
-FILE *_Nullable pp_file_open(const char *path, const char *mode);
+/* UTF-8 paths. Streams are owned by the caller and closed with pp_file_close().
+ * Uses standard fopen modes. preserve_contents is supported only with "wb":
+ * create if missing, otherwise keep contents, without forcing append. */
+FILE *_Nullable pp_file_open(const char *path, const char *mode, bool preserve_contents);
 /* Close the stream, returning zero on success or EOF on failure.
  * The stream is invalid after this call, even on failure. */
 int pp_file_close(FILE *file);

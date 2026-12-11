@@ -88,7 +88,7 @@ test "portable file removal supports long Unicode paths" {
     try std.testing.expect(portable_c.pp_file_create_directories(directory));
     const path = try allocator.printSentinel("{s}/证书.pem", .{directory}, 0);
     defer allocator.free(path);
-    const file = portable_c.pp_file_open(path, "wb") orelse return error.TestUnexpectedResult;
+    const file = portable_c.pp_file_open(path, "wb", false) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
     _ = try std.Io.Dir.cwd().statFile(std.testing.io, path, .{});
     try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_remove(path));
@@ -137,6 +137,38 @@ test "portable log supports long relative Unicode paths" {
     try std.testing.expect(portable_c.pp_log_reset(path));
 }
 
+test "portable log opens write-only files without truncating or forcing append" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "current.log", .data = "before\nstale-tail" });
+    const original = try tmp.dir.openFile(std.testing.io, "current.log", .{ .mode = .read_write });
+    defer original.close(std.testing.io);
+    if (builtin.os.tag != .windows) {
+        try original.setPermissions(std.testing.io, .fromMode(0o200));
+    }
+    defer if (builtin.os.tag != .windows) {
+        original.setPermissions(std.testing.io, .fromMode(0o600)) catch {};
+    };
+    const path = try allocator.printSentinel(".zig-cache/tmp/{s}/current.log", .{tmp.sub_path}, 0);
+    defer allocator.free(path);
+    var offset: u64 = 0;
+    {
+        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        defer _ = portable_c.pp_file_close(file);
+        try std.testing.expectEqual(@as(u64, 17), offset);
+        offset = 7;
+        try std.testing.expect(portable_c.pp_log_write(file, "new\n", 4, &offset));
+        try std.testing.expectEqual(@as(u64, 11), offset);
+    }
+    if (builtin.os.tag != .windows) {
+        try original.setPermissions(std.testing.io, .fromMode(0o600));
+    }
+    const contents = try tmp.dir.readFileAlloc(std.testing.io, "current.log", allocator, .limited(100));
+    defer allocator.free(contents);
+    try std.testing.expectEqualStrings("before\nnew\n", contents);
+}
+
 test "portable log records retry at acknowledged offsets and reset" {
     const allocator = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
@@ -162,7 +194,7 @@ test "portable log records retry at acknowledged offsets and reset" {
     defer portable_c.pp_free(text);
     try std.testing.expectEqualStrings("one\ntwo\n", std.mem.span(text));
     {
-        const read_only = portable_c.pp_file_open(path, "rb") orelse return error.TestUnexpectedResult;
+        const read_only = portable_c.pp_file_open(path, "rb", false) orelse return error.TestUnexpectedResult;
         defer _ = portable_c.pp_file_close(read_only);
         var failed_offset: u64 = 0;
         try std.testing.expect(!portable_c.pp_log_write(read_only, "fail", 4, &failed_offset));

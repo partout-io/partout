@@ -1119,7 +1119,7 @@ char *pp_openssl_tls_ca_md5(const pp_tls tls) {
     uint8_t md[16];
     unsigned int len;
 
-    FILE *pem = pp_file_open(tls->opt->ca_path, "r");
+    FILE *pem = pp_file_open(tls->opt->ca_path, "r", false);
     if (!pem) {
         goto failure;
     }

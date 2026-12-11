@@ -12,7 +12,7 @@
 #endif
 
 /* The caller exclusively owns the active log and its archives.
- * Open/create a log and its parents without truncating, returning its size.
+ * Open/create a log write-only and its parents without truncating, returning its size.
  * The unbuffered stream belongs to the caller; close it with pp_file_close(). */
 FILE *_Nullable pp_log_open(const char *path, uint64_t *size);
 
