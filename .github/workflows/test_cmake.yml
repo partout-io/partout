@@ -102,3 +102,6 @@ jobs:
       - name: Run Wintun tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
+      - name: Run Zig/Wintun tests
+        shell: pwsh
+        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwintun=true
