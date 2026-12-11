@@ -6,7 +6,6 @@
 
 #include "portable/file.h"
 #include "portable/log.h"
-#include <ctype.h>
 #if PARTOUT_WINDOWS
 #include <Windows.h>
 #else
@@ -48,7 +47,7 @@ static bool pp_log_file_rename(const char *from, const char *to) {
 #endif
 }
 
-static char *pp_log_path(const char *directory, const char *name) {
+static char *pp_log_path(const char *name, const char *directory) {
     const size_t directory_length = strlen(directory);
     const char last = directory_length ? directory[directory_length - 1] : '\0';
     const char *separator = last == '/' ? "" : "/";
@@ -62,10 +61,30 @@ static char *pp_log_path(const char *directory, const char *name) {
     return path;
 }
 
+static bool pp_log_is_archive(const char *basename, const char *name) {
+    const size_t length = strlen(basename);
+    if (strncmp(name, basename, length) != 0 || name[length] != '.') return false;
+    const char *timestamp = name + length + 1;
+    const char *digits = timestamp;
+    if (*digits == '-' || *digits == '+') ++digits;
+    if (*digits < '0' || *digits > '9') return false;
+    errno = 0;
+    char *end;
+    (void)strtoll(timestamp, &end, 10);
+    return errno != ERANGE && *end == '.' && end[1] != '\0';
+}
+
+static void pp_log_delete_archive(const char *directory, const char *name) {
+    char *path = pp_log_path(name, directory);
+    if (!path) return;
+    (void)pp_file_remove(path);
+    pp_free(path);
+}
+
 FILE *pp_log_open(const char *basename, const char *directory, uint64_t *size) {
     if (!basename[0]) return NULL;
     if (!pp_file_create_directories(directory)) return NULL;
-    char *path = pp_log_path(directory, basename);
+    char *path = pp_log_path(basename, directory);
     if (!path) return NULL;
     FILE *file = pp_file_open(path, "ab");
     pp_free(path);
@@ -87,7 +106,7 @@ bool pp_log_append(FILE *file, const uint8_t *record, size_t count) {
 
 bool pp_log_reset(const char *basename, const char *directory) {
     if (!basename[0]) return false;
-    char *path = pp_log_path(directory, basename);
+    char *path = pp_log_path(basename, directory);
     if (!path) return false;
     FILE *file = pp_file_open(path, "wb");
     pp_free(path);
@@ -96,7 +115,7 @@ bool pp_log_reset(const char *basename, const char *directory) {
 
 bool pp_log_rotate(const char *basename, const char *directory, const char *uuid) {
     if (!basename[0]) return false;
-    char *path = pp_log_path(directory, basename);
+    char *path = pp_log_path(basename, directory);
     if (!path) return false;
     const uint32_t timestamp = pp_time_unix_seconds();
     const int length = snprintf(NULL, 0, "%s.%u.%s", path, (unsigned)timestamp, uuid);
@@ -113,34 +132,6 @@ failure:
     return false;
 }
 
-static bool pp_log_is_archive(const char *name, const char *basename) {
-    const size_t length = strlen(basename);
-    if (strncmp(name, basename, length) != 0 || name[length] != '.') return false;
-    const char *timestamp = name + length + 1;
-    const char *digits = timestamp;
-    if (*digits == '-' || *digits == '+') ++digits;
-    if (*digits < '0' || *digits > '9') return false;
-    errno = 0;
-    char *end;
-    (void)strtoll(timestamp, &end, 10);
-    if (errno == ERANGE || *end != '.') return false;
-    const char *uuid = end + 1;
-    if (strlen(uuid) != 36) return false;
-    for (size_t i = 0; i < 36; ++i) {
-        if (i == 8 || i == 13 || i == 18 || i == 23) {
-            if (uuid[i] != '-') return false;
-        } else if (!isxdigit((unsigned char)uuid[i])) return false;
-    }
-    return true;
-}
-
-static void pp_log_delete_archive(const char *directory, const char *name) {
-    char *path = pp_log_path(directory, name);
-    if (!path) return;
-    (void)pp_file_remove(path);
-    pp_free(path);
-}
-
 void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_seconds) {
     if (!max_age_seconds || max_age_seconds > INT64_MAX) return;
     const uint32_t now = pp_time_unix_seconds();
@@ -148,7 +139,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
     const int64_t cutoff = (int64_t)now - (int64_t)max_age_seconds;
     if (!basename[0]) return;
 #if PARTOUT_WINDOWS
-    char *pattern = pp_log_path(directory, "*");
+    char *pattern = pp_log_path("*", directory);
     if (!pattern) return;
     wchar_t *wide = pp_file_windows_path_create(pattern);
     pp_free(pattern);
@@ -162,7 +153,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
         if (pp_log_windows_unix_time(entry.ftLastWriteTime) >= cutoff) continue;
         char name[4 * MAX_PATH];
         if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
-                               name, sizeof(name), NULL, NULL) && pp_log_is_archive(name, basename)) {
+                               name, sizeof(name), NULL, NULL) && pp_log_is_archive(basename, name)) {
             pp_log_delete_archive(directory, name);
         }
     } while (FindNextFileW(handle, &entry));
@@ -172,7 +163,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
     if (!dir) return;
     struct dirent *entry;
     while ((entry = readdir(dir))) {
-        if (!pp_log_is_archive(entry->d_name, basename)) continue;
+        if (!pp_log_is_archive(basename, entry->d_name)) continue;
         struct stat status;
         if (fstatat(dirfd(dir), entry->d_name, &status, AT_SYMLINK_NOFOLLOW) == 0 &&
             S_ISREG(status.st_mode) && (int64_t)status.st_mtime < cutoff) {

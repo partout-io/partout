@@ -264,12 +264,14 @@ test "portable log rotation and retention preserve unrelated files" {
     }
     try std.testing.expect(portable_c.pp_log_reset(basename, directory));
     const unrelated = "other.log.1.12345678-1234-4234-8234-123456789ABC";
-    const malformed = "tunnel.log.1.not-a-uuid";
+    const malformed = "tunnel.log.not-a-timestamp.suffix";
+    const arbitrary_suffix = "tunnel.log.1.not-a-uuid";
+    const empty_suffix = "tunnel.log.1.";
     const recent = "tunnel.log.1.12345678-1234-4234-8234-123456789ABC";
-    for ([_][]const u8{ unrelated, malformed, recent }) |name| {
+    for ([_][]const u8{ unrelated, malformed, arbitrary_suffix, empty_suffix, recent }) |name| {
         try tmp.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = "keep" });
     }
-    for ([_][]const u8{ unrelated, malformed }) |name| {
+    for ([_][]const u8{ unrelated, malformed, arbitrary_suffix, empty_suffix }) |name| {
         const old = try tmp.dir.openFile(std.testing.io, name, .{ .mode = .read_write });
         defer old.close(std.testing.io);
         try old.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
@@ -282,7 +284,8 @@ test "portable log rotation and retention preserve unrelated files" {
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
     portable_c.pp_log_prune(basename, directory, 3600);
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
-    for ([_][]const u8{ unrelated, malformed, recent, archive_directory, "tunnel.log" }) |name| {
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, arbitrary_suffix, .{}));
+    for ([_][]const u8{ unrelated, malformed, empty_suffix, recent, archive_directory, "tunnel.log" }) |name| {
         _ = try tmp.dir.statFile(std.testing.io, name, .{});
     }
 }
