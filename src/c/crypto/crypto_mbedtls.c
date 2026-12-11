@@ -15,6 +15,7 @@
 #endif
 #include <psa/crypto.h>
 #include "portable/common.h"
+#include "portable/file.h"
 #include "crypto/keys.h"
 #include "crypto_mbedtls_api.h"
 

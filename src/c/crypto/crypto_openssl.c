@@ -831,6 +831,7 @@ char *pp_openssl_key_decrypted_from_pem(const char *pem, const char *passphrase)
 #include <openssl/err.h>
 #include <stdio.h>
 #include "portable/common.h"
+#include "portable/file.h"
 #include "crypto/tls.h"
 #include "crypto_openssl.h"
 

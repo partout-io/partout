@@ -7,10 +7,11 @@
 #pragma once
 
 #include "portable/common.h"
-#include "portable/log.h"
 #include "dns.h"
 #include "portable/endian.h"
+#include "portable/file.h"
 #include "lib.h"
+#include "portable/log.h"
 #include "mux.h"
 #include "portable/network.h"
 #include "prng.h"

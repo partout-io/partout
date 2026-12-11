@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: GPL-3.0
  */
 
+#include "portable/file.h"
 #include "portable/log.h"
 #include "portable/prng.h"
 #include <ctype.h>
 #if PARTOUT_WINDOWS
 #include <Windows.h>
 #include <io.h>
-#include "portable/io_windows.h"
 #else
 #include <dirent.h>
 #include <fcntl.h>
@@ -122,8 +122,8 @@ bool pp_log_rotate(const char *path) {
     wchar_t *from = pp_windows_path(path);
     wchar_t *to = pp_windows_path(archive);
     const bool success = from && to && MoveFileW(from, to);
-    pp_free(from);
-    pp_free(to);
+    pp_windows_path_free(from);
+    pp_windows_path_free(to);
 #else
     const bool success = rename(path, archive) == 0;
 #endif
@@ -160,7 +160,7 @@ static void pp_log_delete_archive(const char *directory, const char *name) {
 #if PARTOUT_WINDOWS
     wchar_t *wide = pp_windows_path(path);
     if (wide) DeleteFileW(wide);
-    pp_free(wide);
+    pp_windows_path_free(wide);
 #else
     unlink(path);
 #endif
@@ -196,7 +196,7 @@ void pp_log_prune(const char *path, uint64_t max_age_seconds) {
     }
     WIN32_FIND_DATAW entry;
     HANDLE handle = FindFirstFileW(wide, &entry);
-    pp_free(wide);
+    pp_windows_path_free(wide);
     if (handle != INVALID_HANDLE_VALUE) {
         do {
             if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;

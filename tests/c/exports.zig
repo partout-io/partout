@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
+const builtin = @import("builtin");
 const source = @import("source");
 
 const ffi = source.ffi;
@@ -20,12 +21,53 @@ test "portable filesystem creates nested directories" {
     defer allocator.free(nested);
 
     try std.testing.expect(portable_c.pp_file_create_directory(nested.ptr));
-    try std.testing.expect(portable_c.pp_file_is_directory(nested.ptr));
+    const directory = try tmp.dir.openDir(std.testing.io, "first/second", .{});
+    directory.close(std.testing.io);
     try std.testing.expect(portable_c.pp_file_create_directory(nested.ptr));
 }
 
 test "portable clock returns Unix time" {
     try std.testing.expect(portable_c.pp_time_unix_seconds() > 0);
+}
+
+test "portable Windows paths support UNC and extended paths" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const cases = .{
+        .{ "C:/first/../second", "\\\\?\\C:\\second" },
+        .{ "//server/share/first/../second", "\\\\?\\UNC\\server\\share\\second" },
+        .{ "\\\\?\\C:\\second", "\\\\?\\C:\\second" },
+        .{ "\\\\?\\UNC\\server\\share\\second", "\\\\?\\UNC\\server\\share\\second" },
+    };
+    inline for (cases) |case| {
+        const path = portable_c.pp_windows_path(case[0]) orelse return error.TestUnexpectedResult;
+        defer portable_c.pp_windows_path_free(path);
+        try std.testing.expectEqualSlices(u16, std.unicode.utf8ToUtf16LeStringLiteral(case[1]), std.mem.span(path));
+    }
+    try std.testing.expect(portable_c.pp_windows_path("\xff") == null);
+}
+
+test "portable log supports long relative Unicode paths" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const segment: [140]u8 = @splat('x');
+    const path = try allocator.printSentinel(
+        ".zig-cache/tmp/{s}/{s}/{s}/日志/current.log",
+        .{ tmp.sub_path, segment, segment },
+        0,
+    );
+    defer allocator.free(path);
+    var offset: u64 = 0;
+    {
+        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        defer _ = portable_c.fclose(file);
+        try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6, &offset));
+    }
+    const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
+    defer portable_c.pp_free(text);
+    try std.testing.expectEqualStrings("saved\n", std.mem.span(text));
+    try std.testing.expect(portable_c.pp_log_rotate(path));
+    try std.testing.expect(portable_c.pp_log_reset(path));
 }
 
 test "portable log records retry at acknowledged offsets and reset" {
