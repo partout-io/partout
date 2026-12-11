@@ -1236,3 +1236,18 @@ test "ABI restart appends initialization and preserves the stopped session" {
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
     }
 }
+
+test "local logger persists rotates and resets" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_size = 4, .max_age = 1 }));
+    defer logger.deinit();
+    _ = try logger.append(.{ .level = .info, .message = "first", .timestamp_ms = 0 });
+    try logger.flushFile(.{}, path);
+    _ = try logger.append(.{ .level = .info, .message = "second", .timestamp_ms = 1 });
+    try logger.flushFile(.{}, path);
+    try logger.reset();
+    try std.testing.expectEqual(@as(u64, 0), (try tmp.dir.statFile(std.testing.io, "tunnel.log", .{})).size);
+}
