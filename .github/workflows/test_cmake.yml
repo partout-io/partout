@@ -1,4 +1,4 @@
-name: Test CMake Build
+name: Unit Tests (CMake)
 
 on:
   workflow_dispatch:
