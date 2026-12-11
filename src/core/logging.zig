@@ -290,9 +290,7 @@ fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
     log_dispatch.private_data = private_data;
     log_dispatch.generation +%= 1;
     if (reset) {
-        var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
-        defer threaded.deinit();
-        logger.reset(threaded.io()) catch return false;
+        logger.reset() catch return false;
     }
     return true;
 }
@@ -302,9 +300,7 @@ fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return false;
-    var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
-    defer threaded.deinit();
-    logger.flushFile(threaded.io(), std.mem.span(path)) catch return false;
+    logger.flushFile(.{}, std.mem.span(path)) catch return false;
     return true;
 }
 
@@ -401,10 +397,6 @@ pub const LocalLogger = struct {
     path: ?[]u8 = null,
     file_offset: u64 = 0,
 
-    const Format = struct {
-        const archive = "{s}.{d}.{s}";
-    };
-
     pub const Options = api.LogOptions;
 
     pub fn init(allocator: std.mem.Allocator, options: Options) !LocalLogger {
@@ -429,7 +421,7 @@ pub const LocalLogger = struct {
 
     /// Discards buffered records and truncates the active file, if known.
     /// A truncation failure is returned to the caller without retrying.
-    pub fn reset(self: *LocalLogger, io: std.Io) !void {
+    pub fn reset(self: *LocalLogger) !void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.clearRetainingCapacity();
         self.pending_bytes = 0;
@@ -437,8 +429,9 @@ pub const LocalLogger = struct {
         self.history.clearRetainingCapacity();
         self.history_bytes = 0;
         const path = self.path orelse return;
-        const file = try std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true });
-        defer file.close(io);
+        const path_z = try filePath(self.allocator, path);
+        defer self.allocator.free(path_z);
+        if (!portable_c.pp_log_reset(path_z)) return error.InputOutput;
         self.file_offset = 0;
     }
 
@@ -472,9 +465,7 @@ pub const LocalLogger = struct {
         }
         if (text.len > self.options.max_pending_bytes - self.pending_bytes) {
             const path = self.path orelse return error.PendingFull;
-            var threaded = std.Io.Threaded.init(self.allocator, .{});
-            defer threaded.deinit();
-            try self.flushFile(threaded.io(), path);
+            try self.flushFile(.{}, path);
         }
         try self.pending.append(self.allocator, text);
         self.pending_bytes += text.len;
@@ -573,28 +564,26 @@ pub const LocalLogger = struct {
     /// The file and its archives are exclusively owned by this logger. Successful
     /// records leave the queue; retries overwrite from the last acknowledged offset.
     /// This does not guarantee durability across process crashes or power loss.
-    pub fn flushFile(self: *LocalLogger, io: std.Io, path: []const u8) !void {
-        const dir = try std.Io.Dir.cwd().createDirPathOpen(io, std.fs.path.dirname(path) orelse ".", .{ .open_options = .{ .iterate = true } });
-        defer dir.close(io);
-        const filename = std.fs.path.basename(path);
+    pub fn flushFile(self: *LocalLogger, writer: FileWriter, path: []const u8) !void {
+        const path_z = try filePath(self.allocator, path);
+        defer self.allocator.free(path_z);
+        var size: u64 = 0;
+        var file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
+        var file_open = true;
+        defer if (file_open) {
+            _ = portable_c.fclose(file);
+        };
         const same_path = if (self.path) |previous| std.mem.eql(u8, previous, path) else false;
         if (!same_path) {
             const owned_path = try self.allocator.dupe(u8, path);
             errdefer self.allocator.free(owned_path);
-            const file = try dir.createFile(io, filename, .{ .truncate = false });
-            defer file.close(io);
-            const file_offset = try file.length(io);
             if (self.path) |previous| self.allocator.free(previous);
             self.path = owned_path;
-            self.file_offset = file_offset;
+            self.file_offset = size;
         }
         // Diagnostics may delete or truncate the current file between flushes.
-        const size = if (dir.statFile(io, filename, .{})) |stat| stat.size else |err| switch (err) {
-            error.FileNotFound => 0,
-            else => return err,
-        };
         self.file_offset = @min(self.file_offset, size);
-        defer self.pruneFiles(io, dir, filename) catch {};
+        defer portable_c.pp_log_prune(path_z, self.options.max_age);
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
@@ -603,40 +592,34 @@ pub const LocalLogger = struct {
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
             if (self.file_offset > 0 and (self.file_offset >= self.options.max_size or text.len > self.options.max_size - self.file_offset)) {
-                const archive = try self.allocator.print(Format.archive, .{ filename, portable_c.pp_time_unix_seconds(), try uuid.newId() });
-                defer self.allocator.free(archive);
-                try dir.rename(filename, dir, archive, io);
+                const closed = portable_c.fclose(file);
+                file_open = false;
+                if (closed != 0 or !portable_c.pp_log_rotate(path_z)) return error.InputOutput;
                 self.file_offset = 0;
+                file = portable_c.pp_log_open(path_z, &size) orelse return error.InputOutput;
+                file_open = true;
             }
-            const file = try dir.createFile(io, filename, .{ .truncate = false });
-            defer file.close(io);
-            try file.writePositionalAll(io, text, self.file_offset);
             const end = try std.math.add(u64, self.file_offset, text.len);
-            try file.setLength(io, end);
+            try writer.write(file, text, self.file_offset);
             self.file_offset = end;
             self.pending_bytes -= text.len;
             self.allocator.free(text);
             written += 1;
         }
     }
+};
 
-    fn isArchive(name: []const u8, filename: []const u8) bool {
-        if (!std.mem.startsWith(u8, name, filename) or name.len <= filename.len or name[filename.len] != '.') return false;
-        const suffix = name[filename.len + 1 ..];
-        const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return false;
-        _ = std.fmt.parseInt(i64, suffix[0..separator], 10) catch return false;
-        return uuid.isValid(suffix[separator + 1 ..]);
-    }
+fn filePath(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
+    if (std.mem.indexOfScalar(u8, path, 0) != null) return error.BadPathName;
+    return allocator.dupeSentinel(u8, path, 0);
+}
 
-    fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
-        const max_age = self.options.max_age;
-        if (max_age == 0) return;
-        const cutoff = std.Io.Clock.real.now(io).nanoseconds - @as(i96, max_age) * std.time.ns_per_s;
-        var iterator = dir.iterate();
-        while (try iterator.next(io)) |entry| {
-            if (entry.kind != .file or !isArchive(entry.name, filename)) continue;
-            const modified = (try dir.statFile(io, entry.name, .{})).mtime.nanoseconds;
-            if (modified < cutoff) dir.deleteFile(io, entry.name) catch {};
-        }
+/// File mutation boundary, injectable to verify retry/acknowledgement behavior.
+pub const FileWriter = struct {
+    write: *const fn (*portable_c.FILE, []const u8, u64) error{InputOutput}!void = writeDefault,
+
+    pub fn writeDefault(file: *portable_c.FILE, bytes: []const u8, offset: u64) error{InputOutput}!void {
+        var end = offset;
+        if (!portable_c.pp_log_write(file, bytes.ptr, bytes.len, &end)) return error.InputOutput;
     }
 };
