@@ -7,6 +7,7 @@
 #pragma once
 
 #include "portable/common.h"
+#include "portable/file.h"
 #include "dns.h"
 #include "portable/endian.h"
 #include "lib.h"

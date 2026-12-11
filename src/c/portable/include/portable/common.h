@@ -104,15 +104,6 @@ void pp_zero(void *ptr, size_t count) {
 char *pp_dup(const char *str);
 FILE *_Nullable pp_fopen(const char *filename, const char *mode);
 
-/* Read a whole file into a string. */
-char *_Nullable pp_file_read(const char *rel_path, const char *_Nullable parent);
-
-/* Create a directory and any missing parents. Existing directories succeed. */
-bool pp_file_create_directory(const char *path);
-
-/* Return whether a path identifies a directory. */
-bool pp_file_is_directory(const char *path);
-
 /* Return seconds since the Unix epoch, or zero if unavailable. */
 uint32_t pp_time_unix_seconds(void);
 /* Writes local HH:mm:ss plus the terminating NUL. */
