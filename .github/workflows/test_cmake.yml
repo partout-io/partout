@@ -12,15 +12,21 @@ jobs:
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: 10
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
-          - name: Windows x64
-            runs_on: windows-latest
-            arch: x64
           - name: Linux x64
             runs_on: ubuntu-latest
             arch: x64
+            runtime: CPP
+          - name: Windows WinRT x64
+            runs_on: windows-latest
+            arch: x64
+            runtime: WINRT
+          - name: Windows Wintun x64
+            runs_on: windows-latest
+            arch: x64
+            runtime: WINTUN
     steps:
       - uses: actions/checkout@v7
       - name: Set up Visual Studio
@@ -39,12 +45,14 @@ jobs:
         run: |
           cmake -G "Ninja Multi-Config" -S . -B .cmake `
             -DCMAKE_INSTALL_PREFIX="$env:INSTALL_DIR" `
-            -DPP_BUILD_WINRT=ON -DPP_TEST_WINRT_RUNTIME=ON
+            -DPP_BUILD_${{ matrix.runtime }}=ON -DPP_TEST_${{ matrix.runtime }}_RUNTIME=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build .cmake --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --install .cmake --config Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ('${{ matrix.runtime }}' -eq 'WINRT') {
+            cmake --install .cmake --config Release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Build with CMake (no vendors)
         if: runner.os == 'Linux'
         shell: bash
@@ -54,36 +62,24 @@ jobs:
           cmake --build .cmake --parallel 2
           cmake --install .cmake
       - name: Configure C++ runtime tests
+        if: matrix.runtime != 'WINTUN'
         shell: bash
         run: >-
           cmake -S runtimes/tests/cpp -B .cmake-cpp-tests
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/$INSTALL_DIR"
       - name: Build C++ runtime tests
+        if: matrix.runtime != 'WINTUN'
         run: cmake --build .cmake-cpp-tests --config Release --parallel 2
       - name: Run C++ tests
+        if: matrix.runtime != 'WINTUN'
         run: ctest --test-dir .cmake-cpp-tests -C Release --output-on-failure --no-tests=error
-      - name: Run WinRT runtime tests
+      - name: Run Windows runtime tests
         if: runner.os == 'Windows'
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
-      - name: Build Wintun runtime tests
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          cmake -G "Ninja Multi-Config" -S . -B .cmake-wintun `
-            -DPP_BUILD_WINRT=OFF -DPP_BUILD_WINTUN=ON `
-            -DPP_TEST_WINTUN_RUNTIME=ON `
-            -DPP_BUILD_OUTPUT="$env:GITHUB_WORKSPACE/.cmake-wintun/out"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build .cmake-wintun --config Release --parallel 2
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run Wintun runtime tests
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ctest --test-dir .cmake-wintun -C Release --output-on-failure --no-tests=error
       - name: Verify output
-        if: runner.os == 'Windows'
+        if: matrix.runtime == 'WINRT'
         shell: pwsh
         run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
       - name: Verify output
@@ -91,6 +87,7 @@ jobs:
         shell: bash
         run: ./ci/verify-linux.sh "$INSTALL_DIR"
       - name: Configure installed SDK consumer
+        if: matrix.runtime != 'WINTUN'
         shell: bash
         run: >-
           cmake -S runtimes/tests/sdk -B .cmake-sdk-consumer
@@ -99,8 +96,10 @@ jobs:
           -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
           -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
       - name: Build installed SDK consumer
+        if: matrix.runtime != 'WINTUN'
         run: cmake --build .cmake-sdk-consumer --config Release --parallel 2
       - name: Run installed SDK consumer
+        if: matrix.runtime != 'WINTUN'
         run: ctest --test-dir .cmake-sdk-consumer -C Release --output-on-failure --no-tests=error
 
   windows-zig:
