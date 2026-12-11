@@ -89,3 +89,120 @@ test "portable Windows paths support UNC and extended paths" {
     }
     try std.testing.expect(portable_c.pp_file_windows_path_create("\xff") == null);
 }
+
+test "portable log supports long relative Unicode paths" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const segment: [140]u8 = @splat('x');
+    const path = try allocator.printSentinel(
+        ".zig-cache/tmp/{s}/{s}/{s}/日志/current.log",
+        .{ tmp.sub_path, segment, segment },
+        0,
+    );
+    defer allocator.free(path);
+    var offset: u64 = 0;
+    {
+        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        defer _ = portable_c.fclose(file);
+        try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6, &offset));
+    }
+    const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
+    defer portable_c.pp_free(text);
+    try std.testing.expectEqualStrings("saved\n", std.mem.span(text));
+    try std.testing.expect(portable_c.pp_log_rotate(path));
+    try std.testing.expect(portable_c.pp_log_reset(path));
+}
+
+test "portable log records retry at acknowledged offsets and reset" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try allocator.printSentinel(".zig-cache/tmp/{s}/日志/nested/current.log", .{tmp.sub_path}, 0);
+    defer allocator.free(path);
+    var offset: u64 = 0;
+    {
+        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        defer _ = portable_c.fclose(file);
+        try std.testing.expectEqual(@as(u64, 0), offset);
+        try std.testing.expect(portable_c.pp_log_write(file, "one\n", 4, &offset));
+        try std.testing.expectEqual(@as(u64, 4), offset);
+        // Simulate bytes left behind by a previously unacknowledged write.
+        try std.testing.expectEqual(@as(usize, 10), portable_c.fwrite("stale-tail", 1, 10, file));
+        try std.testing.expect(portable_c.pp_log_write(file, "two\n", 4, &offset));
+        try std.testing.expectEqual(@as(u64, 8), offset);
+        var invalid: u64 = std.math.maxInt(u64);
+        try std.testing.expect(!portable_c.pp_log_write(file, "x", 1, &invalid));
+        try std.testing.expectEqual(std.math.maxInt(u64), invalid);
+    }
+    const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
+    defer portable_c.pp_free(text);
+    try std.testing.expectEqualStrings("one\ntwo\n", std.mem.span(text));
+    {
+        const read_only = portable_c.pp_file_open(path, "rb") orelse return error.TestUnexpectedResult;
+        defer _ = portable_c.fclose(read_only);
+        var failed_offset: u64 = 0;
+        try std.testing.expect(!portable_c.pp_log_write(read_only, "fail", 4, &failed_offset));
+        try std.testing.expectEqual(@as(u64, 0), failed_offset);
+    }
+    {
+        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        defer _ = portable_c.fclose(file);
+        try std.testing.expectEqual(@as(u64, 8), offset);
+    }
+    try std.testing.expect(portable_c.pp_log_reset(path));
+    const empty = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
+    defer portable_c.pp_free(empty);
+    try std.testing.expectEqualStrings("", std.mem.span(empty));
+}
+
+test "portable log rotation and retention preserve unrelated files" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const path = try allocator.printSentinel(".zig-cache/tmp/{s}/tunnel.log", .{tmp.sub_path}, 0);
+    defer allocator.free(path);
+    var offset: u64 = 0;
+    {
+        const file = portable_c.pp_log_open(path, &offset) orelse return error.TestUnexpectedResult;
+        try std.testing.expect(portable_c.pp_log_write(file, "saved\n", 6, &offset));
+        try std.testing.expectEqual(@as(c_int, 0), portable_c.fclose(file));
+    }
+    try std.testing.expect(portable_c.pp_log_rotate(path));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
+    var iterator = tmp.dir.iterate();
+    const entry = (try iterator.next(std.testing.io)) orelse return error.TestUnexpectedResult;
+    const archive = try allocator.dupe(u8, entry.name);
+    defer allocator.free(archive);
+    try std.testing.expect(std.mem.startsWith(u8, archive, "tunnel.log."));
+    const separator = std.mem.lastIndexOfScalar(u8, archive, '.') orelse return error.TestUnexpectedResult;
+    try std.testing.expect(source.core_uuid.isV4(archive[separator + 1 ..]));
+    {
+        const old = try tmp.dir.openFile(std.testing.io, archive, .{ .mode = .read_write });
+        defer old.close(std.testing.io);
+        try old.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+    }
+    try std.testing.expect(portable_c.pp_log_reset(path));
+    const unrelated = "other.log.1.12345678-1234-4234-8234-123456789ABC";
+    const malformed = "tunnel.log.1.not-a-uuid";
+    const recent = "tunnel.log.1.12345678-1234-4234-8234-123456789ABC";
+    for ([_][]const u8{ unrelated, malformed, recent }) |name| {
+        try tmp.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = "keep" });
+    }
+    for ([_][]const u8{ unrelated, malformed }) |name| {
+        const old = try tmp.dir.openFile(std.testing.io, name, .{ .mode = .read_write });
+        defer old.close(std.testing.io);
+        try old.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
+    }
+    const archive_directory = "tunnel.log.1.12345678-1234-4234-8234-123456789ABD";
+    try tmp.dir.createDir(std.testing.io, archive_directory, .default_dir);
+    portable_c.pp_log_prune(path, 0);
+    _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+    portable_c.pp_log_prune(path, std.math.maxInt(u64));
+    _ = try tmp.dir.statFile(std.testing.io, archive, .{});
+    portable_c.pp_log_prune(path, 3600);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
+    for ([_][]const u8{ unrelated, malformed, recent, archive_directory, "tunnel.log" }) |name| {
+        _ = try tmp.dir.statFile(std.testing.io, name, .{});
+    }
+}
