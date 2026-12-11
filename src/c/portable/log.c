@@ -1,0 +1,180 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Davide De Rosa
+ *
+ * SPDX-License-Identifier: GPL-3.0
+ */
+
+#include "portable/file.h"
+#include "portable/log.h"
+#if PARTOUT_WINDOWS
+#include <Windows.h>
+#else
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#define PP_LOG_ARCHIVE_FORMAT "%s.%u.%s"
+
+#if PARTOUT_WINDOWS
+/* Up to four UTF-8 bytes per character in WIN32_FIND_DATAW.cFileName. */
+#define PP_LOG_WINDOWS_FILENAME_CAPACITY (4 * MAX_PATH)
+
+/* FILETIME counts 100-nanosecond ticks since 1601-01-01 UTC;
+ * the Unix epoch starts 11,644,473,600 seconds later. */
+static inline int64_t pp_log_windows_unix_time(FILETIME filetime) {
+    const uint64_t ticks = ((uint64_t)filetime.dwHighDateTime << 32) | filetime.dwLowDateTime;
+    return (int64_t)(ticks / UINT64_C(10000000)) - INT64_C(11644473600);
+}
+#endif
+
+static int64_t pp_log_file_size(FILE *file) {
+#if PARTOUT_WINDOWS
+    if (_fseeki64(file, 0, SEEK_END) != 0) return -1;
+    return _ftelli64(file);
+#else
+    if (fseeko(file, 0, SEEK_END) != 0) return -1;
+    return ftello(file);
+#endif
+}
+
+static bool pp_log_file_rename(const char *from, const char *to) {
+#if PARTOUT_WINDOWS
+    wchar_t *wide_from = pp_file_windows_path_create(from);
+    wchar_t *wide_to = pp_file_windows_path_create(to);
+    const bool success = wide_from && wide_to && MoveFileW(wide_from, wide_to);
+    pp_file_windows_path_free(wide_from);
+    pp_file_windows_path_free(wide_to);
+    return success;
+#else
+    return rename(from, to) == 0;
+#endif
+}
+
+static char *pp_log_path(const char *name, const char *directory) {
+    const size_t directory_length = strlen(directory);
+    const char last = directory_length ? directory[directory_length - 1] : '\0';
+    const char *separator = last == '/' ? "" : "/";
+#if PARTOUT_WINDOWS
+    if (last == '\\' || last == ':') separator = "";
+#endif
+    const size_t length = directory_length + strlen(name) + 2;
+    char *path = malloc(length);
+    if (!path) return NULL;
+    snprintf(path, length, "%s%s%s", directory, separator, name);
+    return path;
+}
+
+static bool pp_log_is_archive(const char *name, const char *basename) {
+    const size_t length = strlen(basename);
+    if (strncmp(name, basename, length) != 0 || name[length] != '.') return false;
+    const char *timestamp = name + length + 1;
+    const char *digits = timestamp;
+    if (*digits == '-' || *digits == '+') ++digits;
+    if (*digits < '0' || *digits > '9') return false;
+    errno = 0;
+    char *end;
+    (void)strtoll(timestamp, &end, 10);
+    return errno != ERANGE && *end == '.' && end[1] != '\0';
+}
+
+static void pp_log_delete_archive(const char *name, const char *directory) {
+    char *path = pp_log_path(name, directory);
+    if (!path) return;
+    (void)pp_file_remove(path);
+    pp_free(path);
+}
+
+FILE *pp_log_open(const char *basename, const char *directory, uint64_t *size) {
+    if (!basename[0]) return NULL;
+    if (!pp_file_create_directories(directory)) return NULL;
+    char *path = pp_log_path(basename, directory);
+    if (!path) return NULL;
+    FILE *file = pp_file_open(path, "ab");
+    pp_free(path);
+    if (!file) return NULL;
+    /* Report write failures without leaving buffered bytes to retry on close. */
+    if (setvbuf(file, NULL, _IONBF, 0) != 0) goto failure;
+    const int64_t length = pp_log_file_size(file);
+    if (length < 0) goto failure;
+    *size = (uint64_t)length;
+    return file;
+failure:
+    pp_file_close(file);
+    return NULL;
+}
+
+bool pp_log_append(FILE *file, const uint8_t *record, size_t count) {
+    return pp_file_write(file, record, count) == count && fflush(file) == 0;
+}
+
+bool pp_log_reset(const char *basename, const char *directory) {
+    if (!basename[0]) return false;
+    char *path = pp_log_path(basename, directory);
+    if (!path) return false;
+    FILE *file = pp_file_open(path, "wb");
+    pp_free(path);
+    return file && pp_file_close(file) == 0;
+}
+
+bool pp_log_rotate(const char *basename, const char *directory, const char *uuid) {
+    if (!basename[0]) return false;
+    char *path = pp_log_path(basename, directory);
+    if (!path) return false;
+    const uint32_t timestamp = pp_time_unix_seconds();
+    const int length = snprintf(NULL, 0, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
+    if (length < 0) goto failure;
+    char *archive = malloc((size_t)length + 1);
+    if (!archive) goto failure;
+    snprintf(archive, (size_t)length + 1, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
+    const bool success = pp_log_file_rename(path, archive);
+    pp_free(archive);
+    pp_free(path);
+    return success;
+failure:
+    pp_free(path);
+    return false;
+}
+
+void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_seconds) {
+    if (!max_age_seconds || max_age_seconds > INT64_MAX) return;
+    const uint32_t now = pp_time_unix_seconds();
+    if (!now) return;
+    const int64_t cutoff = (int64_t)now - (int64_t)max_age_seconds;
+    if (!basename[0]) return;
+#if PARTOUT_WINDOWS
+    char *pattern = pp_log_path("*", directory);
+    if (!pattern) return;
+    wchar_t *wide = pp_file_windows_path_create(pattern);
+    pp_free(pattern);
+    if (!wide) return;
+    WIN32_FIND_DATAW entry;
+    HANDLE handle = FindFirstFileW(wide, &entry);
+    pp_file_windows_path_free(wide);
+    if (handle == INVALID_HANDLE_VALUE) return;
+    do {
+        if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        if (pp_log_windows_unix_time(entry.ftLastWriteTime) >= cutoff) continue;
+        char name[PP_LOG_WINDOWS_FILENAME_CAPACITY];
+        if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
+                               name, sizeof(name), NULL, NULL) && pp_log_is_archive(name, basename)) {
+            pp_log_delete_archive(name, directory);
+        }
+    } while (FindNextFileW(handle, &entry));
+    FindClose(handle);
+#else
+    DIR *dir = opendir(directory);
+    if (!dir) return;
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        if (!pp_log_is_archive(entry->d_name, basename)) continue;
+        struct stat status;
+        if (fstatat(dirfd(dir), entry->d_name, &status, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISREG(status.st_mode) && (int64_t)status.st_mtime < cutoff) {
+            pp_log_delete_archive(entry->d_name, directory);
+        }
+    }
+    closedir(dir);
+#endif
+}

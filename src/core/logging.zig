@@ -290,9 +290,7 @@ fn partoutLogUpdate(raw_level: c_int, private_data: bool) callconv(.c) bool {
     log_dispatch.private_data = private_data;
     log_dispatch.generation +%= 1;
     if (reset) {
-        var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
-        defer threaded.deinit();
-        logger.reset(threaded.io()) catch return false;
+        logger.reset() catch return false;
     }
     return true;
 }
@@ -302,9 +300,7 @@ fn partoutLogFlush(path: [*:0]const u8) callconv(.c) bool {
     mutex.lock();
     defer mutex.unlock();
     const logger = if (local_logger) |*value| value else return false;
-    var threaded = std.Io.Threaded.init(std.heap.c_allocator, .{});
-    defer threaded.deinit();
-    logger.flushFile(threaded.io(), std.mem.span(path)) catch return false;
+    logger.flushFile(.{}, std.mem.span(path)) catch return false;
     return true;
 }
 
@@ -399,11 +395,6 @@ pub const LocalLogger = struct {
     history: std.ArrayList(api.LogLine) = .empty,
     history_bytes: usize = 0,
     path: ?[]u8 = null,
-    file_offset: u64 = 0,
-
-    const Format = struct {
-        const archive = "{s}.{d}.{s}";
-    };
 
     pub const Options = api.LogOptions;
 
@@ -419,27 +410,30 @@ pub const LocalLogger = struct {
     /// Does not implicitly flush; flush before replacing the logger.
     pub fn deinit(self: *LocalLogger) void {
         self.allocator.free(self.options.format);
-        for (self.pending.items) |text| self.allocator.free(text);
+        self.clearRecords();
         self.pending.deinit(self.allocator);
-        for (self.history.items) |line| line.deinit(self.allocator);
         self.history.deinit(self.allocator);
         if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
     }
 
-    /// Discards buffered records and truncates the active file, if known.
-    /// A truncation failure is returned to the caller without retrying.
-    pub fn reset(self: *LocalLogger, io: std.Io) !void {
+    fn clearRecords(self: *LocalLogger) void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.clearRetainingCapacity();
         self.pending_bytes = 0;
         for (self.history.items) |line| line.deinit(self.allocator);
         self.history.clearRetainingCapacity();
         self.history_bytes = 0;
+    }
+
+    /// Discards buffered records and truncates the active file, if known.
+    /// A truncation failure is returned to the caller without retrying.
+    pub fn reset(self: *LocalLogger) !void {
+        self.clearRecords();
         const path = self.path orelse return;
-        const file = try std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true });
-        defer file.close(io);
-        self.file_offset = 0;
+        const parts = try LogPath.init(self.allocator, path);
+        defer parts.deinit(self.allocator);
+        if (!portable_c.pp_log_reset(parts.basename, parts.directory)) return error.InputOutput;
     }
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
@@ -458,7 +452,8 @@ pub const LocalLogger = struct {
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
-        if (historySize(record) <= self.options.max_history_bytes) {
+        const history_size = historySize(record);
+        if (history_size <= self.options.max_history_bytes) {
             var line = record;
             line.message = try self.allocator.dupe(u8, record.message);
             errdefer self.allocator.free(line.message);
@@ -467,14 +462,12 @@ pub const LocalLogger = struct {
             }
             errdefer if (line.context) |context| context.deinit(self.allocator);
             try self.history.append(self.allocator, line);
-            self.history_bytes += historySize(line);
+            self.history_bytes += history_size;
             self.trimHistory(record.timestamp_ms);
         }
         if (text.len > self.options.max_pending_bytes - self.pending_bytes) {
             const path = self.path orelse return error.PendingFull;
-            var threaded = std.Io.Threaded.init(self.allocator, .{});
-            defer threaded.deinit();
-            try self.flushFile(threaded.io(), path);
+            try self.flushFile(.{}, path);
         }
         try self.pending.append(self.allocator, text);
         self.pending_bytes += text.len;
@@ -571,30 +564,25 @@ pub const LocalLogger = struct {
     }
 
     /// The file and its archives are exclusively owned by this logger. Successful
-    /// records leave the queue; retries overwrite from the last acknowledged offset.
+    /// records leave the queue; failed records remain pending. A failed append may
+    /// leave partial bytes, so a later flush can duplicate part or all of a record.
     /// This does not guarantee durability across process crashes or power loss.
-    pub fn flushFile(self: *LocalLogger, io: std.Io, path: []const u8) !void {
-        const dir = try std.Io.Dir.cwd().createDirPathOpen(io, std.fs.path.dirname(path) orelse ".", .{ .open_options = .{ .iterate = true } });
-        defer dir.close(io);
-        const filename = std.fs.path.basename(path);
+    pub fn flushFile(self: *LocalLogger, writer: FileWriter, path: []const u8) !void {
+        const parts = try LogPath.init(self.allocator, path);
+        defer parts.deinit(self.allocator);
+        var size: u64 = 0;
+        var file = portable_c.pp_log_open(parts.basename, parts.directory, &size) orelse return error.InputOutput;
+        var file_open = true;
+        defer if (file_open) {
+            _ = portable_c.pp_file_close(file);
+        };
         const same_path = if (self.path) |previous| std.mem.eql(u8, previous, path) else false;
         if (!same_path) {
             const owned_path = try self.allocator.dupe(u8, path);
-            errdefer self.allocator.free(owned_path);
-            const file = try dir.createFile(io, filename, .{ .truncate = false });
-            defer file.close(io);
-            const file_offset = try file.length(io);
             if (self.path) |previous| self.allocator.free(previous);
             self.path = owned_path;
-            self.file_offset = file_offset;
         }
-        // Diagnostics may delete or truncate the current file between flushes.
-        const size = if (dir.statFile(io, filename, .{})) |stat| stat.size else |err| switch (err) {
-            error.FileNotFound => 0,
-            else => return err,
-        };
-        self.file_offset = @min(self.file_offset, size);
-        defer self.pruneFiles(io, dir, filename) catch {};
+        defer portable_c.pp_log_prune(parts.basename, parts.directory, self.options.max_age);
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
@@ -602,41 +590,49 @@ pub const LocalLogger = struct {
         }
         for (self.pending.items) |text| {
             // Oversized records stay intact in a file of their own.
-            if (self.file_offset > 0 and (self.file_offset >= self.options.max_size or text.len > self.options.max_size - self.file_offset)) {
-                const archive = try self.allocator.print(Format.archive, .{ filename, portable_c.pp_time_unix_seconds(), try uuid.newId() });
-                defer self.allocator.free(archive);
-                try dir.rename(filename, dir, archive, io);
-                self.file_offset = 0;
+            if (size > 0 and (size >= self.options.max_size or text.len > self.options.max_size - size)) {
+                const archive_id = (try uuid.newId()) ++ [_]u8{0};
+                const closed = portable_c.pp_file_close(file);
+                file_open = false;
+                if (closed != 0 or !portable_c.pp_log_rotate(parts.basename, parts.directory, &archive_id)) return error.InputOutput;
+                file = portable_c.pp_log_open(parts.basename, parts.directory, &size) orelse return error.InputOutput;
+                file_open = true;
             }
-            const file = try dir.createFile(io, filename, .{ .truncate = false });
-            defer file.close(io);
-            try file.writePositionalAll(io, text, self.file_offset);
-            const end = try std.math.add(u64, self.file_offset, text.len);
-            try file.setLength(io, end);
-            self.file_offset = end;
+            const end = try std.math.add(u64, size, text.len);
+            try writer.write(file, text);
+            size = end;
             self.pending_bytes -= text.len;
             self.allocator.free(text);
             written += 1;
         }
     }
+};
 
-    fn isArchive(name: []const u8, filename: []const u8) bool {
-        if (!std.mem.startsWith(u8, name, filename) or name.len <= filename.len or name[filename.len] != '.') return false;
-        const suffix = name[filename.len + 1 ..];
-        const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return false;
-        _ = std.fmt.parseInt(i64, suffix[0..separator], 10) catch return false;
-        return uuid.isValid(suffix[separator + 1 ..]);
+const LogPath = struct {
+    basename: [:0]u8,
+    directory: [:0]u8,
+
+    fn init(allocator: std.mem.Allocator, path: []const u8) !LogPath {
+        if (std.mem.indexOfScalar(u8, path, 0) != null) return error.BadPathName;
+        const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+        errdefer allocator.free(directory);
+        return .{
+            .basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0),
+            .directory = directory,
+        };
     }
 
-    fn pruneFiles(self: *LocalLogger, io: std.Io, dir: std.Io.Dir, filename: []const u8) !void {
-        const max_age = self.options.max_age;
-        if (max_age == 0) return;
-        const cutoff = std.Io.Clock.real.now(io).nanoseconds - @as(i96, max_age) * std.time.ns_per_s;
-        var iterator = dir.iterate();
-        while (try iterator.next(io)) |entry| {
-            if (entry.kind != .file or !isArchive(entry.name, filename)) continue;
-            const modified = (try dir.statFile(io, entry.name, .{})).mtime.nanoseconds;
-            if (modified < cutoff) dir.deleteFile(io, entry.name) catch {};
-        }
+    fn deinit(self: LogPath, allocator: std.mem.Allocator) void {
+        allocator.free(self.basename);
+        allocator.free(self.directory);
+    }
+};
+
+/// File mutation boundary, injectable to verify failed flushes.
+pub const FileWriter = struct {
+    write: *const fn (*portable_c.FILE, []const u8) error{InputOutput}!void = writeDefault,
+
+    pub fn writeDefault(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+        if (!portable_c.pp_log_append(file, bytes.ptr, bytes.len)) return error.InputOutput;
     }
 };

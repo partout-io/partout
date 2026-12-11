@@ -8,6 +8,7 @@
 #if PARTOUT_WINDOWS
 #include <Windows.h>
 #include <pathcch.h>
+#include <share.h>
 #else
 #include <sys/stat.h>
 #endif
@@ -41,13 +42,33 @@ FILE *pp_file_open(const char *path, const char *mode) {
     wchar_t *wide_path = pp_file_windows_path_create(path);
     wchar_t *wide_mode = pp_windows_string_create(mode);
     FILE *file = NULL;
-    if (wide_path && wide_mode) (void)_wfopen_s(&file, wide_path, wide_mode);
+    if (wide_path && wide_mode) file = _wfsopen(wide_path, wide_mode, _SH_DENYNO);
     pp_file_windows_path_free(wide_path);
     pp_free(wide_mode);
     return file;
 #else
     return fopen(path, mode);
 #endif
+}
+
+int pp_file_close(FILE *file) {
+    return fclose(file);
+}
+
+int pp_file_remove(const char *path) {
+#if PARTOUT_WINDOWS
+    wchar_t *wide_path = pp_file_windows_path_create(path);
+    if (!wide_path) return -1;
+    const int result = _wremove(wide_path);
+    pp_file_windows_path_free(wide_path);
+    return result;
+#else
+    return remove(path);
+#endif
+}
+
+size_t pp_file_write(FILE *file, const uint8_t *bytes, size_t count) {
+    return fwrite(bytes, 1, count, file);
 }
 
 char *pp_file_read(const char *rel_path, const char *parent) {

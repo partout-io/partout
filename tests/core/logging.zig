@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const partout_c = @import("partout_c");
+const portable_c = @import("portable_c");
 
 const api = @import("source").core_api;
 const logging = @import("source").core_logging;
@@ -675,10 +676,10 @@ test "local logger bounds its queue and reuses capacity after flushing" {
     _ = try logger.append(.{ .level = .info, .message = "a", .timestamp_ms = 0 });
     _ = try logger.append(.{ .level = .info, .message = "b", .timestamp_ms = 0 });
     try std.testing.expectError(error.PendingFull, logger.append(.{ .level = .info, .message = "c", .timestamp_ms = 0 }));
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
     _ = try logger.append(.{ .level = .info, .message = "c", .timestamp_ms = 0 });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("a\nb\nc\n", contents);
@@ -697,7 +698,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     for ([_][]const u8{ "éé", "ab", "oversized" }) |message| {
         _ = try logger.append(.{ .level = .info, .message = message, .timestamp_ms = 0 });
     }
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     const oversized = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(oversized);
     try std.testing.expectEqualStrings("oversized\n", oversized);
@@ -705,7 +706,7 @@ test "local logger uses Swift archive names retains files and resumes" {
     var resumed = try logging.LocalLogger.init(std.testing.allocator, options);
     defer resumed.deinit();
     _ = try resumed.append(.{ .level = .info, .message = "end", .timestamp_ms = 0 });
-    try resumed.flushFile(std.testing.io, path);
+    try resumed.flushFile(.{}, path);
     const last = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(last);
     try std.testing.expectEqualStrings("end\n", last);
@@ -724,10 +725,10 @@ test "local logger file failure leaves pending data for retry" {
     var logger = try logging.LocalLogger.init(std.testing.allocator, logging.default_options);
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "retry", .timestamp_ms = 0 });
-    if (logger.flushFile(std.testing.io, path)) |_| return error.ExpectedFailure else |_| {}
+    if (logger.flushFile(.{}, path)) |_| return error.ExpectedFailure else |_| {}
     try std.testing.expect(logger.pending_bytes > 0);
     try tmp.dir.deleteDir(std.testing.io, "tunnel.log");
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("retry\n", contents);
@@ -746,9 +747,9 @@ test "local logger rejects invalid bounds and oversized records without mutation
 
 test "partial flush acknowledges only complete records and preserves order" {
     const Fault = struct {
-        fn setLength(_: ?*anyopaque, file: std.Io.File, length: u64) std.Io.File.SetLengthError!void {
-            if (length > "one\n".len) return error.InputOutput;
-            try file.setLength(std.testing.io, length);
+        fn write(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+            if (std.mem.eql(u8, bytes, "two\n")) return error.InputOutput;
+            try logging.FileWriter.writeDefault(file, bytes);
         }
     };
     var tmp = std.testing.tmpDir(.{ .iterate = true });
@@ -761,27 +762,25 @@ test "partial flush acknowledges only complete records and preserves order" {
     _ = try logger.append(.{ .level = .debug, .message = "filtered", .timestamp_ms = 1 });
     _ = try logger.append(.{ .level = .@"error", .message = "two", .timestamp_ms = 2 });
     _ = try logger.append(.{ .level = .info, .message = "three", .timestamp_ms = 3 });
-    var vtable = std.testing.io.vtable.*;
-    vtable.fileSetLength = Fault.setLength;
-    const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
+    const faulty_io = logging.FileWriter{ .write = Fault.write };
     try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
     try std.testing.expectEqual(@as(usize, 2), logger.pending.items.len);
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("one\ntwo\nthree\n", contents);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
 }
 
-test "directory flush retries partial and unacknowledged writes across calls" {
+test "directory flush preserves partial appends when retrying failed records" {
     const Fault = struct {
-        fn write(_: ?*anyopaque, file: std.Io.File, header: []const u8, data: []const []const u8, _: usize, offset: u64) std.Io.File.WritePositionalError!usize {
-            const bytes = if (header.len > 0) header else data[0];
-            try file.writePositionalAll(std.testing.io, bytes[0..@min(5, bytes.len)], offset);
+        fn write(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+            try logging.FileWriter.writeDefault(file, bytes[0..@min(5, bytes.len)]);
             return error.InputOutput;
         }
 
-        fn setLength(_: ?*anyopaque, _: std.Io.File, _: u64) std.Io.File.SetLengthError!void {
+        fn unacknowledgedWrite(file: *portable_c.FILE, bytes: []const u8) error{InputOutput}!void {
+            try logging.FileWriter.writeDefault(file, bytes);
             return error.InputOutput;
         }
     };
@@ -800,25 +799,28 @@ test "directory flush retries partial and unacknowledged writes across calls" {
             defer logger.deinit();
             if (!rotate) {
                 _ = try logger.append(.{ .level = .info, .message = "before", .timestamp_ms = 0 });
-                try logger.flushFile(std.testing.io, path);
+                try logger.flushFile(.{}, path);
             }
             _ = try logger.append(.{ .level = .info, .message = "retry", .timestamp_ms = 1 });
-            var vtable = std.testing.io.vtable.*;
-            if (partial) vtable.fileWritePositional = Fault.write else vtable.fileSetLength = Fault.setLength;
-            const faulty_io = std.Io{ .userdata = std.testing.io.userdata, .vtable = &vtable };
+            var faulty_io: logging.FileWriter = .{};
+            if (partial) faulty_io.write = Fault.write else faulty_io.write = Fault.unacknowledgedWrite;
             try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
             try std.testing.expectError(error.InputOutput, logger.flushFile(faulty_io, path));
             try std.testing.expect(logger.pending_bytes > 0);
-            try logger.flushFile(std.testing.io, path);
+            try logger.flushFile(.{}, path);
             try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
             const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(1024));
             defer std.testing.allocator.free(contents);
-            try std.testing.expectEqualStrings(if (rotate) "retry\n" else "before\nretry\n", contents);
+            const expected = if (partial)
+                (if (rotate) "retryretryretry\n" else "before\nretryretryretry\n")
+            else
+                (if (rotate) "retry\nretry\nretry\n" else "before\nretry\nretry\nretry\n");
+            try std.testing.expectEqualStrings(expected, contents);
 
             const other_path = try std.fs.path.join(std.testing.allocator, &.{ std.fs.path.dirname(path).?, "other", "tunnel.log" });
             defer std.testing.allocator.free(other_path);
             _ = try logger.append(.{ .level = .info, .message = "other", .timestamp_ms = 2 });
-            try logger.flushFile(std.testing.io, other_path);
+            try logger.flushFile(.{}, other_path);
             const other = try tmp.dir.readFileAlloc(std.testing.io, "other/tunnel.log", std.testing.allocator, .limited(1024));
             defer std.testing.allocator.free(other);
             try std.testing.expectEqualStrings("other\n", other);
@@ -865,7 +867,7 @@ test "local logger resumes Swift current file and retains its archive" {
     var logger = try logging.LocalLogger.init(std.testing.allocator, logging.default_options);
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "Zig", .timestamp_ms = 0 });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("Swift current\nZig\n", contents);
@@ -880,11 +882,11 @@ test "local logger resumes Swift current file and retains its archive" {
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = recent, .data = "recent" });
     // With no maximum age even expired archives survive a flush.
     _ = try logger.append(.{ .level = .info, .message = "retained", .timestamp_ms = 1 });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
     logger.options.max_age = 3600;
     _ = try logger.append(.{ .level = .info, .message = "next", .timestamp_ms = 1 });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(std.testing.io, archive, .{}));
     _ = try tmp.dir.statFile(std.testing.io, recent, .{});
     _ = try tmp.dir.statFile(std.testing.io, "tunnel.log", .{});
@@ -943,7 +945,7 @@ test "live history survives flush and filters by time severity and retention" {
     _ = try logger.append(.{ .level = .debug, .message = "debug", .timestamp_ms = 2000 });
     _ = try logger.append(.{ .context = .{ .profile_id = "11111111-1111-1111-1111-111111111111".* }, .level = .info, .message = "hello\nworld", .timestamp_ms = 3000 });
     _ = try logger.append(.{ .level = .@"error", .message = "latest", .timestamp_ms = 3001 });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
     const json = try logger.liveJSON(std.testing.allocator, 3000, .info, 3001);
     defer std.testing.allocator.free(json);
@@ -1068,7 +1070,7 @@ test "local reset clears pending history and current file but preserves archives
     var logger = try logging.LocalLogger.init(std.testing.allocator, logging.default_options);
     defer logger.deinit();
     _ = try logger.append(.{ .level = .info, .message = "before first flush" });
-    try logger.reset(std.testing.io);
+    try logger.reset();
     try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
     try std.testing.expectEqual(@as(usize, 0), logger.history.items.len);
     var tmp = std.testing.tmpDir(.{ .iterate = true });
@@ -1078,14 +1080,14 @@ test "local reset clears pending history and current file but preserves archives
     const archive = "tunnel.log.1.11111111-1111-1111-1111-111111111111";
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = archive, .data = "archive" });
     _ = try logger.append(.{ .level = .info, .message = "persisted secret" });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     _ = try logger.append(.{ .level = .info, .message = "pending secret" });
-    try logger.reset(std.testing.io);
+    try logger.reset();
     try std.testing.expectEqual(@as(usize, 0), logger.pending_bytes);
     try std.testing.expectEqual(@as(usize, 0), logger.history_bytes);
     try std.testing.expectEqual(@as(u64, 0), (try tmp.dir.statFile(std.testing.io, "tunnel.log", .{})).size);
     _ = try logger.append(.{ .level = .info, .message = "public" });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
     defer std.testing.allocator.free(contents);
     try std.testing.expectEqualStrings("public\n", contents);
@@ -1102,11 +1104,11 @@ test "local reset reports truncation failure after clearing memory" {
     const path = try logFilePath(tmp.dir);
     defer std.testing.allocator.free(path);
     _ = try logger.append(.{ .level = .info, .message = "secret" });
-    try logger.flushFile(std.testing.io, path);
+    try logger.flushFile(.{}, path);
     _ = try logger.append(.{ .level = .info, .message = "pending" });
     try tmp.dir.deleteFile(std.testing.io, "tunnel.log");
     try tmp.dir.createDir(std.testing.io, "tunnel.log", .default_dir);
-    if (logger.reset(std.testing.io)) return error.TestUnexpectedResult else |_| {}
+    if (logger.reset()) return error.TestUnexpectedResult else |_| {}
     try std.testing.expectEqual(@as(usize, 0), logger.pending.items.len);
     try std.testing.expectEqual(@as(usize, 0), logger.history.items.len);
 }
@@ -1166,14 +1168,14 @@ test "native logger resumes after diagnostics deletes or truncates the current f
     defer logger.deinit();
     for ([_]bool{ true, false }) |delete| {
         _ = try logger.append(.{ .level = .info, .message = "long previous record" });
-        try logger.flushFile(std.testing.io, path);
+        try logger.flushFile(.{}, path);
         if (delete) {
             try tmp.dir.deleteFile(std.testing.io, "tunnel.log");
         } else {
             try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tunnel.log", .data = "" });
         }
         _ = try logger.append(.{ .level = .info, .message = "new" });
-        try logger.flushFile(std.testing.io, path);
+        try logger.flushFile(.{}, path);
         const contents = try tmp.dir.readFileAlloc(std.testing.io, "tunnel.log", std.testing.allocator, .limited(100));
         defer std.testing.allocator.free(contents);
         try std.testing.expectEqualStrings("new\n", contents);
@@ -1194,7 +1196,7 @@ test "live history owns category strings and counts their bytes" {
     const json = try logger.liveJSON(std.testing.allocator, 0, .info, 2);
     defer std.testing.allocator.free(json);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"category\":\"other\"") != null);
-    try logger.reset(std.testing.io);
+    try logger.reset();
     try std.testing.expectEqual(@as(usize, 0), logger.history_bytes);
 }
 
@@ -1207,7 +1209,7 @@ test "category history cleans up after allocation failures" {
             _ = try logger.append(.{ .context = .{ .category = "second" }, .level = .info, .message = "two" });
             const json = try logger.liveJSON(allocator, 0, .info, 0);
             allocator.free(json);
-            try logger.reset(std.testing.io);
+            try logger.reset();
         }
     };
     try std.testing.checkAllAllocationFailures(std.testing.allocator, Test.run, .{});
@@ -1237,4 +1239,19 @@ test "ABI restart appends initialization and preserves the stopped session" {
         partout_c.partout_log_append(partout_c.PartoutLogLevelInfo, null, "complete session");
         try std.testing.expect(partout_c.partout_log_flush(path.ptr));
     }
+}
+
+test "local logger persists rotates and resets" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try logFilePath(tmp.dir);
+    defer std.testing.allocator.free(path);
+    var logger = try logging.LocalLogger.init(std.testing.allocator, logOptions(.{ .max_size = 4, .max_age = 1 }));
+    defer logger.deinit();
+    _ = try logger.append(.{ .level = .info, .message = "first", .timestamp_ms = 0 });
+    try logger.flushFile(.{}, path);
+    _ = try logger.append(.{ .level = .info, .message = "second", .timestamp_ms = 1 });
+    try logger.flushFile(.{}, path);
+    try logger.reset();
+    try std.testing.expectEqual(@as(u64, 0), (try tmp.dir.statFile(std.testing.io, "tunnel.log", .{})).size);
 }

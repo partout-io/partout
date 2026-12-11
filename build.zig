@@ -691,6 +691,7 @@ fn addCSources(module: *std.Build.Module, use_openvpn: bool, use_wireguard: bool
         "src/c/portable/dns.c",
         "src/c/portable/file.c",
         "src/c/portable/lib.c",
+        "src/c/portable/log.c",
         "src/c/portable/mux.c",
         "src/c/portable/network.c",
         "src/c/portable/prng.c",

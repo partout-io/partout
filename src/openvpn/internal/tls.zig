@@ -88,7 +88,7 @@ pub const TLSWrapper = struct {
         );
         errdefer allocator.free(ca_path);
         try writeCA(ca_path, ca.pem);
-        errdefer _ = portable_c.remove(ca_path.ptr);
+        errdefer _ = portable_c.pp_file_remove(ca_path.ptr);
 
         const cert_pem = if (configuration.client_certificate) |value|
             try allocator.dupeSentinel(u8, value.pem, 0)
@@ -147,7 +147,7 @@ pub const TLSWrapper = struct {
             @panic("OpenVPN TLS backend does not define free");
         free_tls(self.tls);
         allocator.destroy(self.verification_context);
-        _ = portable_c.remove(self.ca_path.ptr);
+        _ = portable_c.pp_file_remove(self.ca_path.ptr);
         allocator.free(self.ca_path);
         allocator.destroy(self);
     }
@@ -235,10 +235,10 @@ pub const TLSWrapper = struct {
     }
 
     fn writeCA(path: [:0]const u8, pem: []const u8) !void {
-        const file = portable_c.fopen(path.ptr, "wb") orelse return error.MissingCA;
-        defer _ = portable_c.fclose(file);
+        const file = portable_c.pp_file_open(path.ptr, "wb") orelse return error.MissingCA;
+        defer _ = portable_c.pp_file_close(file);
         if (pem.len == 0) return;
-        if (portable_c.fwrite(pem.ptr, 1, pem.len, file) != pem.len) return error.MissingCA;
+        if (portable_c.pp_file_write(file, pem.ptr, pem.len) != pem.len) return error.MissingCA;
     }
 
     pub const testing = struct {
