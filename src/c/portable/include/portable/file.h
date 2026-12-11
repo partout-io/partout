@@ -23,7 +23,7 @@ bool pp_file_create_directories(const char *path);
 /* Convert FILETIME to Unix seconds. FILETIME counts 100-nanosecond ticks since
  * 1601-01-01 UTC; Unix starts 11,644,473,600 seconds later.
  * The argument is evaluated twice; pass a value without side effects. */
-#define PP_WINDOWS_FILETIME_TO_UNIX_SECONDS(filetime) \
+#define PP_FILE_WINDOWS_UNIX_TIME(filetime) \
     ((int64_t)((((uint64_t)(filetime).dwHighDateTime << 32) | (uint64_t)(filetime).dwLowDateTime) / \
         UINT64_C(10000000)) - INT64_C(11644473600))
 
