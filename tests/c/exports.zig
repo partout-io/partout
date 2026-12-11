@@ -137,6 +137,25 @@ test "portable log supports long relative Unicode paths" {
     try std.testing.expect(portable_c.pp_log_reset(path));
 }
 
+test "portable file append shares access with readers and writers" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "current.log", .data = "before\n" });
+    const path = try allocator.printSentinel(".zig-cache/tmp/{s}/current.log", .{tmp.sub_path}, 0);
+    defer allocator.free(path);
+    const reader = portable_c.pp_file_open(path, "rb") orelse return error.TestUnexpectedResult;
+    defer _ = portable_c.pp_file_close(reader);
+    const writer = portable_c.pp_file_open(path, "ab") orelse return error.TestUnexpectedResult;
+    defer _ = portable_c.pp_file_close(writer);
+    const other_writer = portable_c.pp_file_open(path, "ab") orelse return error.TestUnexpectedResult;
+    defer _ = portable_c.pp_file_close(other_writer);
+    try std.testing.expect(portable_c.pp_log_write(writer, "after\n", 6));
+    const contents = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
+    defer portable_c.pp_free(contents);
+    try std.testing.expectEqualStrings("before\nafter\n", std.mem.span(contents));
+}
+
 test "portable log appends to write-only files without truncating" {
     const allocator = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});

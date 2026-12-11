@@ -12,7 +12,8 @@
 #pragma clang assume_nonnull begin
 #endif
 
-/* UTF-8 paths and standard fopen modes. Close streams with pp_file_close(). */
+/* UTF-8 paths and standard fopen modes. Close streams with pp_file_close().
+ * Windows opens permit concurrent readers and writers. */
 FILE *_Nullable pp_file_open(const char *path, const char *mode);
 /* Close the stream, returning zero on success or EOF on failure.
  * The stream is invalid after this call, even on failure. */
