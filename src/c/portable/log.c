@@ -119,11 +119,11 @@ bool pp_log_rotate(const char *path) {
     if (!archive) return false;
     snprintf(archive, (size_t)length + 1, "%s.%u.%s", path, (unsigned)timestamp, uuid);
 #if PARTOUT_WINDOWS
-    wchar_t *from = pp_windows_path(path);
-    wchar_t *to = pp_windows_path(archive);
+    wchar_t *from = pp_file_windows_path_create(path);
+    wchar_t *to = pp_file_windows_path_create(archive);
     const bool success = from && to && MoveFileW(from, to);
-    pp_windows_path_free(from);
-    pp_windows_path_free(to);
+    pp_file_windows_path_free(from);
+    pp_file_windows_path_free(to);
 #else
     const bool success = rename(path, archive) == 0;
 #endif
@@ -158,9 +158,9 @@ static void pp_log_delete_archive(const char *directory, const char *name) {
     if (!path) return;
     snprintf(path, length, "%s%s", directory, name);
 #if PARTOUT_WINDOWS
-    wchar_t *wide = pp_windows_path(path);
+    wchar_t *wide = pp_file_windows_path_create(path);
     if (wide) DeleteFileW(wide);
-    pp_windows_path_free(wide);
+    pp_file_windows_path_free(wide);
 #else
     unlink(path);
 #endif
@@ -188,7 +188,7 @@ void pp_log_prune(const char *path, uint64_t max_age_seconds) {
         return;
     }
     snprintf(pattern, prefix_length + 2, "%s*", directory);
-    wchar_t *wide = pp_windows_path(pattern);
+    wchar_t *wide = pp_file_windows_path_create(pattern);
     pp_free(pattern);
     if (!wide) {
         pp_free(directory);
@@ -196,7 +196,7 @@ void pp_log_prune(const char *path, uint64_t max_age_seconds) {
     }
     WIN32_FIND_DATAW entry;
     HANDLE handle = FindFirstFileW(wide, &entry);
-    pp_windows_path_free(wide);
+    pp_file_windows_path_free(wide);
     if (handle != INVALID_HANDLE_VALUE) {
         do {
             if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;

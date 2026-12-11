@@ -13,22 +13,9 @@
 #endif
 
 #if PARTOUT_WINDOWS
-/* Convert on the heap: Windows long paths must not consume thread stack. */
-static wchar_t *pp_windows_string(const char *path) {
-    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
-    if (count <= 0) return NULL;
-    wchar_t *input = malloc((size_t)count * sizeof(wchar_t));
-    if (!input) return NULL;
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, input, count)) {
-        pp_free(input);
-        return NULL;
-    }
-    return input;
-}
-
-/* Return an absolute extended-length path; release with pp_windows_path_free(). */
-wchar_t *pp_windows_path(const char *path) {
-    wchar_t *input = pp_windows_string(path);
+/* Return an absolute extended-length path; release with pp_file_windows_path_free(). */
+wchar_t *pp_file_windows_path_create(const char *path) {
+    wchar_t *input = pp_windows_string_create(path);
     if (!input) return NULL;
     for (wchar_t *cursor = input; *cursor; ++cursor) {
         if (*cursor == L'/') *cursor = L'\\';
@@ -44,18 +31,18 @@ wchar_t *pp_windows_path(const char *path) {
     return canonical;
 }
 
-void pp_windows_path_free(wchar_t *path) {
+void pp_file_windows_path_free(wchar_t *path) {
     LocalFree(path);
 }
 #endif
 
 FILE *pp_file_open(const char *path, const char *mode) {
 #if PARTOUT_WINDOWS
-    wchar_t *wide_path = pp_windows_path(path);
-    wchar_t *wide_mode = pp_windows_string(mode);
+    wchar_t *wide_path = pp_file_windows_path_create(path);
+    wchar_t *wide_mode = pp_windows_string_create(mode);
     FILE *file = NULL;
     if (wide_path && wide_mode) (void)_wfopen_s(&file, wide_path, wide_mode);
-    pp_windows_path_free(wide_path);
+    pp_file_windows_path_free(wide_path);
     pp_free(wide_mode);
     return file;
 #else
@@ -113,10 +100,10 @@ failure:
 static bool pp_file_is_directory(const char *path) {
     if (!path || path[0] == '\0') return false;
 #if PARTOUT_WINDOWS
-    wchar_t *wide_path = pp_windows_path(path);
+    wchar_t *wide_path = pp_file_windows_path_create(path);
     if (!wide_path) return false;
     const DWORD attributes = GetFileAttributesW(wide_path);
-    pp_windows_path_free(wide_path);
+    pp_file_windows_path_free(wide_path);
     return attributes != INVALID_FILE_ATTRIBUTES &&
            (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 #else
@@ -127,7 +114,7 @@ static bool pp_file_is_directory(const char *path) {
 
 static bool pp_file_create_directory(const char *path) {
 #if PARTOUT_WINDOWS
-    wchar_t *wide_path = pp_windows_path(path);
+    wchar_t *wide_path = pp_file_windows_path_create(path);
     if (!wide_path) return false;
     bool success = CreateDirectoryW(wide_path, NULL);
     if (!success) {
@@ -135,7 +122,7 @@ static bool pp_file_create_directory(const char *path) {
         success = attributes != INVALID_FILE_ATTRIBUTES &&
                   (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
-    pp_windows_path_free(wide_path);
+    pp_file_windows_path_free(wide_path);
     return success;
 #else
     if (mkdir(path, 0755) == 0) return true;

@@ -39,11 +39,11 @@ test "portable Windows paths support UNC and extended paths" {
         .{ "\\\\?\\UNC\\server\\share\\second", "\\\\?\\UNC\\server\\share\\second" },
     };
     inline for (cases) |case| {
-        const path = portable_c.pp_windows_path(case[0]) orelse return error.TestUnexpectedResult;
-        defer portable_c.pp_windows_path_free(path);
+        const path = portable_c.pp_file_windows_path_create(case[0]) orelse return error.TestUnexpectedResult;
+        defer portable_c.pp_file_windows_path_free(path);
         try std.testing.expectEqualSlices(u16, std.unicode.utf8ToUtf16LeStringLiteral(case[1]), std.mem.span(path));
     }
-    try std.testing.expect(portable_c.pp_windows_path("\xff") == null);
+    try std.testing.expect(portable_c.pp_file_windows_path_create("\xff") == null);
 }
 
 test "portable log supports long relative Unicode paths" {

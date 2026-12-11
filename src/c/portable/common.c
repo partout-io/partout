@@ -42,6 +42,20 @@ char *pp_dup(const char *str) {
     return ptr;
 }
 
+#if PARTOUT_WINDOWS
+wchar_t *pp_windows_string_create(const char *str) {
+    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str, -1, NULL, 0);
+    if (count <= 0) return NULL;
+    wchar_t *wide = malloc((size_t)count * sizeof(wchar_t));
+    if (!wide) return NULL;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str, -1, wide, count)) {
+        pp_free(wide);
+        return NULL;
+    }
+    return wide;
+}
+#endif
+
 bool pp_time_local_hms(int64_t seconds, char output[PP_TIME_LOCAL_HMS_LENGTH]) {
     const time_t timestamp = (time_t)seconds;
     struct tm local;

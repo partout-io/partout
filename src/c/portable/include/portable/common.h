@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,6 +103,11 @@ void pp_zero(void *ptr, size_t count) {
 }
 
 char *pp_dup(const char *str);
+
+#if PARTOUT_WINDOWS
+/* Convert UTF-8 to a heap-allocated UTF-16 string; release with pp_free(). */
+wchar_t *_Nullable pp_windows_string_create(const char *str);
+#endif
 
 /* Return seconds since the Unix epoch, or zero if unavailable. */
 uint32_t pp_time_unix_seconds(void);

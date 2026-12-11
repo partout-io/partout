@@ -20,9 +20,9 @@ char *_Nullable pp_file_read(const char *rel_path, const char *_Nullable parent)
 bool pp_file_create_directories(const char *path);
 
 #if PARTOUT_WINDOWS
-/* Convert UTF-8 to an absolute extended-length path; release with pp_windows_path_free(). */
-wchar_t *_Nullable pp_windows_path(const char *path);
-void pp_windows_path_free(wchar_t *_Nullable path);
+/* Convert UTF-8 to an absolute extended-length path; release with pp_file_windows_path_free(). */
+wchar_t *_Nullable pp_file_windows_path_create(const char *path);
+void pp_file_windows_path_free(wchar_t *_Nullable path);
 #endif
 
 #ifdef __clang__
