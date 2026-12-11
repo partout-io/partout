@@ -81,14 +81,9 @@ static partout_tun open_tun(void *settings, const char *uuid, const char *json) 
     LOAD_FUNCTION(tun->send_packet, "WintunSendPacket");
 #undef LOAD_FUNCTION
 
-    const int len = MultiByteToWideChar(CP_UTF8, 0, uuid, -1, NULL, 0);
-    if (len != 37) {
-        pp_clog_v(PPLogLevelFault, "tun_wintun: create(), wstring_from_string()");
-        goto failure;
-    }
-    name = pp_alloc(len * sizeof(*name));
-    if (!MultiByteToWideChar(CP_UTF8, 0, uuid, -1, name, len)) {
-        pp_clog_v(PPLogLevelFault, "tun_wintun: create(), wstring_from_string()");
+    name = pp_windows_string_create(uuid);
+    if (!name || wcslen(name) != 36) {
+        pp_clog_v(PPLogLevelFault, "tun_wintun: create(), invalid profile UUID");
         goto failure;
     }
     wchar_t guid_string[39] = L"{";

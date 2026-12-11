@@ -620,13 +620,9 @@ IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, 
 
 std::wstring UTF8ToWideString(const std::string &text) {
     if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
-    if (!size) throw std::invalid_argument("Invalid UTF-8");
-    std::wstring result(size, L'\0');
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, result.data(), size))
-        throw std::invalid_argument("Invalid UTF-8");
-    result.pop_back();
-    return result;
+    std::unique_ptr<wchar_t, decltype(&pp_free)> wide(pp_windows_string_create(text.c_str()), &pp_free);
+    if (!wide) throw std::invalid_argument("Invalid UTF-8");
+    return std::wstring(wide.get());
 }
 
 const unsigned char *IPAddressBytes(const SOCKADDR_INET &address) {
