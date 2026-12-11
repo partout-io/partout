@@ -330,7 +330,7 @@ class PartoutTunnel(
         }.onSuccess { snapshot ->
             val previous = state.value.snapshots[snapshot.id]
             if (logsSnapshots) {
-                PartoutLog.d(logTag, "Snapshot received: $snapshot")
+                PartoutLog.d(logTag, "Snapshot received: ${snapshot.asSensitive()}")
             }
             _state.update {
                 it.copy(

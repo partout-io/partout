@@ -9,8 +9,8 @@ import kotlinx.serialization.json.Json
 
 internal const val REDACTED_VALUE = "<redacted>"
 
-internal fun Any?.sensitiveDescription(logsPrivateData: Boolean): String =
-    if (logsPrivateData) toString() else REDACTED_VALUE
+fun Any?.asSensitive(): String =
+    if (PartoutLog.logsPrivateData) toString() else REDACTED_VALUE
 
 internal fun logSensitiveError(
     logTag: String,

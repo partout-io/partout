@@ -10,6 +10,19 @@ import kotlinx.serialization.json.Json
 object LoggingTest {
     @JvmStatic
     fun main(args: Array<String>) {
+        check(!PartoutLog.logsPrivateData)
+        check("private-address".asSensitive() == REDACTED_VALUE)
+        check(null.asSensitive() == REDACTED_VALUE)
+        val unprintable = object {
+            override fun toString(): String = error("Redacted values must not be evaluated")
+        }
+        check(unprintable.asSensitive() == REDACTED_VALUE)
+        PartoutLog.update(privateData = true)
+        check("private-address".asSensitive() == "private-address")
+        check(null.asSensitive() == "null")
+        PartoutLog.update(privateData = false)
+        check("private-address".asSensitive() == REDACTED_VALUE)
+
         val first = LogLine(LogLevel.info, "first", 1)
         val second = LogLine(LogLevel.info, "second", 2)
         // JSON escaping makes this record exceed the reply limit while fitting native history.

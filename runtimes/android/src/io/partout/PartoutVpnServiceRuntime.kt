@@ -473,7 +473,7 @@ class PartoutVpnServiceRuntime(
 
     private fun replyEnvironmentValue(client: Messenger, reqId: Int, name: String) {
         val value = controller?.getEnvironmentValue(name)
-        val loggedValue = value?.sensitiveDescription(logsPrivateData)
+        val loggedValue = value?.asSensitive()
         PartoutLog.i(logTag, "Reply with environment: $name = $loggedValue")
         val msg = Message.obtain(null, MSG_GET_ENVIRONMENT).apply {
             data = Bundle().apply {

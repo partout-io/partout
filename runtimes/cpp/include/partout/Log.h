@@ -23,6 +23,11 @@ PARTOUT_RUNTIME_API void Configure(
 PARTOUT_RUNTIME_API void Update(Models::LogLevel level, bool private_data);
 PARTOUT_RUNTIME_API Models::LogLevel MaxLevel();
 PARTOUT_RUNTIME_API bool LogsPrivateData();
+
+// Borrowed strings for printf-style arguments; evaluated against the current privacy setting.
+PARTOUT_RUNTIME_API const char *Sensitive(const char *value);
+PARTOUT_RUNTIME_API const wchar_t *Sensitive(const wchar_t *value);
+
 PARTOUT_RUNTIME_API void Append(
     Models::LogLevel level,
     const std::optional<Models::LogContext> &context,

@@ -12,12 +12,12 @@ import io.partout.extensions.asHostPort
 import io.partout.extensions.hasProxyConflict
 import io.partout.extensions.proxyEndpoint
 import io.partout.models.HTTPProxyModule
-import io.partout.sensitiveDescription
+import io.partout.asSensitive
 
 internal class HTTPProxyModuleApplying(
     private val module: HTTPProxyModule
 ): VpnServiceApplying {
-    override fun apply(logTag: String, builder: VpnService.Builder, logsPrivateData: Boolean): Boolean {
+    override fun apply(logTag: String, builder: VpnService.Builder): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             PartoutLog.i(logTag, "HTTP Proxy: setHttpProxy is unavailable before API 29, skipping")
             return false
@@ -40,13 +40,13 @@ internal class HTTPProxyModuleApplying(
         }
         val (host, port) = endpoint.asHostPort()
         val proxyInfo = ProxyInfo.buildDirectProxy(host, port, module.bypassDomains.toMutableList())
-        val proxy = "$host:$port".sensitiveDescription(logsPrivateData)
-        val bypass = module.bypassDomains.joinToString().sensitiveDescription(logsPrivateData)
+        val proxy = "$host:$port".asSensitive()
+        val bypass = module.bypassDomains.joinToString().asSensitive()
         PartoutLog.i(logTag, "HTTP Proxy: proxy=$proxy bypass=$bypass")
         builder.setHttpProxy(proxyInfo)
 
         module.pacURL?.let {
-            PartoutLog.i(logTag, "HTTP Proxy: PAC URL is ignored on Android VPNs: ${it.sensitiveDescription(logsPrivateData)}")
+            PartoutLog.i(logTag, "HTTP Proxy: PAC URL is ignored on Android VPNs: ${it.asSensitive()}")
         }
         return true
     }

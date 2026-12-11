@@ -3,7 +3,9 @@
 #include <partout/Log.h>
 #include <partout/PartoutError.h>
 #include <partout.h>
-#include <portable/common.h>
+extern "C" {
+#include <portable/log.h>
+}
 #include <cstdarg>
 #include <cstdio>
 #include <fstream>
@@ -137,8 +139,15 @@ Models::LogLevel MaxLevel() {
 }
 
 bool LogsPrivateData() {
-    std::lock_guard lock(log_mutex);
-    return logs_private_data;
+    return pp_log_private_data();
+}
+
+const char *Sensitive(const char *value) {
+    return LogsPrivateData() ? value : PP_LOG_REDACTED_VALUE;
+}
+
+const wchar_t *Sensitive(const wchar_t *value) {
+    return LogsPrivateData() ? value : L"" PP_LOG_REDACTED_VALUE;
 }
 
 void Append(

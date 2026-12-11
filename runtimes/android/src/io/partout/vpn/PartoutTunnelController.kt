@@ -9,6 +9,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import io.partout.PartoutLog
+import io.partout.asSensitive
 import io.partout.NativeTunnelControllerJNI
 import io.partout.extensions.modulesForTunnelSettings
 import io.partout.extensions.effectiveDNSRouting
@@ -129,19 +130,19 @@ internal class PartoutTunnelController(
         val effectiveDNS = dnsModules.effectiveDNSModule()
         val effectiveIP = modules.filterIsInstance<TaggedModuleIP>().map { it.value }.effectiveIPModule()
         modules.filterIsInstance<TaggedModuleOnDemand>().forEach {
-            OnDemandModuleApplying(it.value).apply(logTag, builder, logsPrivateData)
+            OnDemandModuleApplying(it.value).apply(logTag, builder)
         }
         // Each NE proxy module replaces the whole configuration, including an empty
         // module. Apply only the last one to the fresh builder: Android's setter
         // does not accept null, and unsupported configurations must leave it unset.
         modules.filterIsInstance<TaggedModuleHTTPProxy>().lastOrNull()?.let {
-            HTTPProxyModuleApplying(it.value).apply(logTag, builder, logsPrivateData)
+            HTTPProxyModuleApplying(it.value).apply(logTag, builder)
         }
         val appliedAddressSettings = effectiveIP?.let {
-            IPModuleApplying(it).apply(logTag, builder, logsPrivateData)
+            IPModuleApplying(it).apply(logTag, builder)
         } ?: false
         val appliedDnsSettings = effectiveDNS?.let {
-            DNSModuleApplying(it).apply(logTag, builder, logsPrivateData)
+            DNSModuleApplying(it).apply(logTag, builder)
         } ?: false
         val dnsServers = if (appliedDnsSettings) {
             effectiveDNS.servers
@@ -207,7 +208,7 @@ internal class PartoutTunnelController(
     override fun onSnapshot(snapshotJSON: String) = synchronized(lock) {
         if (isNativeCancelled) { return@synchronized }
         if (options.logsSnapshots) {
-            PartoutLog.d(logTag, "onSnapshot(${snapshotJSON})")
+            PartoutLog.d(logTag, "onSnapshot(${snapshotJSON.asSensitive()})")
         }
         val snapshot = json.decodeFromString<TunnelSnapshot>(snapshotJSON)
         delegate.onSnapshot(snapshot)

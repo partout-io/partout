@@ -1047,19 +1047,23 @@ test "runtime logging limits override defaults through init" {
 
 test "runtime log update validates arguments and changes filtering and privacy" {
     logging.deinit();
+    try std.testing.expect(!portable_c.pp_log_private_data());
     try std.testing.expect(!partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, true));
     logging.init(logOptions(.{ .max_level = .info }), false, CapturingLogger.log, null);
     defer logging.deinit();
+    try std.testing.expect(!portable_c.pp_log_private_data());
     for ([_]c_int{ -1, 5 }) |level| {
         try std.testing.expect(!partout_c.partout_log_update(level, true));
         try std.testing.expect(!logging.logsPrivateData());
     }
     try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelDebug, true));
     try std.testing.expect(logging.logsPrivateData());
+    try std.testing.expect(portable_c.pp_log_private_data());
     logging.write(.debug, "accepted");
     try std.testing.expectEqualStrings("accepted", CapturingLogger.lastMessage());
     try std.testing.expect(partout_c.partout_log_update(partout_c.PartoutLogLevelInfo, false));
     try std.testing.expect(!logging.logsPrivateData());
+    try std.testing.expect(!portable_c.pp_log_private_data());
     logging.write(.debug, "filtered");
     try std.testing.expectEqualStrings("accepted", CapturingLogger.lastMessage());
     logging.write(.info, "same callback");

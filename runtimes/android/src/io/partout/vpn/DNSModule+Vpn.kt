@@ -13,24 +13,23 @@ import io.partout.extensions.excludesHostRoute
 import io.partout.extensions.unsupportedProtocolName
 import io.partout.models.IPModule
 import io.partout.models.DNSModule
-import io.partout.sensitiveDescription
+import io.partout.asSensitive
 
 internal class DNSModuleApplying(
     private val module: DNSModule
 ): VpnServiceApplying {
-    override fun apply(logTag: String, builder: VpnService.Builder, logsPrivateData: Boolean): Boolean {
-        if (!module.applyServers(logTag, builder, logsPrivateData)) {
+    override fun apply(logTag: String, builder: VpnService.Builder): Boolean {
+        if (!module.applyServers(logTag, builder)) {
             return false
         }
-        module.addSearchDomains(logTag, builder, logsPrivateData)
+        module.addSearchDomains(logTag, builder)
         return true
     }
 }
 
 private fun DNSModule.applyServers(
     logTag: String,
-    builder: VpnService.Builder,
-    logsPrivateData: Boolean
+    builder: VpnService.Builder
 ): Boolean {
     val protocolName = unsupportedProtocolName
     if (protocolName != null) {
@@ -38,35 +37,26 @@ private fun DNSModule.applyServers(
             logTag,
             "DNS: $protocolName is not supported by VpnService.Builder, using numeric servers only"
         )
-        return addServers(
-            logTag,
-            builder,
-            logsPrivateData = logsPrivateData
-        )
+        return addServers(logTag, builder)
     }
     if (servers.isEmpty()) {
         PartoutLog.i(logTag, "DNS: cleartext DNS without servers is ignored")
         return false
     }
-    return addServers(
-        logTag,
-        builder,
-        logsPrivateData = logsPrivateData
-    )
+    return addServers(logTag, builder)
 }
 
 private fun DNSModule.addSearchDomains(
     logTag: String,
-    builder: VpnService.Builder,
-    logsPrivateData: Boolean
+    builder: VpnService.Builder
 ) {
     domainName?.takeIf { it.isNotBlank() }?.let {
-        PartoutLog.i(logTag, "DNS: Search domain (domainName): ${it.sensitiveDescription(logsPrivateData)}")
+        PartoutLog.i(logTag, "DNS: Search domain (domainName): ${it.asSensitive()}")
         builder.addSearchDomain(it)
     }
     searchDomains.orEmpty().forEach { domain ->
         if (domain.isNotBlank()) {
-            PartoutLog.i(logTag, "DNS: Search domain: ${domain.sensitiveDescription(logsPrivateData)}")
+            PartoutLog.i(logTag, "DNS: Search domain: ${domain.asSensitive()}")
             builder.addSearchDomain(domain)
         }
     }
@@ -74,17 +64,16 @@ private fun DNSModule.addSearchDomains(
 
 private fun DNSModule.addServers(
     logTag: String,
-    builder: VpnService.Builder,
-    logsPrivateData: Boolean
+    builder: VpnService.Builder
 ): Boolean {
     var addedServers = false
     servers.forEach { server ->
         val route = VpnSubnet.parse(server)
         if (route == null) {
-            PartoutLog.w(logTag, "DNS: Ignoring invalid server '${server.sensitiveDescription(logsPrivateData)}'")
+            PartoutLog.w(logTag, "DNS: Ignoring invalid server '${server.asSensitive()}'")
             return@forEach
         }
-        PartoutLog.i(logTag, "DNS: Server: ${route.cidr.sensitiveDescription(logsPrivateData)}")
+        PartoutLog.i(logTag, "DNS: Server: ${route.cidr.asSensitive()}")
         builder.addDnsServer(route)
         addedServers = true
 
@@ -99,10 +88,10 @@ internal fun List<String>.addDNSServers(
     forEach { server ->
         val route = VpnSubnet.parse(server)
         if (route == null) {
-            PartoutLog.w(logTag, "DNS: Ignoring invalid fallback server '$server'")
+            PartoutLog.w(logTag, "DNS: Ignoring invalid fallback server '${server.asSensitive()}'")
             return@forEach
         }
-        PartoutLog.i(logTag, "DNS: Fallback server: ${route.cidr}")
+        PartoutLog.i(logTag, "DNS: Fallback server: ${route.cidr.asSensitive()}")
         builder.addDnsServer(route)
     }
 }
@@ -133,7 +122,7 @@ internal fun applyDNSServerRoutes(
             builder.tryExcludeRoute(hostRoute)
         }
         if (failure != null) {
-            PartoutLog.i(logTag, "DNS: Unable to apply server route: $failure")
+            PartoutLog.i(logTag, "DNS: Unable to apply server route", failure)
         }
     }
 }

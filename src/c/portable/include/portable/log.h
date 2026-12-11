@@ -7,9 +7,14 @@
 #pragma once
 #include "file.h"
 
+#define PP_LOG_REDACTED_VALUE "<redacted>"
+
 #ifdef __clang__
 #pragma clang assume_nonnull begin
 #endif
+
+/* Internal bridge to the core privacy setting. False before initialization. */
+bool pp_log_private_data(void);
 
 /* The caller exclusively owns the active log and its archives.
  * All file operations take a basename followed by its directory ("." for cwd).

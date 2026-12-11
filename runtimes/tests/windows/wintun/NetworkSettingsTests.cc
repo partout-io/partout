@@ -3,6 +3,7 @@
 #include "NetworkSettings.h"
 #include "NetworkSettingsAPI.h"
 #include <partout.h>
+#include <partout/Log.h>
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -306,6 +307,11 @@ int main() {
         ++*static_cast<int *>(context);
     };
     partout_log_init(&logging);
+    assert(std::string(Partout::Log::Sensitive("private-cause")) == "<redacted>");
+    assert(partout_log_update(PartoutLogLevelNotice, true));
+    assert(std::string(Partout::Log::Sensitive("private-cause")) == "private-cause");
+    assert(partout_log_update(PartoutLogLevelNotice, false));
+    assert(std::string(Partout::Log::Sensitive("private-cause")) == "<redacted>");
     assert(!partout_daemon_bindings_set_platform(nullptr));
     partout_daemon_bindings bindings{};
     const auto onStatus = [](void *, const char *) {};
