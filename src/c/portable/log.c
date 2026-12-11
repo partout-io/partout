@@ -57,8 +57,8 @@ FILE *pp_log_open(const char *path, uint64_t *size) {
     const bool created = pp_file_create_directory(directory);
     pp_free(directory);
     if (!created) return NULL;
-    FILE *file = pp_fopen(path, "r+b");
-    if (!file && errno == ENOENT) file = pp_fopen(path, "w+b");
+    FILE *file = pp_file_open(path, "r+b");
+    if (!file && errno == ENOENT) file = pp_file_open(path, "w+b");
     if (!file) return NULL;
     /* Do not retain unacknowledged bytes in a CRT buffer after a failed write. */
     if (setvbuf(file, NULL, _IONBF, 0) != 0) goto failure;
@@ -94,7 +94,7 @@ bool pp_log_write(FILE *file, const uint8_t *record, size_t count, uint64_t *off
 }
 
 bool pp_log_reset(const char *path) {
-    FILE *file = pp_fopen(path, "wb");
+    FILE *file = pp_file_open(path, "wb");
     return file && fclose(file) == 0;
 }
 

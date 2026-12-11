@@ -127,7 +127,7 @@ int pp_io_last_error_binding(void) {
     return pp_io_last_error();
 }
 
-FILE *pp_fopen(const char *path, const char *mode) {
+FILE *pp_file_open(const char *path, const char *mode) {
 #if PARTOUT_WINDOWS
     wchar_t *wide_path = pp_windows_path(path);
     wchar_t *wide_mode = pp_windows_string(mode);
@@ -157,7 +157,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
         path = joined_path;
     }
 
-    file = pp_fopen(path, "rb");
+    file = pp_file_open(path, "rb");
     if (!file) goto failure;
     pp_free(joined_path);
     joined_path = NULL;
