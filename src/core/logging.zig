@@ -410,29 +410,30 @@ pub const LocalLogger = struct {
     /// Does not implicitly flush; flush before replacing the logger.
     pub fn deinit(self: *LocalLogger) void {
         self.allocator.free(self.options.format);
-        for (self.pending.items) |text| self.allocator.free(text);
+        self.clearRecords();
         self.pending.deinit(self.allocator);
-        for (self.history.items) |line| line.deinit(self.allocator);
         self.history.deinit(self.allocator);
         if (self.path) |path| self.allocator.free(path);
         self.* = undefined;
     }
 
-    /// Discards buffered records and truncates the active file, if known.
-    /// A truncation failure is returned to the caller without retrying.
-    pub fn reset(self: *LocalLogger) !void {
+    fn clearRecords(self: *LocalLogger) void {
         for (self.pending.items) |text| self.allocator.free(text);
         self.pending.clearRetainingCapacity();
         self.pending_bytes = 0;
         for (self.history.items) |line| line.deinit(self.allocator);
         self.history.clearRetainingCapacity();
         self.history_bytes = 0;
+    }
+
+    /// Discards buffered records and truncates the active file, if known.
+    /// A truncation failure is returned to the caller without retrying.
+    pub fn reset(self: *LocalLogger) !void {
+        self.clearRecords();
         const path = self.path orelse return;
-        const directory = try filePath(self.allocator, std.fs.path.dirname(path) orelse ".");
-        defer self.allocator.free(directory);
-        const basename = try filePath(self.allocator, std.fs.path.basename(path));
-        defer self.allocator.free(basename);
-        if (!portable_c.pp_log_reset(basename, directory)) return error.InputOutput;
+        const parts = try LogPath.init(self.allocator, path);
+        defer parts.deinit(self.allocator);
+        if (!portable_c.pp_log_reset(parts.basename, parts.directory)) return error.InputOutput;
     }
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
@@ -451,7 +452,8 @@ pub const LocalLogger = struct {
         errdefer self.allocator.free(text);
         if (text.len > self.options.max_pending_bytes) return error.RecordTooLarge;
         // Live history continues even when persistence is backed up.
-        if (historySize(record) <= self.options.max_history_bytes) {
+        const history_size = historySize(record);
+        if (history_size <= self.options.max_history_bytes) {
             var line = record;
             line.message = try self.allocator.dupe(u8, record.message);
             errdefer self.allocator.free(line.message);
@@ -460,7 +462,7 @@ pub const LocalLogger = struct {
             }
             errdefer if (line.context) |context| context.deinit(self.allocator);
             try self.history.append(self.allocator, line);
-            self.history_bytes += historySize(line);
+            self.history_bytes += history_size;
             self.trimHistory(record.timestamp_ms);
         }
         if (text.len > self.options.max_pending_bytes - self.pending_bytes) {
@@ -566,12 +568,10 @@ pub const LocalLogger = struct {
     /// leave partial bytes, so a later flush can duplicate part or all of a record.
     /// This does not guarantee durability across process crashes or power loss.
     pub fn flushFile(self: *LocalLogger, writer: FileWriter, path: []const u8) !void {
-        const directory = try filePath(self.allocator, std.fs.path.dirname(path) orelse ".");
-        defer self.allocator.free(directory);
-        const basename = try filePath(self.allocator, std.fs.path.basename(path));
-        defer self.allocator.free(basename);
+        const parts = try LogPath.init(self.allocator, path);
+        defer parts.deinit(self.allocator);
         var size: u64 = 0;
-        var file = portable_c.pp_log_open(basename, directory, &size) orelse return error.InputOutput;
+        var file = portable_c.pp_log_open(parts.basename, parts.directory, &size) orelse return error.InputOutput;
         var file_open = true;
         defer if (file_open) {
             _ = portable_c.pp_file_close(file);
@@ -579,11 +579,10 @@ pub const LocalLogger = struct {
         const same_path = if (self.path) |previous| std.mem.eql(u8, previous, path) else false;
         if (!same_path) {
             const owned_path = try self.allocator.dupe(u8, path);
-            errdefer self.allocator.free(owned_path);
             if (self.path) |previous| self.allocator.free(previous);
             self.path = owned_path;
         }
-        defer portable_c.pp_log_prune(basename, directory, self.options.max_age);
+        defer portable_c.pp_log_prune(parts.basename, parts.directory, self.options.max_age);
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);
@@ -595,8 +594,8 @@ pub const LocalLogger = struct {
                 const archive_id = (try uuid.newId()) ++ [_]u8{0};
                 const closed = portable_c.pp_file_close(file);
                 file_open = false;
-                if (closed != 0 or !portable_c.pp_log_rotate(basename, directory, &archive_id)) return error.InputOutput;
-                file = portable_c.pp_log_open(basename, directory, &size) orelse return error.InputOutput;
+                if (closed != 0 or !portable_c.pp_log_rotate(parts.basename, parts.directory, &archive_id)) return error.InputOutput;
+                file = portable_c.pp_log_open(parts.basename, parts.directory, &size) orelse return error.InputOutput;
                 file_open = true;
             }
             const end = try std.math.add(u64, size, text.len);
@@ -609,10 +608,25 @@ pub const LocalLogger = struct {
     }
 };
 
-fn filePath(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
-    if (std.mem.indexOfScalar(u8, path, 0) != null) return error.BadPathName;
-    return allocator.dupeSentinel(u8, path, 0);
-}
+const LogPath = struct {
+    basename: [:0]u8,
+    directory: [:0]u8,
+
+    fn init(allocator: std.mem.Allocator, path: []const u8) !LogPath {
+        if (std.mem.indexOfScalar(u8, path, 0) != null) return error.BadPathName;
+        const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+        errdefer allocator.free(directory);
+        return .{
+            .basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0),
+            .directory = directory,
+        };
+    }
+
+    fn deinit(self: LogPath, allocator: std.mem.Allocator) void {
+        allocator.free(self.basename);
+        allocator.free(self.directory);
+    }
+};
 
 /// File mutation boundary, injectable to verify failed flushes.
 pub const FileWriter = struct {
