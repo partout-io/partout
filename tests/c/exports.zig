@@ -124,6 +124,10 @@ test "portable log supports long relative Unicode paths" {
         0,
     );
     defer allocator.free(path);
+    const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+    defer allocator.free(directory);
+    const basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
+    defer allocator.free(basename);
     var offset: u64 = 0;
     {
         const file = try openLog(path, &offset);
@@ -133,8 +137,8 @@ test "portable log supports long relative Unicode paths" {
     const text = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
     defer portable_c.pp_free(text);
     try std.testing.expectEqualStrings("saved\n", std.mem.span(text));
-    try std.testing.expect(portable_c.pp_log_rotate(path, "12345678-1234-4234-8234-123456789ABC"));
-    try std.testing.expect(portable_c.pp_log_reset(path));
+    try std.testing.expect(portable_c.pp_log_rotate(basename, directory, "12345678-1234-4234-8234-123456789ABC"));
+    try std.testing.expect(portable_c.pp_log_reset(basename, directory));
 }
 
 test "portable file append shares access with readers and writers" {
@@ -194,6 +198,10 @@ test "portable log appends records and resets" {
     defer tmp.cleanup();
     const path = try allocator.printSentinel(".zig-cache/tmp/{s}/日志/nested/current.log", .{tmp.sub_path}, 0);
     defer allocator.free(path);
+    const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+    defer allocator.free(directory);
+    const basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
+    defer allocator.free(basename);
     var offset: u64 = 0;
     {
         const file = try openLog(path, &offset);
@@ -217,7 +225,7 @@ test "portable log appends records and resets" {
         defer _ = portable_c.pp_file_close(file);
         try std.testing.expectEqual(@as(u64, 18), offset);
     }
-    try std.testing.expect(portable_c.pp_log_reset(path));
+    try std.testing.expect(portable_c.pp_log_reset(basename, directory));
     const empty = portable_c.pp_file_read(path, null) orelse return error.TestUnexpectedResult;
     defer portable_c.pp_free(empty);
     try std.testing.expectEqualStrings("", std.mem.span(empty));
@@ -229,6 +237,10 @@ test "portable log rotation and retention preserve unrelated files" {
     defer tmp.cleanup();
     const path = try allocator.printSentinel(".zig-cache/tmp/{s}/tunnel.log", .{tmp.sub_path}, 0);
     defer allocator.free(path);
+    const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
+    defer allocator.free(directory);
+    const basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
+    defer allocator.free(basename);
     var offset: u64 = 0;
     {
         const file = try openLog(path, &offset);
@@ -236,7 +248,7 @@ test "portable log rotation and retention preserve unrelated files" {
         try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
     }
     const archive_id = "12345678-1234-4234-8234-123456789ABC";
-    try std.testing.expect(portable_c.pp_log_rotate(path, archive_id));
+    try std.testing.expect(portable_c.pp_log_rotate(basename, directory, archive_id));
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "tunnel.log", .{}));
     var iterator = tmp.dir.iterate();
     const entry = (try iterator.next(std.testing.io)) orelse return error.TestUnexpectedResult;
@@ -250,7 +262,7 @@ test "portable log rotation and retention preserve unrelated files" {
         defer old.close(std.testing.io);
         try old.setTimestamps(std.testing.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = 0 } } });
     }
-    try std.testing.expect(portable_c.pp_log_reset(path));
+    try std.testing.expect(portable_c.pp_log_reset(basename, directory));
     const unrelated = "other.log.1.12345678-1234-4234-8234-123456789ABC";
     const malformed = "tunnel.log.1.not-a-uuid";
     const recent = "tunnel.log.1.12345678-1234-4234-8234-123456789ABC";
@@ -264,10 +276,6 @@ test "portable log rotation and retention preserve unrelated files" {
     }
     const archive_directory = "tunnel.log.1.12345678-1234-4234-8234-123456789ABD";
     try tmp.dir.createDir(std.testing.io, archive_directory, .default_dir);
-    const directory = try allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
-    defer allocator.free(directory);
-    const basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
-    defer allocator.free(basename);
     portable_c.pp_log_prune(basename, directory, 0);
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
     portable_c.pp_log_prune(basename, directory, std.math.maxInt(u64));
@@ -282,5 +290,7 @@ test "portable log rotation and retention preserve unrelated files" {
 fn openLog(path: [:0]const u8, size: *u64) !*portable_c.FILE {
     const directory = try std.testing.allocator.dupeSentinel(u8, std.fs.path.dirname(path) orelse ".", 0);
     defer std.testing.allocator.free(directory);
-    return portable_c.pp_log_open(path, directory, size) orelse error.TestUnexpectedResult;
+    const basename = try std.testing.allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
+    defer std.testing.allocator.free(basename);
+    return portable_c.pp_log_open(basename, directory, size) orelse error.TestUnexpectedResult;
 }

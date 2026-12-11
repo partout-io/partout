@@ -12,20 +12,21 @@
 #endif
 
 /* The caller exclusively owns the active log and its archives.
- * Open/create path for binary append, creating its supplied parent directory.
- * Return the file size through size; use "." for a path without a directory.
+ * All file operations take a basename followed by its directory ("." for cwd).
+ * Open/create the file for binary append, creating its parent directory.
+ * Return the file size through size.
  * The unbuffered stream belongs to the caller; close it with pp_file_close(). */
-FILE *_Nullable pp_log_open(const char *path, const char *directory, uint64_t *size);
+FILE *_Nullable pp_log_open(const char *basename, const char *directory, uint64_t *size);
 
 /* Append and flush one record. Failure may leave a partial or complete record;
  * retrying can duplicate bytes. No crash-durability guarantee is implied. */
 bool pp_log_write(FILE *file, const uint8_t *record, size_t count);
 
 /* Close any active stream before rotation/reset. Archives use the existing
- * <path>.<Unix seconds>.<UUID> naming convention. The caller supplies a
+ * <basename>.<Unix seconds>.<UUID> naming convention in directory. The caller supplies a
  * NUL-terminated canonical UUID string. */
-bool pp_log_rotate(const char *path, const char *uuid);
-bool pp_log_reset(const char *path);
+bool pp_log_rotate(const char *basename, const char *directory, const char *uuid);
+bool pp_log_reset(const char *basename, const char *directory);
 
 /* Best-effort retention of basename's regular-file archives in directory.
  * Zero disables retention. The active log and unrelated files are preserved. */

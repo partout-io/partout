@@ -428,9 +428,11 @@ pub const LocalLogger = struct {
         self.history.clearRetainingCapacity();
         self.history_bytes = 0;
         const path = self.path orelse return;
-        const path_z = try filePath(self.allocator, path);
-        defer self.allocator.free(path_z);
-        if (!portable_c.pp_log_reset(path_z)) return error.InputOutput;
+        const directory = try filePath(self.allocator, std.fs.path.dirname(path) orelse ".");
+        defer self.allocator.free(directory);
+        const basename = try filePath(self.allocator, std.fs.path.basename(path));
+        defer self.allocator.free(basename);
+        if (!portable_c.pp_log_reset(basename, directory)) return error.InputOutput;
     }
 
     /// Copies accepted messages. Filtered levels return before validation/allocation.
@@ -564,14 +566,12 @@ pub const LocalLogger = struct {
     /// leave partial bytes, so a later flush can duplicate part or all of a record.
     /// This does not guarantee durability across process crashes or power loss.
     pub fn flushFile(self: *LocalLogger, writer: FileWriter, path: []const u8) !void {
-        const path_z = try filePath(self.allocator, path);
-        defer self.allocator.free(path_z);
         const directory = try filePath(self.allocator, std.fs.path.dirname(path) orelse ".");
         defer self.allocator.free(directory);
         const basename = try filePath(self.allocator, std.fs.path.basename(path));
         defer self.allocator.free(basename);
         var size: u64 = 0;
-        var file = portable_c.pp_log_open(path_z, directory, &size) orelse return error.InputOutput;
+        var file = portable_c.pp_log_open(basename, directory, &size) orelse return error.InputOutput;
         var file_open = true;
         defer if (file_open) {
             _ = portable_c.pp_file_close(file);
@@ -595,8 +595,8 @@ pub const LocalLogger = struct {
                 const archive_id = (try uuid.newId()) ++ [_]u8{0};
                 const closed = portable_c.pp_file_close(file);
                 file_open = false;
-                if (closed != 0 or !portable_c.pp_log_rotate(path_z, &archive_id)) return error.InputOutput;
-                file = portable_c.pp_log_open(path_z, directory, &size) orelse return error.InputOutput;
+                if (closed != 0 or !portable_c.pp_log_rotate(basename, directory, &archive_id)) return error.InputOutput;
+                file = portable_c.pp_log_open(basename, directory, &size) orelse return error.InputOutput;
                 file_open = true;
             }
             const end = try std.math.add(u64, size, text.len);
