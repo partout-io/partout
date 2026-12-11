@@ -204,7 +204,7 @@ bool Socket::Open(const char *hostname, uint16_t port, const partout_socket_open
                 datagram_.BindServiceNameAsync(local_service, adapter_).get();
                 Log::AppendDebug("Partout::Socket: UDP bound: port=%ls, adapter=%ls",
                     datagram_.Information().LocalPort().c_str(),
-                    Log::Sensitive(to_hstring(adapter_.NetworkAdapterId()).c_str())
+                    to_hstring(adapter_.NetworkAdapterId()).c_str()
                 );
             } else if (ipv4_wildcard || (options->dual_stack && ipv6_wildcard)) {
                 datagram_.BindServiceNameAsync(local_service).get();

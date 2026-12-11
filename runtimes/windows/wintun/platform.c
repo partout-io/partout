@@ -9,7 +9,7 @@
 #define _Nullable
 #define _Nonnull
 #endif
-#include "portable/log.h"
+#include "portable/common.h"
 #if defined(_MSC_VER) && !defined(__clang__)
 #undef _Nonnull
 #undef _Nullable
@@ -107,8 +107,7 @@ static partout_tun open_tun(void *settings, const char *uuid, const char *json) 
         pp_clog_v(PPLogLevelFault, "tun_wintun: create(), WintunStartSession(): %lu", GetLastError());
         goto failure;
     }
-    pp_clog_v(PPLogLevelInfo, "tun_wintun: Created wintun device %ls",
-        pp_log_private_data() ? name : L"" PP_LOG_REDACTED_VALUE);
+    pp_clog_v(PPLogLevelInfo, "tun_wintun: Created Wintun device %ls", name);
     NET_LUID luid;
     get_adapter_luid(tun->adapter, &luid);
     if (!NetworkSettingsApply(settings, luid, json)) goto failure;
