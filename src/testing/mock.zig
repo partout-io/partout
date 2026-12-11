@@ -53,7 +53,7 @@ pub fn noopSocketFactory() net.SocketFactory {
     return .{ .vtable = &noop_socket_factory_vtable, .winrt = winrtCallbacks() };
 }
 
-const noop_socket_factory_vtable = net.SocketFactory.VTable{
+pub const noop_socket_factory_vtable = net.SocketFactory.VTable{
     .configure_sockets = noopConfigureSockets,
     .current_reachability = noopSocketFactoryCurrentReachability,
     .create = noopSocketFactoryCreate,

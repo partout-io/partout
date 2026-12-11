@@ -1055,7 +1055,7 @@ const FakeSocketFactory = struct {
 };
 
 const fake_socket_factory_vtable = blk: {
-    var table = mock.noopSocketFactory().vtable.*;
+    var table = mock.noop_socket_factory_vtable;
     table.configure_sockets = fakeConfigureSockets;
     break :blk table;
 };
