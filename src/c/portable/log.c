@@ -39,17 +39,6 @@ static char *pp_log_directory(const char *path) {
     return result;
 }
 
-static bool pp_log_seek(FILE *file, uint64_t offset) {
-    if (offset > INT64_MAX) return false;
-#if PARTOUT_WINDOWS
-    return _fseeki64(file, (int64_t)offset, SEEK_SET) == 0;
-#else
-    const off_t position = (off_t)offset;
-    if (position < 0 || (uint64_t)position != offset) return false;
-    return fseeko(file, position, SEEK_SET) == 0;
-#endif
-}
-
 FILE *pp_log_open(const char *path, uint64_t *size) {
     if (!path[0]) return NULL;
     char *directory = pp_log_directory(path);
@@ -81,7 +70,12 @@ bool pp_log_write(FILE *file, const uint8_t *record, size_t count, uint64_t *off
     if (*offset > INT64_MAX || count > (uint64_t)INT64_MAX - *offset) return false;
     const uint64_t end = *offset + count;
     clearerr(file);
-    if (!pp_log_seek(file, *offset)) return false;
+#if PARTOUT_WINDOWS
+    if (_fseeki64(file, (int64_t)*offset, SEEK_SET) != 0) return false;
+#else
+    const off_t position = (off_t)*offset;
+    if (position < 0 || (uint64_t)position != *offset || fseeko(file, position, SEEK_SET) != 0) return false;
+#endif
     if (fwrite(record, 1, count, file) != count || fflush(file) != 0) return false;
 #if PARTOUT_WINDOWS
     if (_chsize_s(_fileno(file), (int64_t)end) != 0) return false;
