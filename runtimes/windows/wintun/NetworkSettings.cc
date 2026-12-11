@@ -27,7 +27,6 @@ void ThrowIfSocketError(int result);
 void LogCurrentException(const char *operation) noexcept;
 SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family);
 IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, bool network);
-std::wstring UTF8ToWideString(const std::string &text);
 const unsigned char *IPAddressBytes(const SOCKADDR_INET &address);
 bool PrefixContains(const IP_ADDRESS_PREFIX &outer, const IP_ADDRESS_PREFIX &inner);
 bool SamePhysicalRoute(const MIB_IPFORWARD_ROW2 &left, const MIB_IPFORWARD_ROW2 &right);
@@ -460,9 +459,11 @@ private:
             if (!searches.empty()) searches += ',';
             searches += suffix;
         }
-        auto server_text = UTF8ToWideString(servers);
-        auto search_text = UTF8ToWideString(searches);
-        auto domain_text = UTF8ToWideString(module.domainName.value_or(""));
+        using WindowsString = std::unique_ptr<wchar_t, decltype(&pp_free)>;
+        WindowsString server_text(pp_windows_string_create(servers.c_str()), &pp_free);
+        WindowsString search_text(pp_windows_string_create(searches.c_str()), &pp_free);
+        WindowsString domain_text(pp_windows_string_create(module.domainName.value_or("").c_str()), &pp_free);
+        if (!server_text || !search_text || !domain_text) throw std::invalid_argument("Invalid UTF-8");
         previous_dns_.Version = DNS_INTERFACE_SETTINGS_VERSION1;
         ThrowIfWindowsError(api_.GetInterfaceDnsSettings(guid_, &previous_dns_));
         previous_dns_.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
@@ -470,16 +471,17 @@ private:
         DNS_INTERFACE_SETTINGS settings{};
         settings.Version = DNS_INTERFACE_SETTINGS_VERSION1;
         settings.Flags = DNS_SETTING_NAMESERVER | DNS_SETTING_SEARCHLIST | DNS_SETTING_DOMAIN;
-        settings.NameServer = server_text.data();
-        settings.SearchList = search_text.data();
-        settings.Domain = domain_text.data();
+        settings.NameServer = server_text.get();
+        settings.SearchList = search_text.get();
+        settings.Domain = domain_text.get();
         ThrowIfWindowsError(api_.SetInterfaceDnsSettings(guid_, &settings));
         if (!servers6.empty()) {
-            auto server_text6 = UTF8ToWideString(servers6);
+            WindowsString server_text6(pp_windows_string_create(servers6.c_str()), &pp_free);
+            if (!server_text6) throw std::invalid_argument("Invalid UTF-8");
             DNS_INTERFACE_SETTINGS settings6{};
             settings6.Version = DNS_INTERFACE_SETTINGS_VERSION1;
             settings6.Flags = DNS_SETTING_IPV6 | DNS_SETTING_NAMESERVER;
-            settings6.NameServer = server_text6.data();
+            settings6.NameServer = server_text6.get();
             ipv6_dns_changed_ = true;
             ThrowIfWindowsError(api_.SetInterfaceDnsSettings(guid_, &settings6));
         }
@@ -615,17 +617,6 @@ IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, 
         const unsigned size = family == AF_INET ? 4 : 16;
         for (unsigned bit = length; bit < size * 8; ++bit) bytes[bit / 8] &= ~(1u << (7 - bit % 8));
     }
-    return result;
-}
-
-std::wstring UTF8ToWideString(const std::string &text) {
-    if (text.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
-    if (!size) throw std::invalid_argument("Invalid UTF-8");
-    std::wstring result(size, L'\0');
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, result.data(), size))
-        throw std::invalid_argument("Invalid UTF-8");
-    result.pop_back();
     return result;
 }
 

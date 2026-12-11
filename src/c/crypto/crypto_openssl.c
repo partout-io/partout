@@ -831,6 +831,7 @@ char *pp_openssl_key_decrypted_from_pem(const char *pem, const char *passphrase)
 #include <openssl/err.h>
 #include <stdio.h>
 #include "portable/common.h"
+#include "portable/file.h"
 #include "crypto/tls.h"
 #include "crypto_openssl.h"
 
@@ -1118,7 +1119,7 @@ char *pp_openssl_tls_ca_md5(const pp_tls tls) {
     uint8_t md[16];
     unsigned int len;
 
-    FILE *pem = pp_fopen(tls->opt->ca_path, "r");
+    FILE *pem = pp_file_open(tls->opt->ca_path, "r");
     if (!pem) {
         goto failure;
     }

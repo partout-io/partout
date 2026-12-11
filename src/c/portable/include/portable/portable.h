@@ -9,6 +9,7 @@
 #include "portable/common.h"
 #include "dns.h"
 #include "portable/endian.h"
+#include "portable/file.h"
 #include "lib.h"
 #include "mux.h"
 #include "portable/network.h"

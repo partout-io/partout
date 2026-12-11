@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,20 +103,17 @@ void pp_zero(void *ptr, size_t count) {
 }
 
 char *pp_dup(const char *str);
-FILE *_Nullable pp_fopen(const char *filename, const char *mode);
 
-/* Read a whole file into a string. */
-char *_Nullable pp_file_read(const char *rel_path, const char *_Nullable parent);
-
-/* Create a directory and any missing parents. Existing directories succeed. */
-bool pp_file_create_directory(const char *path);
-
-/* Return whether a path identifies a directory. */
-bool pp_file_is_directory(const char *path);
+#if PARTOUT_WINDOWS
+/* Convert UTF-8 to a heap-allocated UTF-16 string; release with pp_free(). */
+wchar_t *_Nullable pp_windows_string_create(const char *str);
+#endif
 
 /* Return seconds since the Unix epoch, or zero if unavailable. */
 uint32_t pp_time_unix_seconds(void);
-/* Writes local HH:mm:ss plus the terminating NUL. */
+/* Buffer length for local HH:mm:ss, including the terminating NUL. */
+#define PP_TIME_LOCAL_HMS_LENGTH 9
+/* Writes PP_TIME_LOCAL_HMS_LENGTH bytes on success. */
 bool pp_time_local_hms(int64_t seconds, char * _Nonnull output);
 
 /* Report a fatal Zig error without pulling in Zig's default I/O backend. */

@@ -9,7 +9,6 @@ const source = @import("source");
 const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 
 const core = source.core;
-const portable_c = source.ffi.portable;
 const conn = source.net_connection;
 const net_daemon = source.net_daemon;
 const helpers = source.abi_helpers;
@@ -144,7 +143,8 @@ test "daemon runtime owns options during lifecycle" {
         };
         defer runtime.destroy(allocator);
         try std.testing.expectEqualStrings(profile_cache_directory, std.fs.path.basename(runtime.options.cache_dir));
-        try std.testing.expect(portable_c.pp_file_is_directory(runtime.options.cache_dir.ptr));
+        const directory = try std.Io.Dir.cwd().openDir(std.testing.io, runtime.options.cache_dir, .{});
+        directory.close(std.testing.io);
         if (source.openvpn_enabled and source.ffi.has_default_crypto_backend) {
             const impl = runtime.registry.implementation(.OpenVPN).?;
             const ctx = runtime.contexts.getPtr(.OpenVPN).?;
