@@ -11,17 +11,20 @@
 #if PARTOUT_WINDOWS
 #include <Windows.h>
 #include <io.h>
-/* Convert FILETIME to Unix seconds. FILETIME counts 100-nanosecond ticks since
- * 1601-01-01 UTC; Unix starts 11,644,473,600 seconds later.
- * The argument is evaluated twice; pass a value without side effects. */
-#define PP_FILE_WINDOWS_UNIX_TIME(filetime) \
-    ((int64_t)((((uint64_t)(filetime).dwHighDateTime << 32) | (uint64_t)(filetime).dwLowDateTime) / \
-        UINT64_C(10000000)) - INT64_C(11644473600))
 #else
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+
+#if PARTOUT_WINDOWS
+/* FILETIME counts 100-nanosecond ticks since 1601-01-01 UTC;
+ * the Unix epoch starts 11,644,473,600 seconds later. */
+static inline int64_t pp_log_windows_unix_time(FILETIME filetime) {
+    const uint64_t ticks = ((uint64_t)filetime.dwHighDateTime << 32) | filetime.dwLowDateTime;
+    return (int64_t)(ticks / UINT64_C(10000000)) - INT64_C(11644473600);
+}
 #endif
 
 /* Keep the separator so directory + basename works for roots too. */
@@ -200,7 +203,7 @@ void pp_log_prune(const char *path, uint64_t max_age_seconds) {
     if (handle != INVALID_HANDLE_VALUE) {
         do {
             if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-            const int64_t modified = PP_FILE_WINDOWS_UNIX_TIME(entry.ftLastWriteTime);
+            const int64_t modified = pp_log_windows_unix_time(entry.ftLastWriteTime);
             if (modified >= cutoff) continue;
             char name[4 * MAX_PATH];
             if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
