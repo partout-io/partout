@@ -22,11 +22,13 @@ FILE *_Nullable pp_log_open(const char *basename, const char *directory, uint64_
  * retrying can duplicate bytes. No crash-durability guarantee is implied. */
 bool pp_log_append(FILE *file, const uint8_t *record, size_t count);
 
-/* Close any active stream before rotation/reset. Archives use the existing
+/* Close any active stream before reset. Truncate the active file. */
+bool pp_log_reset(const char *basename, const char *directory);
+
+/* Close any active stream before rotation. Archives use the existing
  * <basename>.<Unix seconds>.<UUID> naming convention in directory. The caller supplies a
  * NUL-terminated canonical UUID string. */
 bool pp_log_rotate(const char *basename, const char *directory, const char *uuid);
-bool pp_log_reset(const char *basename, const char *directory);
 
 /* Best-effort retention of basename's regular-file archives in directory.
  * Zero disables retention. The active log and unrelated files are preserved. */
