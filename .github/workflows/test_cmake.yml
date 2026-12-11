@@ -64,13 +64,19 @@ jobs:
         shell: pwsh
         run: |
           cmake -G "Ninja Multi-Config" -S . -B .cmake `
+            -DCMAKE_INSTALL_PREFIX="$env:INSTALL_DIR" `
             -DPP_BUILD_WINRT=ON -DPP_TEST_WINRT_RUNTIME=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build .cmake --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install .cmake --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run WinRT tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
+      - name: Verify output
+        shell: pwsh
+        run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
       - name: Run WinRT/Zig tests
         if: ${{ !cancelled() }}
         shell: pwsh
