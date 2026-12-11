@@ -104,7 +104,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     buffer = malloc(buffer_size + 1);
     if (!buffer) goto failure;
     size_t read_size = fread(buffer, 1, buffer_size, file);
-    pp_file_close(file);
+    fclose(file);
     file = NULL;
 
     if (read_size != buffer_size) goto failure;
@@ -112,7 +112,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     return buffer;
 failure:
     pp_free(buffer);
-    if (file) pp_file_close(file);
+    if (file) fclose(file);
     pp_free(joined_path);
     return NULL;
 }
