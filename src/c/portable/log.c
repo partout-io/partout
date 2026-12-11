@@ -61,7 +61,7 @@ static char *pp_log_path(const char *name, const char *directory) {
     return path;
 }
 
-static bool pp_log_is_archive(const char *basename, const char *name) {
+static bool pp_log_is_archive(const char *name, const char *basename) {
     const size_t length = strlen(basename);
     if (strncmp(name, basename, length) != 0 || name[length] != '.') return false;
     const char *timestamp = name + length + 1;
@@ -153,7 +153,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
         if (pp_log_windows_unix_time(entry.ftLastWriteTime) >= cutoff) continue;
         char name[4 * MAX_PATH];
         if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1,
-                               name, sizeof(name), NULL, NULL) && pp_log_is_archive(basename, name)) {
+                               name, sizeof(name), NULL, NULL) && pp_log_is_archive(name, basename)) {
             pp_log_delete_archive(name, directory);
         }
     } while (FindNextFileW(handle, &entry));
@@ -163,7 +163,7 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
     if (!dir) return;
     struct dirent *entry;
     while ((entry = readdir(dir))) {
-        if (!pp_log_is_archive(basename, entry->d_name)) continue;
+        if (!pp_log_is_archive(entry->d_name, basename)) continue;
         struct stat status;
         if (fstatat(dirfd(dir), entry->d_name, &status, AT_SYMLINK_NOFOLLOW) == 0 &&
             S_ISREG(status.st_mode) && (int64_t)status.st_mtime < cutoff) {
