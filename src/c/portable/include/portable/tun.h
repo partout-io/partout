@@ -17,7 +17,7 @@
 /* Opaque tun device. */
 typedef struct __partout_tun_struct *pp_tun;
 
-#if !PARTOUT_WINDOWS || PARTOUT_WINTUN
+#if !PARTOUT_WINDOWS || !PARTOUT_WINRT
 
 /* Ownership and I/O wrappers. */
 #if PARTOUT_APPLE || PARTOUT_ANDROID || PARTOUT_LINUX

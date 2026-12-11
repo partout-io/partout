@@ -7,7 +7,7 @@
 #include <portable/socket.h>
 #include <portable/tun.h>
 #include <portable/tun_ctrl.h>
-#if PARTOUT_WINTUN
+#if PARTOUT_WINDOWS && !PARTOUT_WINRT
 #include <winerror.h>
 #endif
 #include <partout_io.h>
