@@ -74,6 +74,29 @@ test "portable file read supports borrowed and joined paths" {
     try std.testing.expect(portable_c.pp_file_read("missing", parent) == null);
 }
 
+test "portable file removal supports long Unicode paths" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const segment: [140]u8 = @splat('x');
+    const directory = try allocator.printSentinel(
+        ".zig-cache/tmp/{s}/{s}/{s}",
+        .{ tmp.sub_path, segment, segment },
+        0,
+    );
+    defer allocator.free(directory);
+    try std.testing.expect(portable_c.pp_file_create_directories(directory));
+    const path = try allocator.printSentinel("{s}/证书.pem", .{directory}, 0);
+    defer allocator.free(path);
+    const file = portable_c.pp_file_open(path, "wb") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_close(file));
+    _ = try std.Io.Dir.cwd().statFile(std.testing.io, path, .{});
+    try std.testing.expectEqual(@as(c_int, 0), portable_c.pp_file_remove(path));
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(std.testing.io, path, .{}));
+    try std.testing.expect(portable_c.pp_file_remove(path) != 0);
+    if (builtin.os.tag == .windows) try std.testing.expect(portable_c.pp_file_remove("\xff") != 0);
+}
+
 test "portable Windows paths support UNC and extended paths" {
     if (builtin.os.tag != .windows) return error.SkipZigTest;
     const cases = .{
@@ -128,7 +151,7 @@ test "portable log records retry at acknowledged offsets and reset" {
         try std.testing.expect(portable_c.pp_log_write(file, "one\n", 4, &offset));
         try std.testing.expectEqual(@as(u64, 4), offset);
         // Simulate bytes left behind by a previously unacknowledged write.
-        try std.testing.expectEqual(@as(usize, 10), portable_c.fwrite("stale-tail", 1, 10, file));
+        try std.testing.expectEqual(@as(usize, 10), portable_c.pp_file_write(file, "stale-tail", 10));
         try std.testing.expect(portable_c.pp_log_write(file, "two\n", 4, &offset));
         try std.testing.expectEqual(@as(u64, 8), offset);
         var invalid: u64 = std.math.maxInt(u64);

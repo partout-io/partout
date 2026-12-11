@@ -27,6 +27,47 @@ static inline int64_t pp_log_windows_unix_time(FILETIME filetime) {
 }
 #endif
 
+static int64_t pp_log_file_size(FILE *file) {
+#if PARTOUT_WINDOWS
+    if (_fseeki64(file, 0, SEEK_END) != 0) return -1;
+    return _ftelli64(file);
+#else
+    if (fseeko(file, 0, SEEK_END) != 0) return -1;
+    return ftello(file);
+#endif
+}
+
+static bool pp_log_file_seek(FILE *file, uint64_t offset) {
+#if PARTOUT_WINDOWS
+    return offset <= INT64_MAX && _fseeki64(file, (int64_t)offset, SEEK_SET) == 0;
+#else
+    const off_t position = (off_t)offset;
+    return position >= 0 && (uint64_t)position == offset && fseeko(file, position, SEEK_SET) == 0;
+#endif
+}
+
+static bool pp_log_file_truncate(FILE *file, uint64_t size) {
+#if PARTOUT_WINDOWS
+    return size <= INT64_MAX && _chsize_s(_fileno(file), (int64_t)size) == 0;
+#else
+    const off_t length = (off_t)size;
+    return length >= 0 && (uint64_t)length == size && ftruncate(fileno(file), length) == 0;
+#endif
+}
+
+static bool pp_log_file_rename(const char *from, const char *to) {
+#if PARTOUT_WINDOWS
+    wchar_t *wide_from = pp_file_windows_path_create(from);
+    wchar_t *wide_to = pp_file_windows_path_create(to);
+    const bool success = wide_from && wide_to && MoveFileW(wide_from, wide_to);
+    pp_file_windows_path_free(wide_from);
+    pp_file_windows_path_free(wide_to);
+    return success;
+#else
+    return rename(from, to) == 0;
+#endif
+}
+
 /* Keep the separator so directory + basename works for roots too. */
 static char *pp_log_directory(const char *path) {
     size_t length = 0;
@@ -60,13 +101,7 @@ FILE *pp_log_open(const char *path, uint64_t *size) {
     if (!file) return NULL;
     /* Do not retain unacknowledged bytes in a CRT buffer after a failed write. */
     if (setvbuf(file, NULL, _IONBF, 0) != 0) goto failure;
-#if PARTOUT_WINDOWS
-    if (_fseeki64(file, 0, SEEK_END) != 0) goto failure;
-    const int64_t length = _ftelli64(file);
-#else
-    if (fseeko(file, 0, SEEK_END) != 0) goto failure;
-    const off_t length = ftello(file);
-#endif
+    const int64_t length = pp_log_file_size(file);
     if (length < 0) goto failure;
     *size = (uint64_t)length;
     return file;
@@ -79,19 +114,9 @@ bool pp_log_write(FILE *file, const uint8_t *record, size_t count, uint64_t *off
     if (*offset > INT64_MAX || count > (uint64_t)INT64_MAX - *offset) return false;
     const uint64_t end = *offset + count;
     clearerr(file);
-#if PARTOUT_WINDOWS
-    if (_fseeki64(file, (int64_t)*offset, SEEK_SET) != 0) return false;
-#else
-    const off_t position = (off_t)*offset;
-    if (position < 0 || (uint64_t)position != *offset || fseeko(file, position, SEEK_SET) != 0) return false;
-#endif
-    if (fwrite(record, 1, count, file) != count || fflush(file) != 0) return false;
-#if PARTOUT_WINDOWS
-    if (_chsize_s(_fileno(file), (int64_t)end) != 0) return false;
-#else
-    const off_t length = (off_t)end;
-    if (length < 0 || (uint64_t)length != end || ftruncate(fileno(file), length) != 0) return false;
-#endif
+    if (!pp_log_file_seek(file, *offset)) return false;
+    if (pp_file_write(file, record, count) != count || fflush(file) != 0) return false;
+    if (!pp_log_file_truncate(file, end)) return false;
     *offset = end;
     return true;
 }
@@ -121,15 +146,7 @@ bool pp_log_rotate(const char *path) {
     char *archive = malloc((size_t)length + 1);
     if (!archive) return false;
     snprintf(archive, (size_t)length + 1, "%s.%u.%s", path, (unsigned)timestamp, uuid);
-#if PARTOUT_WINDOWS
-    wchar_t *from = pp_file_windows_path_create(path);
-    wchar_t *to = pp_file_windows_path_create(archive);
-    const bool success = from && to && MoveFileW(from, to);
-    pp_file_windows_path_free(from);
-    pp_file_windows_path_free(to);
-#else
-    const bool success = rename(path, archive) == 0;
-#endif
+    const bool success = pp_log_file_rename(path, archive);
     pp_free(archive);
     return success;
 }
@@ -160,13 +177,7 @@ static void pp_log_delete_archive(const char *directory, const char *name) {
     char *path = malloc(length);
     if (!path) return;
     snprintf(path, length, "%s%s", directory, name);
-#if PARTOUT_WINDOWS
-    wchar_t *wide = pp_file_windows_path_create(path);
-    if (wide) DeleteFileW(wide);
-    pp_file_windows_path_free(wide);
-#else
-    unlink(path);
-#endif
+    (void)pp_file_remove(path);
     pp_free(path);
 }
 

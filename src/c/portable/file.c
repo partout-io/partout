@@ -54,6 +54,22 @@ int pp_file_close(FILE *file) {
     return fclose(file);
 }
 
+int pp_file_remove(const char *path) {
+#if PARTOUT_WINDOWS
+    wchar_t *wide_path = pp_file_windows_path_create(path);
+    if (!wide_path) return -1;
+    const int result = _wremove(wide_path);
+    pp_file_windows_path_free(wide_path);
+    return result;
+#else
+    return remove(path);
+#endif
+}
+
+size_t pp_file_write(FILE *file, const uint8_t *bytes, size_t count) {
+    return fwrite(bytes, 1, count, file);
+}
+
 char *pp_file_read(const char *rel_path, const char *parent) {
     const char *path = rel_path;
     char *joined_path = NULL;
