@@ -54,7 +54,7 @@ jobs:
   winrt:
     name: Windows WinRT
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Set up Visual Studio
@@ -74,6 +74,10 @@ jobs:
       - name: Run WinRT runtime tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
+      - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
 
   wintun:
     name: Windows Wintun
@@ -98,19 +102,3 @@ jobs:
       - name: Run Wintun runtime tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
-
-  windows-zig:
-    name: Windows Zig tests
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Set up Visual Studio
-        uses: egor-tensin/vs-shell@v2
-        with:
-          arch: ${{ env.ARCH }}
-      - name: Set up Zig
-        uses: partout-io/setup-zig@main
-      - name: Run all Zig tests with OpenVPN, WireGuard, and WinRT
-        shell: pwsh
-        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
