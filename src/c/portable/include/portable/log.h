@@ -29,7 +29,7 @@ bool pp_log_reset(const char *path);
 
 /* Best-effort retention of basename's regular-file archives in directory.
  * Zero disables retention. The active log and unrelated files are preserved. */
-void pp_log_prune(const char *directory, const char *basename, uint64_t max_age_seconds);
+void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_seconds);
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

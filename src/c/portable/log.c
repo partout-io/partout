@@ -127,7 +127,7 @@ static void pp_log_delete_archive(const char *directory, const char *name) {
     pp_free(path);
 }
 
-void pp_log_prune(const char *directory, const char *basename, uint64_t max_age_seconds) {
+void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_seconds) {
     if (!max_age_seconds || max_age_seconds > INT64_MAX) return;
     const uint32_t now = pp_time_unix_seconds();
     if (!now) return;

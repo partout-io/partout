@@ -583,7 +583,7 @@ pub const LocalLogger = struct {
             if (self.path) |previous| self.allocator.free(previous);
             self.path = owned_path;
         }
-        defer portable_c.pp_log_prune(directory, basename, self.options.max_age);
+        defer portable_c.pp_log_prune(basename, directory, self.options.max_age);
         var written: usize = 0;
         defer {
             std.mem.copyForwards([]u8, self.pending.items, self.pending.items[written..]);

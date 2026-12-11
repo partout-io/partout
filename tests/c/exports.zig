@@ -268,11 +268,11 @@ test "portable log rotation and retention preserve unrelated files" {
     defer allocator.free(directory);
     const basename = try allocator.dupeSentinel(u8, std.fs.path.basename(path), 0);
     defer allocator.free(basename);
-    portable_c.pp_log_prune(directory, basename, 0);
+    portable_c.pp_log_prune(basename, directory, 0);
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-    portable_c.pp_log_prune(directory, basename, std.math.maxInt(u64));
+    portable_c.pp_log_prune(basename, directory, std.math.maxInt(u64));
     _ = try tmp.dir.statFile(std.testing.io, archive, .{});
-    portable_c.pp_log_prune(directory, basename, 3600);
+    portable_c.pp_log_prune(basename, directory, 3600);
     try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, archive, .{}));
     for ([_][]const u8{ unrelated, malformed, recent, archive_directory, "tunnel.log" }) |name| {
         _ = try tmp.dir.statFile(std.testing.io, name, .{});
