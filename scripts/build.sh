@@ -22,7 +22,8 @@ EOF
   -gen-models [all|swift|kotlin|cpp]
                                  Generate OpenAPI models with Zig
   --update-golden                Update golden hashes with -gen-models
-  -config Debug|Release          Set the CMake build type
+  -config Debug|Release|RelWithDebInfo|MinSizeRel
+                                 Set the CMake build type
 EOF
 }
 
@@ -122,7 +123,6 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -config)
-            # Debug|Release
             cmake_opts+=("-DCMAKE_BUILD_TYPE=$2")
             shift
             shift
@@ -251,7 +251,12 @@ if [[ $do_build == 1 ]]; then
     cmake --build $build_dir
 fi
 if [[ -n $install_dir ]]; then
-    cmake --install $build_dir
+    install_args=(--install "$build_dir")
+    # A rebuild can reuse the configuration without passing -config again.
+    if grep -Eiq '^CMAKE_BUILD_TYPE:[^=]+=(Release|MinSizeRel)$' "$build_dir/CMakeCache.txt"; then
+        install_args+=(--strip)
+    fi
+    cmake "${install_args[@]}"
 fi
 
 popd
