@@ -50,15 +50,15 @@ endif()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.h"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 if(TARGET partout-winrt-runtime)
-    set_target_properties(partout-winrt-runtime PROPERTIES EXPORT_NAME WinRT)
     install(DIRECTORY runtimes/windows/winrt/include/partout
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         FILES_MATCHING PATTERN "*.h")
+elseif(partout_platform_target)
+    install(FILES runtimes/include/partout/platform.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/partout")
 endif()
 
 if(partout_platform_target)
     set_target_properties(${partout_platform_target} PROPERTIES EXPORT_NAME Platform)
-    install(FILES runtimes/include/partout/platform.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/partout")
 endif()
 if(partout_sdk_runtime_targets)
     install(TARGETS ${partout_sdk_runtime_targets} EXPORT PartoutTargets

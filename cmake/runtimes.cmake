@@ -60,7 +60,7 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/backend/TunnelController.cc
         runtimes/windows/winrt/backend/TunSettings.cc
     )
-    add_library(Partout::WinRT ALIAS partout-winrt-runtime)
+    set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PUBLIC
         "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/windows/winrt/include>"
@@ -86,7 +86,6 @@ if(PP_BUILD_WINRT)
         <winrt/Windows.Storage.Streams.h>
         <partout/Json.h>
     )
-    list(APPEND partout_sdk_runtime_targets partout-winrt-runtime)
 elseif(PP_BUILD_WINTUN)
     add_library(partout-wintun-runtime STATIC
         runtimes/windows/wintun/platform.c
@@ -122,9 +121,11 @@ endif()
 
 if(partout_platform_target)
     add_library(Partout::Platform ALIAS ${partout_platform_target})
-    target_include_directories(${partout_platform_target} PUBLIC
-        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/include>"
-        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    if(NOT PP_BUILD_WINRT)
+        target_include_directories(${partout_platform_target} PUBLIC
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/include>"
+            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    endif()
     list(APPEND partout_sdk_runtime_targets ${partout_platform_target})
 endif()
 
