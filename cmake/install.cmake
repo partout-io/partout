@@ -56,8 +56,13 @@ if(TARGET partout-winrt-runtime)
         FILES_MATCHING PATTERN "*.h")
 endif()
 
-if(TARGET partout-wintun-runtime)
-    set_target_properties(partout-wintun-runtime PROPERTIES EXPORT_NAME Wintun)
+if(partout_platform_target)
+    set_target_properties(${partout_platform_target} PROPERTIES EXPORT_NAME Platform)
+    install(FILES runtimes/include/partout/platform.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/partout")
+endif()
+if(partout_sdk_runtime_targets)
+    install(TARGETS ${partout_sdk_runtime_targets} EXPORT PartoutTargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 endif()
 
 set_target_properties(partout-headers PROPERTIES EXPORT_NAME Headers)
@@ -67,7 +72,7 @@ if(TARGET partout-cpp-runtime)
     set(PARTOUT_PACKAGE_CPP_RUNTIME ON)
     set_target_properties(partout-models PROPERTIES EXPORT_NAME Models)
     set_target_properties(partout-cpp-runtime PROPERTIES EXPORT_NAME CppRuntime)
-    install(TARGETS partout-models ${partout_sdk_runtime_targets} EXPORT PartoutTargets
+    install(TARGETS partout-models EXPORT PartoutTargets
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     install(DIRECTORY "${PARTOUT_CPP_INCLUDE}/partout" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         FILES_MATCHING PATTERN "*.h")

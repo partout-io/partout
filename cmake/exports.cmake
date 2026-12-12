@@ -28,24 +28,19 @@ add_library(partout-sdk INTERFACE)
 add_library(Partout::Partout ALIAS partout-sdk)
 if(PP_BUILD_WINRT)
     target_link_libraries(partout-sdk INTERFACE Partout::WinRT)
-elseif(PP_BUILD_WINTUN)
-    target_link_libraries(partout-sdk INTERFACE Partout::Wintun)
 elseif(TARGET partout-cpp-runtime)
     target_link_libraries(partout-sdk INTERFACE Partout::CppRuntime)
 else()
     target_link_libraries(partout-sdk INTERFACE Partout::Core)
+endif()
+if(TARGET Partout::Platform)
+    target_link_libraries(partout-sdk INTERFACE Partout::Platform)
 endif()
 target_link_libraries(partout INTERFACE Partout::Headers)
 target_link_libraries(partout PRIVATE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,${PARTOUT_ZIG_LIBRARY}>"
     ${PARTOUT_CORE_LIBRARIES}
 )
-
-# C++ SDK libraries depend on the core, never the other way around.
-if(partout_platform_target)
-    set_target_properties(${partout_platform_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(partout PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${partout_platform_target}>")
-endif()
 
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports" partout_exports REGEX "^partout_")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/partout.exports)
@@ -79,7 +74,7 @@ endif()
 if(WIN32)
     # Match the DLL architecture to the configured native toolchain.
     target_link_options(partout PRIVATE "LINKER:/MACHINE:${CMAKE_C_COMPILER_ARCHITECTURE_ID}")
-    set_target_properties(partout ${partout_platform_target} PROPERTIES
+    set_target_properties(partout PROPERTIES
         MSVC_RUNTIME_LIBRARY MultiThreadedDLL MSVC_RUNTIME_CHECKS "")
     set_target_properties(partout PROPERTIES
         PDB_OUTPUT_DIRECTORY "${PP_BUILD_OUTPUT}/partout/bin/${PARTOUT_OUTPUT_CONFIG}$<0:>"
@@ -96,7 +91,7 @@ elseif(NOT APPLE)
     target_link_options(partout PRIVATE "LINKER:-z,defs")
     # Android exports only the Zig C ABI and JNI entry points.
     if(ANDROID)
-        target_link_libraries(partout PRIVATE android)
+        target_link_libraries(partout PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,partout-android-runtime>" android)
         set(PARTOUT_JNI_PREFIX "Java_io_partout_")
         list(APPEND partout_exports JNI_OnLoad "${PARTOUT_JNI_PREFIX}*")
         set(partout_jni_check "${CMAKE_CURRENT_SOURCE_DIR}/runtimes/android/verify-jni.cmake")

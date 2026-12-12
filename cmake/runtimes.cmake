@@ -7,7 +7,6 @@ endif()
 
 set(partout_platform_target "")
 set(partout_sdk_runtime_targets)
-set_source_files_properties(runtimes/platform_stub.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     set(partout_cpp_sources
@@ -93,7 +92,7 @@ elseif(PP_BUILD_WINTUN)
         runtimes/windows/wintun/platform.c
         runtimes/windows/wintun/NetworkSettings.cc
     )
-    add_library(Partout::Wintun ALIAS partout-wintun-runtime)
+    set(partout_platform_target partout-wintun-runtime)
     target_include_directories(partout-wintun-runtime PRIVATE
         src/c/portable/include "${WINTUN_DIR}")
     target_compile_definitions(partout-wintun-runtime PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -101,35 +100,32 @@ elseif(PP_BUILD_WINTUN)
     target_compile_options(partout-wintun-runtime PRIVATE /EHsc)
     target_link_libraries(partout-wintun-runtime PUBLIC Partout::CppRuntime
         PRIVATE ole32 iphlpapi ws2_32)
-    list(APPEND partout_sdk_runtime_targets partout-wintun-runtime)
-endif()
-
-# Only native C platform bindings are embedded in the core.
-# Wintun SDK consumers resolve the binding factory from its static library;
-# the Windows core alone provides the fallback stub.
-if(WIN32)
-    add_library(partout-windows-runtime STATIC runtimes/platform_stub.c)
-    target_link_libraries(partout-windows-runtime PUBLIC Partout::Headers)
-    set(partout_platform_target partout-windows-runtime)
 elseif(ANDROID)
     add_library(partout-android-runtime STATIC
-        runtimes/platform_stub.c
         runtimes/android/native/jni.c
         runtimes/android/native/partout_jni.c
         runtimes/android/native/platform.c
     )
     set_target_properties(partout-android-runtime PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
         C_VISIBILITY_PRESET hidden
     )
     target_include_directories(partout-android-runtime PRIVATE src)
     target_link_libraries(partout-android-runtime PUBLIC Partout::Headers PRIVATE android log)
-    set(partout_platform_target partout-android-runtime)
 elseif(UNIX)
     add_library(partout-posix-runtime STATIC
         runtimes/posix/platform.c
     )
-    target_link_libraries(partout-posix-runtime PUBLIC Partout::Headers)
+    target_link_libraries(partout-posix-runtime PUBLIC Partout::Core)
     set(partout_platform_target partout-posix-runtime)
+endif()
+
+if(partout_platform_target)
+    add_library(Partout::Platform ALIAS ${partout_platform_target})
+    target_include_directories(${partout_platform_target} PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/include>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    list(APPEND partout_sdk_runtime_targets ${partout_platform_target})
 endif()
 
 foreach(target IN LISTS partout_sdk_runtime_targets)

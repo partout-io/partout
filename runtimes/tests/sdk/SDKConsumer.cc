@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <partout.h>
+#ifdef PARTOUT_SDK_PLATFORM
+#include <partout/platform.h>
+#endif
 #ifdef PARTOUT_SDK_CPP_RUNTIME
 #include <partout/Runtime.h>
 #ifdef PARTOUT_SDK_WINRT
@@ -25,15 +28,13 @@ int main() {
     } catch (const Partout::PartoutError &error) {
         return error.Code().value == Partout::Models::PartoutErrorCode::invalidValue ? 0 : 3;
     }
-#else
+#elif defined(PARTOUT_SDK_PLATFORM)
     partout_daemon_bindings bindings = {};
-#if defined(_WIN32) && !defined(PARTOUT_SDK_WINTUN)
-    return partout_daemon_bindings_set_platform(&bindings) ? 2 : 0;
-#else
     if (!partout_daemon_bindings_set_platform(&bindings)) return 2;
     const bool has_tunnel = bindings.controller_functions.set_tunnel != nullptr;
     if (bindings.release) bindings.release(&bindings);
     return has_tunnel ? 0 : 2;
-#endif
+#else
+    return 0;
 #endif
 }

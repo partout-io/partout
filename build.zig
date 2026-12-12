@@ -211,6 +211,7 @@ pub fn build(b: *std.Build) void {
     const test_source_module = createPartoutModule(b, config, c_bindings, "src/testing.zig", false);
     const test_module = createPartoutModule(b, config, c_bindings, "tests/all.zig", true);
     if (target.result.os.tag != .windows) {
+        test_module.addIncludePath(b.path("runtimes/include"));
         addCSourceFiles(test_module, &.{"runtimes/posix/platform.c"});
     }
     test_module.addImport("source", test_source_module);

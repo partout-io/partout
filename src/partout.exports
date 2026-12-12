@@ -34,9 +34,6 @@ partout_tun_wrap_callbacks
 
 # Core daemon ABI
 
-# Platform bindings
-partout_daemon_bindings_set_platform
-
 # Daemon lifecycle
 partout_daemon_start
 partout_daemon_hold
