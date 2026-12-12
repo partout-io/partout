@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <partout.h>
+#include <partout/platform.h>
 #include <winsock2.h>
 #include <Windows.h>
 #include <wintun.h>
@@ -9,7 +9,7 @@
 #define _Nullable
 #define _Nonnull
 #endif
-#include "portable/common.h"
+#include "helpers.h"
 #if defined(_MSC_VER) && !defined(__clang__)
 #undef _Nonnull
 #undef _Nullable
@@ -81,7 +81,7 @@ static partout_tun open_tun(void *settings, const char *uuid, const char *json) 
     LOAD_FUNCTION(tun->send_packet, "WintunSendPacket");
 #undef LOAD_FUNCTION
 
-    name = pp_windows_string_create(uuid);
+    name = WindowsStringCreate(uuid);
     if (!name || wcslen(name) != 36) {
         pp_clog_v(PPLogLevelFault, "tun_wintun: create(), invalid profile UUID");
         goto failure;

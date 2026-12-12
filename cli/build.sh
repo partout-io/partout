@@ -20,4 +20,8 @@ output_directory="$script_directory/out"
 
 cmake -S "$script_directory" -B "$build_directory" -DCMAKE_BUILD_TYPE="$configuration"
 cmake --build "$build_directory" --config "$configuration" --target partout-cli --parallel
-cmake --install "$build_directory" --config "$configuration" --prefix "$output_directory"
+install_args=(--install "$build_directory" --config "$configuration" --prefix "$output_directory")
+if [[ $configuration == Release || $configuration == MinSizeRel ]]; then
+    install_args+=(--strip)
+fi
+cmake "${install_args[@]}"

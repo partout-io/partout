@@ -5,6 +5,7 @@
 #include <iphlpapi.h>
 #include "NetworkSettings.h"
 #include "NetworkSettingsAPI.h"
+#include "helpers.h"
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <partout/PartoutError.h>
 #include <partout/Log.h>
@@ -12,9 +13,6 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
-extern "C" {
-#include <portable/common.h>
-}
 #include <limits>
 #include <mutex>
 #include <memory>
@@ -480,9 +478,9 @@ private:
             searches += suffix;
         }
         using WindowsString = std::unique_ptr<wchar_t, decltype(&pp_free)>;
-        WindowsString server_text(pp_windows_string_create(servers.c_str()), &pp_free);
-        WindowsString search_text(pp_windows_string_create(searches.c_str()), &pp_free);
-        WindowsString domain_text(pp_windows_string_create(module.domainName.value_or("").c_str()), &pp_free);
+        WindowsString server_text(WindowsStringCreate(servers.c_str()), &pp_free);
+        WindowsString search_text(WindowsStringCreate(searches.c_str()), &pp_free);
+        WindowsString domain_text(WindowsStringCreate(module.domainName.value_or("").c_str()), &pp_free);
         if (!server_text || !search_text || !domain_text) throw std::invalid_argument("Invalid UTF-8");
         previous_dns_.Version = DNS_INTERFACE_SETTINGS_VERSION1;
         ThrowIfWindowsError(api_.GetInterfaceDnsSettings(guid_, &previous_dns_));
@@ -496,7 +494,7 @@ private:
         settings.Domain = domain_text.get();
         ThrowIfWindowsError(api_.SetInterfaceDnsSettings(guid_, &settings));
         if (!servers6.empty()) {
-            WindowsString server_text6(pp_windows_string_create(servers6.c_str()), &pp_free);
+            WindowsString server_text6(WindowsStringCreate(servers6.c_str()), &pp_free);
             if (!server_text6) throw std::invalid_argument("Invalid UTF-8");
             DNS_INTERFACE_SETTINGS settings6{};
             settings6.Version = DNS_INTERFACE_SETTINGS_VERSION1;

@@ -6,24 +6,11 @@ execute_process(COMMAND "${LINKER}" /dump /exports "${LIBRARY}"
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Cannot inspect DLL exports: ${error}")
 endif()
-if(NOT exports MATCHES "VpnChannelRuntime"
-   OR NOT exports MATCHES "Tunnel@Partout")
-    message(FATAL_ERROR "The DLL must export the C++ tunnel and WinRT runtime")
+if(NOT exports MATCHES "[ \t]partout_version[ \r\n]")
+    message(FATAL_ERROR "The core DLL must export the C ABI")
 endif()
-if(exports MATCHES "[ \t]partout_[A-Za-z0-9_]+[ \r\n]")
-    message(FATAL_ERROR "This Windows C++ build must not export the C ABI")
-endif()
-foreach(method IN ITEMS Version ImportProfile WireGuardPublicKey)
-    if(NOT exports MATCHES "[?]${method}@Runtime@Partout@@")
-        message(FATAL_ERROR "Missing C++ facade export: ${method}")
-    endif()
-endforeach()
-if(NOT exports MATCHES "[?]Configure@Log@Partout@@")
-    message(FATAL_ERROR "Missing C++ logging facade export: Configure")
-endif()
-# Match the exported name, not a model mentioned in a runtime method's signature.
-if(exports MATCHES "[ \t][?][^ @\r\n]+(@[^ @\r\n]+)?@Models@Partout@@" OR exports MATCHES "validateRfc3339")
-    message(FATAL_ERROR "Models must be linked statically, not exported from the DLL")
+if(exports MATCHES "[ \t][?]" OR exports MATCHES "[ \t]pp_[A-Za-z0-9_]+[ \r\n]")
+    message(FATAL_ERROR "The core DLL must not export C++ or private helpers")
 endif()
 
 execute_process(COMMAND "${LINKER}" /dump /imports "${LIBRARY}"

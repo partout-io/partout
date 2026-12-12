@@ -5,8 +5,8 @@ if(NOT PP_BUILD_LIBRARY)
     return()
 endif()
 
-set(partout_runtime_targets)
-set_source_files_properties(runtimes/platform_stub.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set(partout_platform_target "")
+set(partout_sdk_runtime_targets)
 
 if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     set(partout_cpp_sources
@@ -17,7 +17,7 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
         "${PARTOUT_CPP_ROOT}/extensions/ProfileExtensions.cc"
         "${PARTOUT_CPP_ROOT}/tunnel/Tunnel.cc")
     add_library(partout-cpp-runtime STATIC ${partout_cpp_sources})
-    set_target_properties(partout-cpp-runtime PROPERTIES UNITY_BUILD ON)
+    add_library(Partout::CppRuntime ALIAS partout-cpp-runtime)
     target_compile_features(partout-cpp-runtime PUBLIC cxx_std_17)
     target_compile_definitions(partout-cpp-runtime PUBLIC NOMINMAX)
     if(WIN32)
@@ -27,17 +27,18 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     target_include_directories(partout-cpp-runtime SYSTEM PUBLIC
         "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-    target_link_libraries(partout-cpp-runtime PUBLIC Partout::Models)
-    target_link_libraries(partout-cpp-runtime PRIVATE Partout::Headers)
+    target_link_libraries(partout-cpp-runtime PUBLIC Partout::Core Partout::Models)
+    find_package(Threads REQUIRED)
+    target_link_libraries(partout-cpp-runtime PRIVATE Threads::Threads)
     target_include_directories(partout-cpp-runtime PRIVATE src/c/portable/include)
     target_precompile_headers(partout-cpp-runtime PRIVATE <partout/Json.h>)
     if(MSVC)
         target_compile_options(partout-cpp-runtime PRIVATE /EHsc /permissive- /W4)
     endif()
-    list(APPEND partout_runtime_targets partout-cpp-runtime)
+    list(APPEND partout_sdk_runtime_targets partout-cpp-runtime)
 endif()
 
-# Native integration layers are linked into the shared library.
+# C++ integration layers are linked into their consumers.
 if(PP_BUILD_WINRT)
     if(CMAKE_VERSION VERSION_LESS 4.0)
         message(FATAL_ERROR "PP_BUILD_WINRT requires CMake 4.0 or newer")
@@ -47,7 +48,6 @@ if(PP_BUILD_WINRT)
     endif()
 
     add_library(partout-winrt-runtime STATIC
-        runtimes/platform_stub.c
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Errors.cc
@@ -60,13 +60,14 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/backend/TunnelController.cc
         runtimes/windows/winrt/backend/TunSettings.cc
     )
+    set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PUBLIC
         "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/windows/winrt/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
     target_include_directories(partout-winrt-runtime PRIVATE src/c/portable/include)
     target_link_libraries(partout-winrt-runtime
-        PUBLIC Partout::Headers Partout::Models windowsapp runtimeobject ws2_32 iphlpapi
+        PUBLIC Partout::CppRuntime windowsapp runtimeobject ws2_32 iphlpapi
         PRIVATE ole32)
     target_compile_features(partout-winrt-runtime PUBLIC cxx_std_20)
     target_compile_definitions(partout-winrt-runtime
@@ -85,37 +86,55 @@ if(PP_BUILD_WINRT)
         <winrt/Windows.Storage.Streams.h>
         <partout/Json.h>
     )
-    list(APPEND partout_runtime_targets partout-winrt-runtime)
 elseif(PP_BUILD_WINTUN)
     add_library(partout-wintun-runtime STATIC
         runtimes/windows/wintun/platform.c
         runtimes/windows/wintun/NetworkSettings.cc
     )
+    set(partout_platform_target partout-wintun-runtime)
     target_include_directories(partout-wintun-runtime PRIVATE
         src/c/portable/include "${WINTUN_DIR}")
     target_compile_definitions(partout-wintun-runtime PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_features(partout-wintun-runtime PRIVATE cxx_std_17)
     target_compile_options(partout-wintun-runtime PRIVATE /EHsc)
-    target_link_libraries(partout-wintun-runtime PUBLIC Partout::Headers
-        PRIVATE Partout::Models ole32 iphlpapi ws2_32)
-    list(APPEND partout_runtime_targets partout-wintun-runtime)
+    target_link_libraries(partout-wintun-runtime PUBLIC Partout::CppRuntime
+        PRIVATE ole32 iphlpapi ws2_32)
 elseif(ANDROID)
     add_library(partout-android-runtime STATIC
-        runtimes/platform_stub.c
         runtimes/android/native/jni.c
         runtimes/android/native/partout_jni.c
         runtimes/android/native/platform.c
     )
     set_target_properties(partout-android-runtime PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
         C_VISIBILITY_PRESET hidden
     )
     target_include_directories(partout-android-runtime PRIVATE src)
     target_link_libraries(partout-android-runtime PUBLIC Partout::Headers PRIVATE android log)
-    list(APPEND partout_runtime_targets partout-android-runtime)
 elseif(UNIX)
     add_library(partout-posix-runtime STATIC
         runtimes/posix/platform.c
     )
-    target_link_libraries(partout-posix-runtime PUBLIC Partout::Headers)
-    list(APPEND partout_runtime_targets partout-posix-runtime)
+    target_link_libraries(partout-posix-runtime PUBLIC Partout::Core)
+    set(partout_platform_target partout-posix-runtime)
 endif()
+
+if(partout_platform_target)
+    add_library(Partout::Platform ALIAS ${partout_platform_target})
+    if(NOT PP_BUILD_WINRT)
+        target_include_directories(${partout_platform_target} PUBLIC
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/include>"
+            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    endif()
+    list(APPEND partout_sdk_runtime_targets ${partout_platform_target})
+endif()
+
+foreach(target IN LISTS partout_sdk_runtime_targets)
+    set_target_properties(${target} PROPERTIES
+        UNITY_BUILD OFF
+        POSITION_INDEPENDENT_CODE ON
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        MSVC_RUNTIME_LIBRARY MultiThreadedDLL
+        MSVC_RUNTIME_CHECKS "")
+endforeach()

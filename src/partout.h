@@ -203,10 +203,6 @@ typedef struct __partout_daemon_bindings {
     const struct partout_winrt_callbacks *winrt;
 } partout_daemon_bindings;
 
-/* Sets platform controller bindings, preserving events; false leaves bindings unchanged.
- * Pass to daemon_start, which calls release even on startup failure. */
-bool partout_daemon_bindings_set_platform(partout_daemon_bindings *bindings);
-
 /* Core daemon ABI. */
 
 /* Crypto backends. */

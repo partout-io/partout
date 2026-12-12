@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "NetworkSettings.h"
 #include "NetworkSettingsAPI.h"
-#include <partout.h>
+#include <partout/platform.h>
 #include <partout/Log.h>
 #ifdef NDEBUG
 #undef NDEBUG

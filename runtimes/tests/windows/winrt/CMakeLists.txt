@@ -16,7 +16,7 @@ add_custom_command(TARGET partout-runtime-link-test POST_BUILD
 add_test(NAME partout-runtime-link COMMAND partout-runtime-link-test)
 add_test(NAME partout-exports COMMAND ${CMAKE_COMMAND}
     "-DLINKER=${CMAKE_LINKER}"
-    "-DLIBRARY=$<TARGET_FILE:Partout::Partout>"
+    "-DLIBRARY=$<TARGET_FILE:Partout::Core>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/exports.cmake")
 set(winrt_tests network tun_settings winrt-tunnel-strategy runtime-loop)
 set(winrt_test_sources NetworkMonitorTests TunSettingsTests WinRTTunnelStrategyTests RuntimeLoopTests)
@@ -31,17 +31,11 @@ foreach(test source IN ZIP_LISTS winrt_tests winrt_test_sources)
         MSVC_RUNTIME_LIBRARY MultiThreadedDLL
         MSVC_RUNTIME_CHECKS ""
     )
-    target_link_libraries(partout-${test}-test PRIVATE Partout::Partout)
+    target_link_libraries(partout-${test}-test PRIVATE Partout::Platform)
     add_custom_command(TARGET partout-${test}-test POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_RUNTIME_DLLS:partout-${test}-test>
             $<TARGET_FILE_DIR:partout-${test}-test>
         COMMAND_EXPAND_LISTS)
     add_test(NAME partout-${test} COMMAND partout-${test}-test)
-endforeach()
-
-# Backend unit tests use the private static implementation; the public link test
-# above exercises the installed DLL API without exporting internal helpers.
-foreach(test IN ITEMS network tun_settings runtime-loop)
-    target_link_libraries(partout-${test}-test PRIVATE partout-winrt-runtime)
 endforeach()

@@ -165,8 +165,6 @@ pub fn build(b: *std.Build) void {
     const use_wintun = b.option(bool, "wintun", "Use Winsock/Wintun with the readiness looper on Windows.") orelse false;
     const wintun_include = pathOption(b, "wintun-include", "Optional Wintun SDK headers for compiling controller tests.", false);
 
-    if (target.result.os.tag == .windows and !use_winrt and !use_wintun)
-        std.debug.panic("Windows builds require either -Dwinrt=true or -Dwintun=true", .{});
     if (use_winrt and use_wintun)
         std.debug.panic("The WinRT VPN channel backend and Wintun are mutually exclusive", .{});
     if (use_winrt and (target.result.os.tag != .windows or target.result.abi != .msvc))
@@ -213,6 +211,7 @@ pub fn build(b: *std.Build) void {
     const test_source_module = createPartoutModule(b, config, c_bindings, "src/testing.zig", false);
     const test_module = createPartoutModule(b, config, c_bindings, "tests/all.zig", true);
     if (target.result.os.tag != .windows) {
+        test_module.addIncludePath(b.path("runtimes/include"));
         addCSourceFiles(test_module, &.{"runtimes/posix/platform.c"});
     }
     test_module.addImport("source", test_source_module);

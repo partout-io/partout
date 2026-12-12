@@ -13,14 +13,11 @@ option(PP_BUILD_WINTUN "Build the Wintun/Winsock runtime" OFF)
 if(PP_BUILD_WINRT OR PP_BUILD_WINTUN)
     set(PP_BUILD_CPP_RUNTIME ON)
 endif()
-if(WIN32 AND NOT PP_BUILD_WINRT AND NOT PP_BUILD_WINTUN)
-    message(FATAL_ERROR "Windows builds require either PP_BUILD_WINRT or PP_BUILD_WINTUN")
-endif()
 if(NOT WIN32 AND (PP_BUILD_WINRT OR PP_BUILD_WINTUN))
     message(FATAL_ERROR "WinRT and Wintun require Windows")
 endif()
 if(PP_BUILD_WINRT AND PP_BUILD_WINTUN)
-    messague(FATAL_ERROR "PP_BUILD_WINRT and PP_BUILD_WINTUN are mutually exclusive")
+    message(FATAL_ERROR "PP_BUILD_WINRT and PP_BUILD_WINTUN are mutually exclusive")
 endif()
 option(PP_BUILD_USE_OPENSSL "Enable the OpenSSL backend" OFF)
 option(PP_BUILD_USE_MBEDTLS "Enable the MbedTLS backend" OFF)
@@ -63,15 +60,6 @@ endif()
 
 # Distribute as SDK only if built as top level project.
 set(partout_install_sdk ${PROJECT_IS_TOP_LEVEL})
-
-# ABI visibility is independent of whether the C++ runtime is built.
-set(partout_export_c_abi ON)
-set(partout_export_cpp_abi ${PP_BUILD_CPP_RUNTIME})
-if(PP_BUILD_WINTUN)
-    set(partout_export_cpp_abi OFF)
-elseif(PP_BUILD_WINRT OR PP_BUILD_CPP_RUNTIME)
-    set(partout_export_c_abi OFF)
-endif()
 
 # Resolve the Apple SDK once for both Zig and the Go bridge.
 if(APPLE)

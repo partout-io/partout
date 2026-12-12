@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <partout.h>
+#include <partout/platform.h>
 
 static char *readfile(const char *path)
 {

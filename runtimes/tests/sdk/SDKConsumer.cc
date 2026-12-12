@@ -1,20 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
+#include <partout.h>
+#ifdef PARTOUT_SDK_PLATFORM
+#include <partout/platform.h>
+#endif
 #ifdef PARTOUT_SDK_CPP_RUNTIME
 #include <partout/Runtime.h>
-#ifdef _WIN32
+#ifdef PARTOUT_SDK_WINRT
 #include <partout/PartoutError.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #endif
-#else
-#include <partout.h>
 #endif
 
 int main() {
 #ifdef PARTOUT_SDK_CPP_RUNTIME
     const auto version = Partout::Runtime::Version();
     if (version.empty()) return 1;
-#ifdef _WIN32
+#else
+    const char *version = partout_version();
+    if (!version || !version[0]) return 1;
+#endif
+#ifdef PARTOUT_SDK_WINRT
     try {
         // Validate runtime linkage without creating an OS VPN connection.
         Partout::VpnChannelRuntime runtime(nullptr, "{}", {}, {});
@@ -22,15 +28,13 @@ int main() {
     } catch (const Partout::PartoutError &error) {
         return error.Code().value == Partout::Models::PartoutErrorCode::invalidValue ? 0 : 3;
     }
-#endif
-    return 0;
-#else
-    const char *version = partout_version();
-    if (!version || !version[0]) return 1;
+#elif defined(PARTOUT_SDK_PLATFORM)
     partout_daemon_bindings bindings = {};
     if (!partout_daemon_bindings_set_platform(&bindings)) return 2;
     const bool has_tunnel = bindings.controller_functions.set_tunnel != nullptr;
     if (bindings.release) bindings.release(&bindings);
     return has_tunnel ? 0 : 2;
+#else
+    return 0;
 #endif
 }
