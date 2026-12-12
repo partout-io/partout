@@ -36,7 +36,7 @@ char *pp_dup(const char *str) {
     char *ptr = strdup(str);
 #endif
     if (!ptr) {
-        pp_clog(PPLogLevelFault, "pp_dup: strdup() call failed");
+        fputs("pp_dup: out of memory\n", stderr);
         abort();
     }
     return ptr;
