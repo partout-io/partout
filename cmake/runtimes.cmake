@@ -99,6 +99,10 @@ elseif(PP_BUILD_WINTUN)
     target_link_libraries(partout-wintun-runtime PUBLIC Partout::Headers
         PRIVATE Partout::Models ole32 iphlpapi ws2_32)
     list(APPEND partout_runtime_targets partout-wintun-runtime)
+elseif(WIN32)
+    add_library(partout-windows-runtime STATIC runtimes/platform_stub.c)
+    target_link_libraries(partout-windows-runtime PUBLIC Partout::Headers)
+    list(APPEND partout_runtime_targets partout-windows-runtime)
 elseif(ANDROID)
     add_library(partout-android-runtime STATIC
         runtimes/platform_stub.c
