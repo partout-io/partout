@@ -16,11 +16,28 @@ endif()
 if(PP_BUILD_LIBRARY)
     set_target_properties(partout PROPERTIES EXPORT_NAME Core)
     set_target_properties(partout-sdk PROPERTIES EXPORT_NAME Partout)
+    # Keep automatic stripping local to the core when used via add_subdirectory().
+    if(UNIX)
+        install(CODE [[
+            if(NOT DEFINED CMAKE_INSTALL_DO_STRIP AND CMAKE_INSTALL_CONFIG_NAME MATCHES "^(Release|MinSizeRel)$")
+                set(CMAKE_INSTALL_DO_STRIP TRUE)
+                set(partout_auto_strip TRUE)
+            endif()
+        ]])
+    endif()
     install(TARGETS partout partout-sdk ${partout_install_sdk_export}
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         ${partout_install_sdk_archive}
     )
+    if(UNIX)
+        install(CODE [[
+            if(partout_auto_strip)
+                unset(CMAKE_INSTALL_DO_STRIP)
+                unset(partout_auto_strip)
+            endif()
+        ]])
+    endif()
 endif()
 if(PARTOUT_RUNTIME_LIBRARIES)
     install(IMPORTED_RUNTIME_ARTIFACTS ${PARTOUT_RUNTIME_LIBRARIES}

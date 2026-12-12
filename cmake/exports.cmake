@@ -117,16 +117,3 @@ elseif(NOT APPLE)
     )
     set_property(TARGET partout APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/partout.map")
 endif()
-
-if(UNIX)
-    if(APPLE)
-        set(partout_strip_options -S -x)
-    else()
-        set(partout_strip_options --strip-unneeded)
-    endif()
-    add_custom_command(TARGET partout POST_BUILD
-        COMMAND "$<$<CONFIG:Release,MinSizeRel>:${CMAKE_STRIP}>"
-            "$<$<CONFIG:Release,MinSizeRel>:${partout_strip_options}>"
-            "$<$<CONFIG:Release,MinSizeRel>:$<TARGET_FILE:partout>>"
-        COMMAND_EXPAND_LISTS VERBATIM)
-endif()
