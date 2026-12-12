@@ -125,8 +125,7 @@ static intptr_t watch_tun(void *ctx) {
 
 pp_tun pp_tun_wrap_fd(int fd, bool owned) {
     if (fd < 0) return NULL;
-    struct posix_tun_context *ctx = malloc(sizeof(*ctx));
-    if (!ctx) return NULL;
+    struct posix_tun_context *ctx = pp_alloc(sizeof(*ctx));
     ctx->fd = fd;
     ctx->owned = owned;
     const partout_tun_callbacks callbacks = {
@@ -144,8 +143,7 @@ pp_tun pp_tun_wrap_fd(int fd, bool owned) {
 
 pp_tun pp_tun_wrap_callbacks(void *ctx, const partout_tun_callbacks *callbacks) {
     if (!callbacks || !callbacks->read || !callbacks->write || !callbacks->close || !callbacks->watch) return NULL;
-    pp_tun tun = malloc(sizeof(*tun));
-    if (!tun) return NULL;
+    pp_tun tun = pp_alloc(sizeof(*tun));
     tun->ctx = ctx;
     tun->callbacks = *callbacks;
     return tun;

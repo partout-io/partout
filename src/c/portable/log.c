@@ -60,8 +60,7 @@ static char *pp_log_path(const char *name, const char *directory) {
     if (last == '\\' || last == ':') separator = "";
 #endif
     const size_t length = directory_length + strlen(name) + 2;
-    char *path = malloc(length);
-    if (!path) return NULL;
+    char *path = pp_alloc(length);
     snprintf(path, length, "%s%s%s", directory, separator, name);
     return path;
 }
@@ -81,7 +80,6 @@ static bool pp_log_is_archive(const char *name, const char *basename) {
 
 static void pp_log_delete_archive(const char *name, const char *directory) {
     char *path = pp_log_path(name, directory);
-    if (!path) return;
     (void)pp_file_remove(path);
     pp_free(path);
 }
@@ -90,7 +88,6 @@ FILE *pp_log_open(const char *basename, const char *directory, uint64_t *size) {
     if (!basename[0]) return NULL;
     if (!pp_file_create_directories(directory)) return NULL;
     char *path = pp_log_path(basename, directory);
-    if (!path) return NULL;
     FILE *file = pp_file_open(path, "ab");
     pp_free(path);
     if (!file) return NULL;
@@ -112,7 +109,6 @@ bool pp_log_append(FILE *file, const uint8_t *record, size_t count) {
 bool pp_log_reset(const char *basename, const char *directory) {
     if (!basename[0]) return false;
     char *path = pp_log_path(basename, directory);
-    if (!path) return false;
     FILE *file = pp_file_open(path, "wb");
     pp_free(path);
     return file && pp_file_close(file) == 0;
@@ -121,20 +117,18 @@ bool pp_log_reset(const char *basename, const char *directory) {
 bool pp_log_rotate(const char *basename, const char *directory, const char *uuid) {
     if (!basename[0]) return false;
     char *path = pp_log_path(basename, directory);
-    if (!path) return false;
     const uint32_t timestamp = pp_time_unix_seconds();
     const int length = snprintf(NULL, 0, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
-    if (length < 0) goto failure;
-    char *archive = malloc((size_t)length + 1);
-    if (!archive) goto failure;
+    if (length < 0) {
+        pp_free(path);
+        return false;
+    }
+    char *archive = pp_alloc((size_t)length + 1);
     snprintf(archive, (size_t)length + 1, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
     const bool success = pp_log_file_rename(path, archive);
     pp_free(archive);
     pp_free(path);
     return success;
-failure:
-    pp_free(path);
-    return false;
 }
 
 void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_seconds) {
@@ -145,7 +139,6 @@ void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_
     if (!basename[0]) return;
 #if PARTOUT_WINDOWS
     char *pattern = pp_log_path("*", directory);
-    if (!pattern) return;
     wchar_t *wide = pp_file_windows_path_create(pattern);
     pp_free(pattern);
     if (!wide) return;

@@ -52,11 +52,7 @@ static partout_tun open_tun(void *settings, const char *uuid, const char *json) 
         return NULL;
     }
 
-    struct wintun_context *tun = calloc(1, sizeof(*tun));
-    if (!tun) {
-        FreeLibrary(wintun);
-        return NULL;
-    }
+    struct wintun_context *tun = pp_alloc(sizeof(*tun));
     tun->library = wintun;
     WINTUN_CREATE_ADAPTER_FUNC *create_adapter;
     WINTUN_GET_ADAPTER_LUID_FUNC *get_adapter_luid;

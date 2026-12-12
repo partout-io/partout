@@ -53,7 +53,8 @@ static inline
 void *pp_alloc(size_t size) {
     void *memory = calloc(1, size);
     if (!memory) {
-        pp_clog(PPLogLevelFault, "pp_alloc: malloc() call failed");
+        /* Allocation can fail while the logger holds its mutex. */
+        fputs("pp_alloc: out of memory\n", stderr);
         abort();
     }
     return memory;
