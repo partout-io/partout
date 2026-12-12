@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #ifdef PARTOUT_SDK_CPP_RUNTIME
 #include <partout/Runtime.h>
-#ifdef _WIN32
+#ifdef PARTOUT_SDK_WINRT
 #include <partout/PartoutError.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #endif
@@ -14,7 +14,7 @@ int main() {
 #ifdef PARTOUT_SDK_CPP_RUNTIME
     const auto version = Partout::Runtime::Version();
     if (version.empty()) return 1;
-#ifdef _WIN32
+#ifdef PARTOUT_SDK_WINRT
     try {
         // Validate runtime linkage without creating an OS VPN connection.
         Partout::VpnChannelRuntime runtime(nullptr, "{}", {}, {});

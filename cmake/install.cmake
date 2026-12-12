@@ -14,8 +14,9 @@ else()
 endif()
 
 if(PP_BUILD_LIBRARY)
-    set_target_properties(partout PROPERTIES EXPORT_NAME Partout)
-    install(TARGETS partout ${partout_install_sdk_export}
+    set_target_properties(partout PROPERTIES EXPORT_NAME Core)
+    set_target_properties(partout-sdk PROPERTIES EXPORT_NAME Partout)
+    install(TARGETS partout partout-sdk ${partout_install_sdk_export}
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         ${partout_install_sdk_archive}
@@ -46,23 +47,27 @@ if(NOT partout_install_sdk)
     return()
 endif()
 
-if(partout_export_c_abi)
-    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.h"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
-endif()
-if(partout_export_cpp_abi AND TARGET partout-winrt-runtime)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.h"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+if(TARGET partout-winrt-runtime)
+    set_target_properties(partout-winrt-runtime PROPERTIES EXPORT_NAME WinRT)
     install(DIRECTORY runtimes/windows/winrt/include/partout
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         FILES_MATCHING PATTERN "*.h")
 endif()
 
+if(TARGET partout-wintun-runtime)
+    set_target_properties(partout-wintun-runtime PROPERTIES EXPORT_NAME Wintun)
+endif()
+
 set_target_properties(partout-headers PROPERTIES EXPORT_NAME Headers)
 install(TARGETS partout-headers EXPORT PartoutTargets)
 set(PARTOUT_PACKAGE_CPP_RUNTIME OFF)
-if(partout_export_cpp_abi AND TARGET partout-cpp-runtime)
+if(TARGET partout-cpp-runtime)
     set(PARTOUT_PACKAGE_CPP_RUNTIME ON)
     set_target_properties(partout-models PROPERTIES EXPORT_NAME Models)
-    install(TARGETS partout-models EXPORT PartoutTargets
+    set_target_properties(partout-cpp-runtime PROPERTIES EXPORT_NAME CppRuntime)
+    install(TARGETS partout-models ${partout_sdk_runtime_targets} EXPORT PartoutTargets
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     install(DIRECTORY "${PARTOUT_CPP_INCLUDE}/partout" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         FILES_MATCHING PATTERN "*.h")

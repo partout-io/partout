@@ -61,15 +61,6 @@ endif()
 # Distribute as SDK only if built as top level project.
 set(partout_install_sdk ${PROJECT_IS_TOP_LEVEL})
 
-# ABI visibility is independent of whether the C++ runtime is built.
-set(partout_export_c_abi ON)
-set(partout_export_cpp_abi ${PP_BUILD_CPP_RUNTIME})
-if(PP_BUILD_WINTUN)
-    set(partout_export_cpp_abi OFF)
-elseif(PP_BUILD_WINRT OR PP_BUILD_CPP_RUNTIME)
-    set(partout_export_c_abi OFF)
-endif()
-
 # Resolve the Apple SDK once for both Zig and the Go bridge.
 if(APPLE)
     if(IS_DIRECTORY "${CMAKE_OSX_SYSROOT}")

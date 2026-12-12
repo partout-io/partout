@@ -15,6 +15,7 @@
 #undef _Nullable
 #endif
 #include <objbase.h>
+#include <common/WindowsString.h>
 #include <stdlib.h>
 
 struct wintun_context {
@@ -81,7 +82,7 @@ static partout_tun open_tun(void *settings, const char *uuid, const char *json) 
     LOAD_FUNCTION(tun->send_packet, "WintunSendPacket");
 #undef LOAD_FUNCTION
 
-    name = pp_windows_string_create(uuid);
+    name = WindowsStringCreate(uuid);
     if (!name || wcslen(name) != 36) {
         pp_clog_v(PPLogLevelFault, "tun_wintun: create(), invalid profile UUID");
         goto failure;

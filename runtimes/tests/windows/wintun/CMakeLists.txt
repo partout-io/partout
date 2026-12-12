@@ -1,6 +1,5 @@
 add_executable(partout-wintun-settings-test
-    NetworkSettingsTests.cc
-    "${PROJECT_SOURCE_DIR}/src/c/portable/common.c")
+    NetworkSettingsTests.cc)
 target_compile_features(partout-wintun-settings-test PRIVATE cxx_std_17)
 target_include_directories(partout-wintun-settings-test PRIVATE
     "${PROJECT_SOURCE_DIR}/runtimes/windows/wintun"

@@ -13,7 +13,7 @@ if(NOT TARGET nlohmann_json::nlohmann_json)
         URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
     )
     set(JSON_Install OFF)
-    if(partout_install_sdk AND partout_export_cpp_abi)
+    if(partout_install_sdk)
         set(JSON_Install ON)
     endif()
     FetchContent_MakeAvailable(json)

@@ -36,10 +36,13 @@ targets: [
 
 ### CMake
 
-CMake links the static Zig core, C++ runtime/models, and selected native runtime
-into one shared library: `partout.dll`, `libpartout.so`, or `libpartout.dylib`.
-Link `Partout::Partout`. Desktop builds include the C++ runtime/models; Android
-combines the Zig core and JNI runtime in `libpartout.so`.
+CMake builds a shared C core (`partout.dll`, `libpartout.so`, or
+`libpartout.dylib`) and optional static C++ libraries, including WinRT and Wintun.
+Link `Partout::Partout` for the configured runtime, or `Partout::Core` for only
+the shared C ABI. The static targets are `Partout::CppRuntime`, `Partout::Models`,
+`Partout::WinRT`, and `Partout::Wintun`; each supplies its dependencies.
+WinRT and Wintun still require their matching core build configuration.
+Android combines the Zig core and JNI runtime in `libpartout.so`.
 `PP_BUILD_LIBRARY=OFF` exposes only `Partout::Headers`.
 
 Dependencies are resolved from installed CMake packages first.
