@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/DNSModule.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,63 +58,63 @@ bool DNSModule::operator!=(const DNSModule& other) const
 
 void to_json(nlohmann::json& j, const DNSModule& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "id", o.id);
+        j["id"] = o.id;
 
-        ::Partout::JsonCodec::WriteField(j, "protocolType", o.protocolType);
+        j["protocolType"] = o.protocolType;
 
-        ::Partout::JsonCodec::WriteField(j, "servers", o.servers);
+        j["servers"] = o.servers;
     if (o.domainName.has_value())
-        ::Partout::JsonCodec::WriteField(j, "domainName", o.domainName.value());
+        j["domainName"] = o.domainName.value();
     if (o.searchDomains.has_value())
-        ::Partout::JsonCodec::WriteField(j, "searchDomains", o.searchDomains.value());
+        j["searchDomains"] = o.searchDomains.value();
     if (o.inheritsVPN.has_value())
-        ::Partout::JsonCodec::WriteField(j, "inheritsVPN", o.inheritsVPN.value());
+        j["inheritsVPN"] = o.inheritsVPN.value();
     if (o.domainPolicy.has_value())
-        ::Partout::JsonCodec::WriteField(j, "domainPolicy", o.domainPolicy.value());
+        j["domainPolicy"] = o.domainPolicy.value();
     if (o.routesThroughVPN.has_value())
-        ::Partout::JsonCodec::WriteField(j, "routesThroughVPN", o.routesThroughVPN.value());
+        j["routesThroughVPN"] = o.routesThroughVPN.value();
 
 }
 
 void from_json(const nlohmann::json& j, DNSModule& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "DNSModule");
+    if (!j.is_object()) throw std::invalid_argument("Expected DNSModule object");
     DNSModule parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
+    ReadJsonValue(j.at("id"), parsed.id);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "protocolType"), parsed.protocolType);
+    ReadJsonValue(j.at("protocolType"), parsed.protocolType);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "servers"), parsed.servers);
+    ReadJsonValue(j.at("servers"), parsed.servers);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "domainName", false)) {
+    if (j.find("domainName") != j.end() && !j.at("domainName").is_null()) {
         std::string temporary_domainName;
-        ::Partout::JsonCodec::Read(*value, temporary_domainName);
+        ReadJsonValue(j.at("domainName"), temporary_domainName);
         parsed.domainName = std::move(temporary_domainName);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "searchDomains", false)) {
+    if (j.find("searchDomains") != j.end() && !j.at("searchDomains").is_null()) {
         std::vector<std::string> temporary_searchDomains;
-        ::Partout::JsonCodec::Read(*value, temporary_searchDomains);
+        ReadJsonValue(j.at("searchDomains"), temporary_searchDomains);
         parsed.searchDomains = std::move(temporary_searchDomains);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "inheritsVPN", false)) {
+    if (j.find("inheritsVPN") != j.end() && !j.at("inheritsVPN").is_null()) {
         bool temporary_inheritsVPN;
-        ::Partout::JsonCodec::Read(*value, temporary_inheritsVPN);
+        ReadJsonValue(j.at("inheritsVPN"), temporary_inheritsVPN);
         parsed.inheritsVPN = std::move(temporary_inheritsVPN);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "domainPolicy", false)) {
+    if (j.find("domainPolicy") != j.end() && !j.at("domainPolicy").is_null()) {
         Partout::Models::DNSModuleDomainPolicy temporary_domainPolicy;
-        ::Partout::JsonCodec::Read(*value, temporary_domainPolicy);
+        ReadJsonValue(j.at("domainPolicy"), temporary_domainPolicy);
         parsed.domainPolicy = std::move(temporary_domainPolicy);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "routesThroughVPN", false)) {
+    if (j.find("routesThroughVPN") != j.end() && !j.at("routesThroughVPN").is_null()) {
         bool temporary_routesThroughVPN;
-        ::Partout::JsonCodec::Read(*value, temporary_routesThroughVPN);
+        ReadJsonValue(j.at("routesThroughVPN"), temporary_routesThroughVPN);
         parsed.routesThroughVPN = std::move(temporary_routesThroughVPN);
     }
 

@@ -153,7 +153,7 @@ pub fn generate(a: std.mem.Allocator, io: std.Io, doc: api.Document, language: L
             .kotlin => try files.append(a, .{ .name = try c.fmt("{s}.kt", .{n}), .contents = try kotlin(c, s) }),
             .cpp => {
                 try files.append(a, .{ .name = try c.fmt("{s}.h", .{n}), .contents = try cppHeader(c, s) });
-                try files.append(a, .{ .name = try c.fmt("{s}.cc", .{n}), .contents = if (s.variants.items.len == 0) try cppSource(c, s) else try cppUnionSource(c, s) });
+                if (s.variants.items.len == 0) try files.append(a, .{ .name = try c.fmt("{s}.cc", .{n}), .contents = try cppSource(c, s) });
             },
             .zig => unreachable,
         }
@@ -442,7 +442,7 @@ fn cppHeader(c: Context, s: api.Schema) ![]const u8 {
         if (!required(s, p.name)) optional = true;
     }
     if (optional) try w.writeAll("#include <optional>\n");
-    try w.print("\nnamespace {s}\n{{\n\nstruct  {s} final\n{{\n\n", .{ c.package, n });
+    try w.print("\nnamespace {s}\n{{\n\nstruct  {s}\n{{\n\n", .{ c.package, n });
     if (is_enum) {
         try w.writeAll(try template(c, @embedFile("openapi_templates/cpp-enum-prefix.txt"), n));
         for (s.enum_names.items, 0..) |en, i| try w.print("        {s}{s}\n", .{ en, if (i + 1 == s.enum_names.items.len) "" else "," });
@@ -496,7 +496,7 @@ fn cppSource(c: Context, s: api.Schema) ![]const u8 {
     const numeric = eq(s.typ orelse "", "integer");
     try w.writeAll(@embedFile("openapi_templates/cpp-banner.txt"));
     try w.writeByte('\n');
-    try w.print("{s}\n#include <partout/JsonCodec.h>\n", .{try cppModelInclude(c, n)});
+    try w.print("{s}\n", .{try cppModelInclude(c, n)});
     try w.writeAll(try template(c, @embedFile("openapi_templates/cpp-source-prefix.txt"), n));
     var has_validation = is_enum;
     for (s.properties.items) |p| {
@@ -538,37 +538,38 @@ fn cppSource(c: Context, s: api.Schema) ![]const u8 {
         for (s.enum_values.items, 0..) |v, i|
             try w.print("    if (token == {s}) return {{ {s}::{s} }};\n", .{ try literal(c, v, false), n, s.enum_names.items[i] });
         try w.writeAll("    throw std::invalid_argument(\"Invalid string enum token\");\n}\n");
+
     }
 
     try w.print("\nvoid to_json(nlohmann::json& j, const {s}& o)\n{{\n", .{n});
     for (s.properties.items) |p| {
         if (p.constant) |constant| try w.print("    if (o.{s} != {s}) throw std::invalid_argument(\"Invalid constant field {s} in {s}\");\n", .{ try field(c, p.name), try literal(c, constant, false), p.name, n });
     }
-    try w.writeAll("    ::Partout::JsonCodec::Object(j);\n");
+    try w.writeAll("    j = nlohmann::json::object();\n");
     if (is_enum) {
-        try w.print("\n    switch (o.value)\n    {{\n    case {s}::e{s}::INVALID_VALUE_OPENAPI_GENERATED:\n        ::Partout::JsonCodec::Write(j, {s});\n        break;\n", .{ n, n, if (numeric) "0" else "\"INVALID_VALUE_OPENAPI_GENERATED\"" });
-        for (s.enum_values.items, 0..) |v, i| try w.print("    case {s}::e{s}::{s}:\n        ::Partout::JsonCodec::Write(j, {s});\n        break;\n", .{ n, n, s.enum_names.items[i], try literal(c, v, numeric) });
+        try w.print("\n    switch (o.value)\n    {{\n    case {s}::e{s}::INVALID_VALUE_OPENAPI_GENERATED:\n        j = {s};\n        break;\n", .{ n, n, if (numeric) "0" else "\"INVALID_VALUE_OPENAPI_GENERATED\"" });
+        for (s.enum_values.items, 0..) |v, i| try w.print("    case {s}::e{s}::{s}:\n        j = {s};\n        break;\n", .{ n, n, s.enum_names.items[i], try literal(c, v, numeric) });
         try w.writeAll("    }\n");
     } else {
         for (s.properties.items) |p| {
             const f = try field(c, p.name);
             if (required(s, p.name)) {
-                try w.print("\n        ::Partout::JsonCodec::WriteField(j, \"{s}\", o.{s});\n", .{ p.name, f });
+                try w.print("\n        j[\"{s}\"] = o.{s};\n", .{ p.name, f });
             } else {
-                try w.print("    if (o.{s}.has_value())\n        ::Partout::JsonCodec::WriteField(j, \"{s}\", o.{s}.value());\n", .{ f, p.name, f });
+                try w.print("    if (o.{s}.has_value())\n        j[\"{s}\"] = o.{s}.value();\n", .{ f, p.name, f });
             }
         }
         try w.writeByte('\n');
     }
     try w.print("}}\n\nvoid from_json(const nlohmann::json& j, {s}& o)\n{{\n", .{n});
     // PARITY: the legacy postprocessor did not add object checks to inline models.
-    if (!is_enum and !s.inline_model) try w.print("    ::Partout::JsonCodec::RequireObject(j, \"{s}\");\n", .{n});
+    if (!is_enum and !s.inline_model) try w.print("    if (!j.is_object()) throw std::invalid_argument(\"Expected {s} object\");\n", .{n});
     for (s.properties.items) |p| {
-        if (p.constant) |constant| try w.print("    ::Partout::JsonCodec::RequireConstant(j, \"{s}\", {s});\n", .{ p.name, try literal(c, constant, false) });
+        if (p.constant) |constant| try w.print("    if (j.at(\"{s}\") != {s}) throw std::invalid_argument(\"Invalid constant field {s} in {s}\");\n", .{ p.name, try literal(c, constant, false), p.name, n });
     }
     try w.print("    {s} parsed{{}};\n", .{n});
     if (is_enum) {
-        try w.writeAll(if (numeric) "\n    int32_t s;\n    ::Partout::JsonCodec::Read(j, s);\n" else "\n    std::string s;\n    ::Partout::JsonCodec::Read(j, s);\n");
+        try w.writeAll(if (numeric) "\n    int32_t s;\n    ReadJsonValue(j, s);\n" else "\n    auto s = j.get<std::string>();\n");
         for (s.enum_values.items, 0..) |v, i| {
             try w.print("    {s}if(s == {s}) {{\n        parsed.value = {s}::e{s}::{s};\n    }}", .{ if (i == 0) "" else "else ", try literal(c, v, numeric), n, n, s.enum_names.items[i] });
             if (i + 1 != s.enum_values.items.len) try w.writeByte('\n');
@@ -578,11 +579,15 @@ fn cppSource(c: Context, s: api.Schema) ![]const u8 {
         for (s.properties.items) |p| {
             const f = try field(c, p.name);
             if (required(s, p.name)) {
-                try w.print("    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, \"{s}\"), parsed.{s});\n\n", .{ p.name, f });
+                try w.print("    ReadJsonValue(j.at(\"{s}\"), parsed.{s});\n\n", .{ p.name, f });
             } else {
                 const t = try propertyType(c, p);
-                try w.print("\n    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, \"{s}\", {s})) {{\n", .{ p.name, if (eq(t, "::Partout::Json")) "true" else "false" });
-                try w.print("        {s} temporary_{s};\n        ::Partout::JsonCodec::Read(*value, temporary_{s});\n        parsed.{s} = std::move(temporary_{s});\n    }}\n", .{ t, f, f, f, f });
+                if (eq(t, "::Partout::Json")) {
+                    try w.print("\n    if (j.find(\"{s}\") != j.end()) {{\n", .{p.name});
+                } else {
+                    try w.print("\n    if (j.find(\"{s}\") != j.end() && !j.at(\"{s}\").is_null()) {{\n", .{ p.name, p.name });
+                }
+                try w.print("        {s} temporary_{s};\n        ReadJsonValue(j.at(\"{s}\"), temporary_{s});\n        parsed.{s} = std::move(temporary_{s});\n    }}\n", .{ t, f, p.name, f, f, f });
             }
         }
         try w.writeByte('\n');
@@ -630,6 +635,7 @@ fn cppUnion(c: Context, s: api.Schema) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(c.a);
     const w = &out.writer;
     const n = try c.name(s.name);
+    const discriminator = s.discriminator_property orelse return error.MissingDiscriminator;
     const variants = try c.a.dupe(api.Variant, s.variants.items);
     std.mem.sort(api.Variant, variants, {}, struct {
         fn lessVariant(_: void, a: api.Variant, b: api.Variant) bool {
@@ -667,26 +673,14 @@ fn cppUnion(c: Context, s: api.Schema) ![]const u8 {
     }
     try w.print("\nnamespace {s} {{\n\n// oneOf schema - type alias for std::variant\nusing {s} = std::variant<\n", .{ c.package, n });
     for (variants, 0..) |v, i| try w.print("    {s}{s}\n", .{ try c.name(v.schema), if (i + 1 == variants.len) ">;" else "," });
-    try w.print("\nvoid from_json(const nlohmann::json& j, {s}& obj);\nvoid to_json(nlohmann::json& j, const {s}& obj);\n\n}} // namespace {s}\n\n", .{ n, n, c.package });
-    return out.toOwnedSlice();
-}
-
-fn cppUnionSource(c: Context, s: api.Schema) ![]const u8 {
-    var out: std.Io.Writer.Allocating = .init(c.a);
-    const w = &out.writer;
-    const n = try c.name(s.name);
-    const discriminator = s.discriminator_property orelse return error.MissingDiscriminator;
-    const variants = try c.a.dupe(api.Variant, s.variants.items);
+    try w.print("\n// JSON serialization functions (inline for header-only)\ninline void from_json(const nlohmann::json& j, {s}& obj) {{\n    if (!j.contains(\"{s}\")) {{\n        throw nlohmann::json::type_error::create(302, \"Discriminator property '{s}' not found in JSON\", &j);\n    }}\n    std::string discriminatorValue = j[\"{s}\"].get<std::string>();\n", .{ n, discriminator, discriminator, discriminator });
     std.mem.sort(api.Variant, variants, {}, struct {
         fn lessVariant(_: void, a: api.Variant, b: api.Variant) bool {
             return less({}, a.raw, b.raw);
         }
     }.lessVariant);
-    try w.writeAll(@embedFile("openapi_templates/cpp-banner.txt"));
-    try w.print("\n{s}\n#include <partout/JsonCodec.h>\n\nnamespace {s} {{\n\n", .{ try cppModelInclude(c, n), c.package });
-    try w.print("void from_json(const nlohmann::json& j, {s}& obj) {{\n    const auto discriminator_value = ::Partout::JsonCodec::Discriminator(j, \"{s}\");\n", .{ n, discriminator });
-    for (variants) |v| try w.print("    if (discriminator_value == {s}) {{\n        {s} parsed{{}};\n        ::Partout::JsonCodec::Read(j, parsed);\n        obj = std::move(parsed);\n        return;\n    }}\n", .{ try literal(c, v.raw, false), try c.name(v.schema) });
-    try w.print("    ::Partout::JsonCodec::UnknownDiscriminator(j, discriminator_value);\n}}\n\nvoid to_json(nlohmann::json& j, const {s}& obj) {{\n    std::visit([&j](const auto& value) {{ ::Partout::JsonCodec::Write(j, value); }}, obj);\n}}\n\n}} // namespace {s}\n", .{ n, c.package });
+    for (variants) |v| try w.print("    if (discriminatorValue == {s}) {{\n        obj = j.get<{s}>();\n        return;\n    }}\n", .{ try literal(c, v.raw, false), try c.name(v.schema) });
+    try w.print("    throw nlohmann::json::type_error::create(302, \"Unknown discriminator value: \" + discriminatorValue, &j);\n}}\n\ninline void to_json(nlohmann::json& j, const {s}& obj)\n{{\n    std::visit([&j](const auto& val) {{ j = nlohmann::json(val); }}, obj);\n}}\n\n}} // namespace {s}\n\n", .{ n, c.package });
     return out.toOwnedSlice();
 }
 

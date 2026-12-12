@@ -27,7 +27,7 @@
 namespace Partout::Models
 {
 
-struct  WireGuardLocalInterface final
+struct  WireGuardLocalInterface
 {
 
     std::string privateKey;

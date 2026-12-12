@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnObfuscationMethodXorptrpos.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -60,18 +59,18 @@ bool OpenVpnObfuscationMethodXorptrpos::operator!=(const OpenVpnObfuscationMetho
 void to_json(nlohmann::json& j, const OpenVpnObfuscationMethodXorptrpos& o)
 {
     if (o.type != "xorptrpos") throw std::invalid_argument("Invalid constant field type in OpenVpnObfuscationMethodXorptrpos");
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "type", o.type);
+        j["type"] = o.type;
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnObfuscationMethodXorptrpos& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OpenVpnObfuscationMethodXorptrpos");
-    ::Partout::JsonCodec::RequireConstant(j, "type", "xorptrpos");
+    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnObfuscationMethodXorptrpos object");
+    if (j.at("type") != "xorptrpos") throw std::invalid_argument("Invalid constant field type in OpenVpnObfuscationMethodXorptrpos");
     OpenVpnObfuscationMethodXorptrpos parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
+    ReadJsonValue(j.at("type"), parsed.type);
 
     o = std::move(parsed);
 }

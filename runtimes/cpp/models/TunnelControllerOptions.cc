@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TunnelControllerOptions.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,21 +58,21 @@ bool TunnelControllerOptions::operator!=(const TunnelControllerOptions& other) c
 
 void to_json(nlohmann::json& j, const TunnelControllerOptions& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "dnsFallbackServers", o.dnsFallbackServers);
+        j["dnsFallbackServers"] = o.dnsFallbackServers;
 
-        ::Partout::JsonCodec::WriteField(j, "logsSnapshots", o.logsSnapshots);
+        j["logsSnapshots"] = o.logsSnapshots;
 
 }
 
 void from_json(const nlohmann::json& j, TunnelControllerOptions& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TunnelControllerOptions");
+    if (!j.is_object()) throw std::invalid_argument("Expected TunnelControllerOptions object");
     TunnelControllerOptions parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "dnsFallbackServers"), parsed.dnsFallbackServers);
+    ReadJsonValue(j.at("dnsFallbackServers"), parsed.dnsFallbackServers);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "logsSnapshots"), parsed.logsSnapshots);
+    ReadJsonValue(j.at("logsSnapshots"), parsed.logsSnapshots);
 
     o = std::move(parsed);
 }

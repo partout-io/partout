@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnCredentials final
+struct  OpenVpnCredentials
 {
 
     std::string username;

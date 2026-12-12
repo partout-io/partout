@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnObfuscationMethodReverse final
+struct  OpenVpnObfuscationMethodReverse
 {
 
     std::string type = "reverse";

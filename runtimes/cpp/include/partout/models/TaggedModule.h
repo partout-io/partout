@@ -30,8 +30,47 @@ using TaggedModule = std::variant<
     TaggedModuleOpenVpn,
     TaggedModuleWireGuard>;
 
-void from_json(const nlohmann::json& j, TaggedModule& obj);
-void to_json(nlohmann::json& j, const TaggedModule& obj);
+// JSON serialization functions (inline for header-only)
+inline void from_json(const nlohmann::json& j, TaggedModule& obj) {
+    if (!j.contains("type")) {
+        throw nlohmann::json::type_error::create(302, "Discriminator property 'type' not found in JSON", &j);
+    }
+    std::string discriminatorValue = j["type"].get<std::string>();
+    if (discriminatorValue == "Custom") {
+        obj = j.get<TaggedModuleCustom>();
+        return;
+    }
+    if (discriminatorValue == "DNS") {
+        obj = j.get<TaggedModuleDns>();
+        return;
+    }
+    if (discriminatorValue == "HTTPProxy") {
+        obj = j.get<TaggedModuleHTTPProxy>();
+        return;
+    }
+    if (discriminatorValue == "IP") {
+        obj = j.get<TaggedModuleIp>();
+        return;
+    }
+    if (discriminatorValue == "OnDemand") {
+        obj = j.get<TaggedModuleOnDemand>();
+        return;
+    }
+    if (discriminatorValue == "OpenVPN") {
+        obj = j.get<TaggedModuleOpenVpn>();
+        return;
+    }
+    if (discriminatorValue == "WireGuard") {
+        obj = j.get<TaggedModuleWireGuard>();
+        return;
+    }
+    throw nlohmann::json::type_error::create(302, "Unknown discriminator value: " + discriminatorValue, &j);
+}
+
+inline void to_json(nlohmann::json& j, const TaggedModule& obj)
+{
+    std::visit([&j](const auto& val) { j = nlohmann::json(val); }, obj);
+}
 
 } // namespace Partout::Models
 

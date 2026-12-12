@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/LogOptions.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,41 +58,41 @@ bool LogOptions::operator!=(const LogOptions& other) const
 
 void to_json(nlohmann::json& j, const LogOptions& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "format", o.format);
+        j["format"] = o.format;
 
-        ::Partout::JsonCodec::WriteField(j, "maxLevel", o.maxLevel);
+        j["maxLevel"] = o.maxLevel;
 
-        ::Partout::JsonCodec::WriteField(j, "maxSize", o.maxSize);
+        j["maxSize"] = o.maxSize;
 
-        ::Partout::JsonCodec::WriteField(j, "maxAge", o.maxAge);
+        j["maxAge"] = o.maxAge;
 
-        ::Partout::JsonCodec::WriteField(j, "maxHistoryLines", o.maxHistoryLines);
+        j["maxHistoryLines"] = o.maxHistoryLines;
 
-        ::Partout::JsonCodec::WriteField(j, "maxHistoryBytes", o.maxHistoryBytes);
+        j["maxHistoryBytes"] = o.maxHistoryBytes;
 
-        ::Partout::JsonCodec::WriteField(j, "maxPendingBytes", o.maxPendingBytes);
+        j["maxPendingBytes"] = o.maxPendingBytes;
 
 }
 
 void from_json(const nlohmann::json& j, LogOptions& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "LogOptions");
+    if (!j.is_object()) throw std::invalid_argument("Expected LogOptions object");
     LogOptions parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "format"), parsed.format);
+    ReadJsonValue(j.at("format"), parsed.format);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "maxLevel"), parsed.maxLevel);
+    ReadJsonValue(j.at("maxLevel"), parsed.maxLevel);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "maxSize"), parsed.maxSize);
+    ReadJsonValue(j.at("maxSize"), parsed.maxSize);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "maxAge"), parsed.maxAge);
+    ReadJsonValue(j.at("maxAge"), parsed.maxAge);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "maxHistoryLines"), parsed.maxHistoryLines);
+    ReadJsonValue(j.at("maxHistoryLines"), parsed.maxHistoryLines);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "maxHistoryBytes"), parsed.maxHistoryBytes);
+    ReadJsonValue(j.at("maxHistoryBytes"), parsed.maxHistoryBytes);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "maxPendingBytes"), parsed.maxPendingBytes);
+    ReadJsonValue(j.at("maxPendingBytes"), parsed.maxPendingBytes);
 
     o = std::move(parsed);
 }

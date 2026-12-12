@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/PartoutErrorPair.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,23 +58,23 @@ bool PartoutErrorPair::operator!=(const PartoutErrorPair& other) const
 
 void to_json(nlohmann::json& j, const PartoutErrorPair& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "code", o.code);
+        j["code"] = o.code;
     if (o.subCode.has_value())
-        ::Partout::JsonCodec::WriteField(j, "subCode", o.subCode.value());
+        j["subCode"] = o.subCode.value();
 
 }
 
 void from_json(const nlohmann::json& j, PartoutErrorPair& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "PartoutErrorPair");
+    if (!j.is_object()) throw std::invalid_argument("Expected PartoutErrorPair object");
     PartoutErrorPair parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "code"), parsed.code);
+    ReadJsonValue(j.at("code"), parsed.code);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "subCode", false)) {
+    if (j.find("subCode") != j.end() && !j.at("subCode").is_null()) {
         std::string temporary_subCode;
-        ::Partout::JsonCodec::Read(*value, temporary_subCode);
+        ReadJsonValue(j.at("subCode"), temporary_subCode);
         parsed.subCode = std::move(temporary_subCode);
     }
 

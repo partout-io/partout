@@ -23,8 +23,35 @@ using OpenVpnObfuscationMethod = std::variant<
     OpenVpnObfuscationMethodXormask,
     OpenVpnObfuscationMethodXorptrpos>;
 
-void from_json(const nlohmann::json& j, OpenVpnObfuscationMethod& obj);
-void to_json(nlohmann::json& j, const OpenVpnObfuscationMethod& obj);
+// JSON serialization functions (inline for header-only)
+inline void from_json(const nlohmann::json& j, OpenVpnObfuscationMethod& obj) {
+    if (!j.contains("type")) {
+        throw nlohmann::json::type_error::create(302, "Discriminator property 'type' not found in JSON", &j);
+    }
+    std::string discriminatorValue = j["type"].get<std::string>();
+    if (discriminatorValue == "obfuscate") {
+        obj = j.get<OpenVpnObfuscationMethodObfuscate>();
+        return;
+    }
+    if (discriminatorValue == "reverse") {
+        obj = j.get<OpenVpnObfuscationMethodReverse>();
+        return;
+    }
+    if (discriminatorValue == "xormask") {
+        obj = j.get<OpenVpnObfuscationMethodXormask>();
+        return;
+    }
+    if (discriminatorValue == "xorptrpos") {
+        obj = j.get<OpenVpnObfuscationMethodXorptrpos>();
+        return;
+    }
+    throw nlohmann::json::type_error::create(302, "Unknown discriminator value: " + discriminatorValue, &j);
+}
+
+inline void to_json(nlohmann::json& j, const OpenVpnObfuscationMethod& obj)
+{
+    std::visit([&j](const auto& val) { j = nlohmann::json(val); }, obj);
+}
 
 } // namespace Partout::Models
 

@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/ModuleImportContextOpenVpn.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -60,24 +59,24 @@ bool ModuleImportContextOpenVpn::operator!=(const ModuleImportContextOpenVpn& ot
 void to_json(nlohmann::json& j, const ModuleImportContextOpenVpn& o)
 {
     if (o.type != "OpenVPN") throw std::invalid_argument("Invalid constant field type in ModuleImportContextOpenVpn");
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "type", o.type);
+        j["type"] = o.type;
     if (o.passphrase.has_value())
-        ::Partout::JsonCodec::WriteField(j, "passphrase", o.passphrase.value());
+        j["passphrase"] = o.passphrase.value();
 
 }
 
 void from_json(const nlohmann::json& j, ModuleImportContextOpenVpn& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "ModuleImportContextOpenVpn");
-    ::Partout::JsonCodec::RequireConstant(j, "type", "OpenVPN");
+    if (!j.is_object()) throw std::invalid_argument("Expected ModuleImportContextOpenVpn object");
+    if (j.at("type") != "OpenVPN") throw std::invalid_argument("Invalid constant field type in ModuleImportContextOpenVpn");
     ModuleImportContextOpenVpn parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
+    ReadJsonValue(j.at("type"), parsed.type);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "passphrase", false)) {
+    if (j.find("passphrase") != j.end() && !j.at("passphrase").is_null()) {
         std::string temporary_passphrase;
-        ::Partout::JsonCodec::Read(*value, temporary_passphrase);
+        ReadJsonValue(j.at("passphrase"), temporary_passphrase);
         parsed.passphrase = std::move(temporary_passphrase);
     }
 

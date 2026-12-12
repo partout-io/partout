@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TunnelControllerOptions final
+struct  TunnelControllerOptions
 {
 
     std::vector<std::string> dnsFallbackServers;

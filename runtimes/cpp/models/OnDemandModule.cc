@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OnDemandModule.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -77,29 +76,29 @@ bool OnDemandModule::operator!=(const OnDemandModule& other) const
 
 void to_json(nlohmann::json& j, const OnDemandModule& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "id", o.id);
+        j["id"] = o.id;
 
-        ::Partout::JsonCodec::WriteField(j, "policy", o.policy);
+        j["policy"] = o.policy;
 
-        ::Partout::JsonCodec::WriteField(j, "withSSIDs", o.withSSIDs);
+        j["withSSIDs"] = o.withSSIDs;
 
-        ::Partout::JsonCodec::WriteField(j, "withOtherNetworks", o.withOtherNetworks);
+        j["withOtherNetworks"] = o.withOtherNetworks;
 
 }
 
 void from_json(const nlohmann::json& j, OnDemandModule& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OnDemandModule");
+    if (!j.is_object()) throw std::invalid_argument("Expected OnDemandModule object");
     OnDemandModule parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
+    ReadJsonValue(j.at("id"), parsed.id);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "policy"), parsed.policy);
+    ReadJsonValue(j.at("policy"), parsed.policy);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "withSSIDs"), parsed.withSSIDs);
+    ReadJsonValue(j.at("withSSIDs"), parsed.withSSIDs);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "withOtherNetworks"), parsed.withOtherNetworks);
+    ReadJsonValue(j.at("withOtherNetworks"), parsed.withOtherNetworks);
 
     o = std::move(parsed);
 }

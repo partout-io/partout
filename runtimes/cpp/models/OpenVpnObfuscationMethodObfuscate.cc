@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnObfuscationMethodObfuscate.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -60,22 +59,22 @@ bool OpenVpnObfuscationMethodObfuscate::operator!=(const OpenVpnObfuscationMetho
 void to_json(nlohmann::json& j, const OpenVpnObfuscationMethodObfuscate& o)
 {
     if (o.type != "obfuscate") throw std::invalid_argument("Invalid constant field type in OpenVpnObfuscationMethodObfuscate");
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "type", o.type);
+        j["type"] = o.type;
 
-        ::Partout::JsonCodec::WriteField(j, "mask", o.mask);
+        j["mask"] = o.mask;
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnObfuscationMethodObfuscate& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OpenVpnObfuscationMethodObfuscate");
-    ::Partout::JsonCodec::RequireConstant(j, "type", "obfuscate");
+    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnObfuscationMethodObfuscate object");
+    if (j.at("type") != "obfuscate") throw std::invalid_argument("Invalid constant field type in OpenVpnObfuscationMethodObfuscate");
     OpenVpnObfuscationMethodObfuscate parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
+    ReadJsonValue(j.at("type"), parsed.type);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "mask"), parsed.mask);
+    ReadJsonValue(j.at("mask"), parsed.mask);
 
     o = std::move(parsed);
 }

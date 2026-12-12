@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/WireGuardErrorCode.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -116,69 +115,69 @@ WireGuardErrorCode WireGuardErrorCode::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const WireGuardErrorCode& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case WireGuardErrorCode::eWireGuardErrorCode::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::emptyPeers:
-        ::Partout::JsonCodec::Write(j, "emptyPeers");
+        j = "emptyPeers";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasInvalidAddress:
-        ::Partout::JsonCodec::Write(j, "interfaceHasInvalidAddress");
+        j = "interfaceHasInvalidAddress";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasInvalidDNS:
-        ::Partout::JsonCodec::Write(j, "interfaceHasInvalidDNS");
+        j = "interfaceHasInvalidDNS";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasInvalidListenPort:
-        ::Partout::JsonCodec::Write(j, "interfaceHasInvalidListenPort");
+        j = "interfaceHasInvalidListenPort";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasInvalidMTU:
-        ::Partout::JsonCodec::Write(j, "interfaceHasInvalidMTU");
+        j = "interfaceHasInvalidMTU";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasInvalidPrivateKey:
-        ::Partout::JsonCodec::Write(j, "interfaceHasInvalidPrivateKey");
+        j = "interfaceHasInvalidPrivateKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasNoPrivateKey:
-        ::Partout::JsonCodec::Write(j, "interfaceHasNoPrivateKey");
+        j = "interfaceHasNoPrivateKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::interfaceHasUnrecognizedKey:
-        ::Partout::JsonCodec::Write(j, "interfaceHasUnrecognizedKey");
+        j = "interfaceHasUnrecognizedKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::multipleEntriesForKey:
-        ::Partout::JsonCodec::Write(j, "multipleEntriesForKey");
+        j = "multipleEntriesForKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::multipleInterfaces:
-        ::Partout::JsonCodec::Write(j, "multipleInterfaces");
+        j = "multipleInterfaces";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::multiplePeersWithSamePublicKey:
-        ::Partout::JsonCodec::Write(j, "multiplePeersWithSamePublicKey");
+        j = "multiplePeersWithSamePublicKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::noInterface:
-        ::Partout::JsonCodec::Write(j, "noInterface");
+        j = "noInterface";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasInvalidAllowedIP:
-        ::Partout::JsonCodec::Write(j, "peerHasInvalidAllowedIP");
+        j = "peerHasInvalidAllowedIP";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasInvalidEndpoint:
-        ::Partout::JsonCodec::Write(j, "peerHasInvalidEndpoint");
+        j = "peerHasInvalidEndpoint";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasInvalidPersistentKeepAlive:
-        ::Partout::JsonCodec::Write(j, "peerHasInvalidPersistentKeepAlive");
+        j = "peerHasInvalidPersistentKeepAlive";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasInvalidPreSharedKey:
-        ::Partout::JsonCodec::Write(j, "peerHasInvalidPreSharedKey");
+        j = "peerHasInvalidPreSharedKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasInvalidPublicKey:
-        ::Partout::JsonCodec::Write(j, "peerHasInvalidPublicKey");
+        j = "peerHasInvalidPublicKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasNoPublicKey:
-        ::Partout::JsonCodec::Write(j, "peerHasNoPublicKey");
+        j = "peerHasNoPublicKey";
         break;
     case WireGuardErrorCode::eWireGuardErrorCode::peerHasUnrecognizedKey:
-        ::Partout::JsonCodec::Write(j, "peerHasUnrecognizedKey");
+        j = "peerHasUnrecognizedKey";
         break;
     }
 }
@@ -187,8 +186,7 @@ void from_json(const nlohmann::json& j, WireGuardErrorCode& o)
 {
     WireGuardErrorCode parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "emptyPeers") {
         parsed.value = WireGuardErrorCode::eWireGuardErrorCode::emptyPeers;
     }

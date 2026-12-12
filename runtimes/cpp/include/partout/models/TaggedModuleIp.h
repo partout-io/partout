@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleIp final
+struct  TaggedModuleIp
 {
 
     std::string type = "IP";

@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  HTTPProxyModule final
+struct  HTTPProxyModule
 {
 
     std::string id;

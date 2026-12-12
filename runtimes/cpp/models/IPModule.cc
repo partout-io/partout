@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/IPModule.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,39 +58,39 @@ bool IPModule::operator!=(const IPModule& other) const
 
 void to_json(nlohmann::json& j, const IPModule& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "id", o.id);
+        j["id"] = o.id;
     if (o.ipv4.has_value())
-        ::Partout::JsonCodec::WriteField(j, "ipv4", o.ipv4.value());
+        j["ipv4"] = o.ipv4.value();
     if (o.ipv6.has_value())
-        ::Partout::JsonCodec::WriteField(j, "ipv6", o.ipv6.value());
+        j["ipv6"] = o.ipv6.value();
     if (o.mtu.has_value())
-        ::Partout::JsonCodec::WriteField(j, "mtu", o.mtu.value());
+        j["mtu"] = o.mtu.value();
 
 }
 
 void from_json(const nlohmann::json& j, IPModule& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "IPModule");
+    if (!j.is_object()) throw std::invalid_argument("Expected IPModule object");
     IPModule parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
+    ReadJsonValue(j.at("id"), parsed.id);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "ipv4", false)) {
+    if (j.find("ipv4") != j.end() && !j.at("ipv4").is_null()) {
         Partout::Models::IPSettings temporary_ipv4;
-        ::Partout::JsonCodec::Read(*value, temporary_ipv4);
+        ReadJsonValue(j.at("ipv4"), temporary_ipv4);
         parsed.ipv4 = std::move(temporary_ipv4);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "ipv6", false)) {
+    if (j.find("ipv6") != j.end() && !j.at("ipv6").is_null()) {
         Partout::Models::IPSettings temporary_ipv6;
-        ::Partout::JsonCodec::Read(*value, temporary_ipv6);
+        ReadJsonValue(j.at("ipv6"), temporary_ipv6);
         parsed.ipv6 = std::move(temporary_ipv6);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "mtu", false)) {
+    if (j.find("mtu") != j.end() && !j.at("mtu").is_null()) {
         int32_t temporary_mtu;
-        ::Partout::JsonCodec::Read(*value, temporary_mtu);
+        ReadJsonValue(j.at("mtu"), temporary_mtu);
         parsed.mtu = std::move(temporary_mtu);
     }
 

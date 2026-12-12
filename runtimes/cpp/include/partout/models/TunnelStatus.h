@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  TunnelStatus final
+struct  TunnelStatus
 {
 
     enum eTunnelStatus {

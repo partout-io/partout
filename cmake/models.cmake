@@ -23,9 +23,7 @@ set(PARTOUT_CPP_INCLUDE "${PARTOUT_CPP_ROOT}/include")
 file(GLOB model_sources CONFIGURE_DEPENDS "${PARTOUT_CPP_ROOT}/models/*.cc")
 # Model implementations belong to consumers, not the DLL export surface.
 # Keep one object per model so each link pulls only the models it needs.
-add_library(partout-models STATIC ${model_sources}
-    "${PARTOUT_CPP_ROOT}/Json.cc"
-    "${PARTOUT_CPP_ROOT}/JsonCodec.cc")
+add_library(partout-models STATIC ${model_sources})
 add_library(Partout::Models ALIAS partout-models)
 set_target_properties(partout-models PROPERTIES
     UNITY_BUILD OFF

@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TunnelRemoteInfoWrapper.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -73,35 +72,35 @@ bool TunnelRemoteInfoWrapper::operator!=(const TunnelRemoteInfoWrapper& other) c
 
 void to_json(nlohmann::json& j, const TunnelRemoteInfoWrapper& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "profile", o.profile);
+        j["profile"] = o.profile;
 
-        ::Partout::JsonCodec::WriteField(j, "originalModuleId", o.originalModuleId);
+        j["originalModuleId"] = o.originalModuleId;
     if (o.address.has_value())
-        ::Partout::JsonCodec::WriteField(j, "address", o.address.value());
+        j["address"] = o.address.value();
     if (o.modules.has_value())
-        ::Partout::JsonCodec::WriteField(j, "modules", o.modules.value());
+        j["modules"] = o.modules.value();
 
 }
 
 void from_json(const nlohmann::json& j, TunnelRemoteInfoWrapper& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TunnelRemoteInfoWrapper");
+    if (!j.is_object()) throw std::invalid_argument("Expected TunnelRemoteInfoWrapper object");
     TunnelRemoteInfoWrapper parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "profile"), parsed.profile);
+    ReadJsonValue(j.at("profile"), parsed.profile);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "originalModuleId"), parsed.originalModuleId);
+    ReadJsonValue(j.at("originalModuleId"), parsed.originalModuleId);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "address", false)) {
+    if (j.find("address") != j.end() && !j.at("address").is_null()) {
         std::string temporary_address;
-        ::Partout::JsonCodec::Read(*value, temporary_address);
+        ReadJsonValue(j.at("address"), temporary_address);
         parsed.address = std::move(temporary_address);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "modules", false)) {
+    if (j.find("modules") != j.end() && !j.at("modules").is_null()) {
         std::vector<Partout::Models::TaggedModule> temporary_modules;
-        ::Partout::JsonCodec::Read(*value, temporary_modules);
+        ReadJsonValue(j.at("modules"), temporary_modules);
         parsed.modules = std::move(temporary_modules);
     }
 

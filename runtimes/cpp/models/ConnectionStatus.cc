@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/ConnectionStatus.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -86,24 +85,24 @@ ConnectionStatus ConnectionStatus::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const ConnectionStatus& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case ConnectionStatus::eConnectionStatus::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case ConnectionStatus::eConnectionStatus::disconnected:
-        ::Partout::JsonCodec::Write(j, "disconnected");
+        j = "disconnected";
         break;
     case ConnectionStatus::eConnectionStatus::connecting:
-        ::Partout::JsonCodec::Write(j, "connecting");
+        j = "connecting";
         break;
     case ConnectionStatus::eConnectionStatus::connected:
-        ::Partout::JsonCodec::Write(j, "connected");
+        j = "connected";
         break;
     case ConnectionStatus::eConnectionStatus::disconnecting:
-        ::Partout::JsonCodec::Write(j, "disconnecting");
+        j = "disconnecting";
         break;
     }
 }
@@ -112,8 +111,7 @@ void from_json(const nlohmann::json& j, ConnectionStatus& o)
 {
     ConnectionStatus parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "disconnected") {
         parsed.value = ConnectionStatus::eConnectionStatus::disconnected;
     }

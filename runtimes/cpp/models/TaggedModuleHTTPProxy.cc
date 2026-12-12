@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TaggedModuleHTTPProxy.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -60,22 +59,22 @@ bool TaggedModuleHTTPProxy::operator!=(const TaggedModuleHTTPProxy& other) const
 void to_json(nlohmann::json& j, const TaggedModuleHTTPProxy& o)
 {
     if (o.type != "HTTPProxy") throw std::invalid_argument("Invalid constant field type in TaggedModuleHTTPProxy");
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "type", o.type);
+        j["type"] = o.type;
 
-        ::Partout::JsonCodec::WriteField(j, "value", o.value);
+        j["value"] = o.value;
 
 }
 
 void from_json(const nlohmann::json& j, TaggedModuleHTTPProxy& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TaggedModuleHTTPProxy");
-    ::Partout::JsonCodec::RequireConstant(j, "type", "HTTPProxy");
+    if (!j.is_object()) throw std::invalid_argument("Expected TaggedModuleHTTPProxy object");
+    if (j.at("type") != "HTTPProxy") throw std::invalid_argument("Invalid constant field type in TaggedModuleHTTPProxy");
     TaggedModuleHTTPProxy parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
+    ReadJsonValue(j.at("type"), parsed.type);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "value"), parsed.value);
+    ReadJsonValue(j.at("value"), parsed.value);
 
     o = std::move(parsed);
 }

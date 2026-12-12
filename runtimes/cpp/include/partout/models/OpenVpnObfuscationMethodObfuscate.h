@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnObfuscationMethodObfuscate final
+struct  OpenVpnObfuscationMethodObfuscate
 {
 
     std::string type = "obfuscate";

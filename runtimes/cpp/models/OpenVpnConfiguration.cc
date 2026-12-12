@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnConfiguration.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -117,340 +116,340 @@ bool OpenVpnConfiguration::operator!=(const OpenVpnConfiguration& other) const
 
 void to_json(nlohmann::json& j, const OpenVpnConfiguration& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
     if (o.cipher.has_value())
-        ::Partout::JsonCodec::WriteField(j, "cipher", o.cipher.value());
+        j["cipher"] = o.cipher.value();
     if (o.dataCiphers.has_value())
-        ::Partout::JsonCodec::WriteField(j, "dataCiphers", o.dataCiphers.value());
+        j["dataCiphers"] = o.dataCiphers.value();
     if (o.digest.has_value())
-        ::Partout::JsonCodec::WriteField(j, "digest", o.digest.value());
+        j["digest"] = o.digest.value();
     if (o.compressionFraming.has_value())
-        ::Partout::JsonCodec::WriteField(j, "compressionFraming", o.compressionFraming.value());
+        j["compressionFraming"] = o.compressionFraming.value();
     if (o.compressionAlgorithm.has_value())
-        ::Partout::JsonCodec::WriteField(j, "compressionAlgorithm", o.compressionAlgorithm.value());
+        j["compressionAlgorithm"] = o.compressionAlgorithm.value();
     if (o.ca.has_value())
-        ::Partout::JsonCodec::WriteField(j, "ca", o.ca.value());
+        j["ca"] = o.ca.value();
     if (o.clientCertificate.has_value())
-        ::Partout::JsonCodec::WriteField(j, "clientCertificate", o.clientCertificate.value());
+        j["clientCertificate"] = o.clientCertificate.value();
     if (o.clientKey.has_value())
-        ::Partout::JsonCodec::WriteField(j, "clientKey", o.clientKey.value());
+        j["clientKey"] = o.clientKey.value();
     if (o.tlsWrap.has_value())
-        ::Partout::JsonCodec::WriteField(j, "tlsWrap", o.tlsWrap.value());
+        j["tlsWrap"] = o.tlsWrap.value();
     if (o.tlsSecurityLevel.has_value())
-        ::Partout::JsonCodec::WriteField(j, "tlsSecurityLevel", o.tlsSecurityLevel.value());
+        j["tlsSecurityLevel"] = o.tlsSecurityLevel.value();
     if (o.keepAliveInterval.has_value())
-        ::Partout::JsonCodec::WriteField(j, "keepAliveInterval", o.keepAliveInterval.value());
+        j["keepAliveInterval"] = o.keepAliveInterval.value();
     if (o.keepAliveTimeout.has_value())
-        ::Partout::JsonCodec::WriteField(j, "keepAliveTimeout", o.keepAliveTimeout.value());
+        j["keepAliveTimeout"] = o.keepAliveTimeout.value();
     if (o.renegotiatesAfter.has_value())
-        ::Partout::JsonCodec::WriteField(j, "renegotiatesAfter", o.renegotiatesAfter.value());
+        j["renegotiatesAfter"] = o.renegotiatesAfter.value();
     if (o.remotes.has_value())
-        ::Partout::JsonCodec::WriteField(j, "remotes", o.remotes.value());
+        j["remotes"] = o.remotes.value();
     if (o.checksEKU.has_value())
-        ::Partout::JsonCodec::WriteField(j, "checksEKU", o.checksEKU.value());
+        j["checksEKU"] = o.checksEKU.value();
     if (o.checksSANHost.has_value())
-        ::Partout::JsonCodec::WriteField(j, "checksSANHost", o.checksSANHost.value());
+        j["checksSANHost"] = o.checksSANHost.value();
     if (o.sanHost.has_value())
-        ::Partout::JsonCodec::WriteField(j, "sanHost", o.sanHost.value());
+        j["sanHost"] = o.sanHost.value();
     if (o.randomizeEndpoint.has_value())
-        ::Partout::JsonCodec::WriteField(j, "randomizeEndpoint", o.randomizeEndpoint.value());
+        j["randomizeEndpoint"] = o.randomizeEndpoint.value();
     if (o.randomizeHostnames.has_value())
-        ::Partout::JsonCodec::WriteField(j, "randomizeHostnames", o.randomizeHostnames.value());
+        j["randomizeHostnames"] = o.randomizeHostnames.value();
     if (o.usesPIAPatches.has_value())
-        ::Partout::JsonCodec::WriteField(j, "usesPIAPatches", o.usesPIAPatches.value());
+        j["usesPIAPatches"] = o.usesPIAPatches.value();
     if (o.mtu.has_value())
-        ::Partout::JsonCodec::WriteField(j, "mtu", o.mtu.value());
+        j["mtu"] = o.mtu.value();
     if (o.authUserPass.has_value())
-        ::Partout::JsonCodec::WriteField(j, "authUserPass", o.authUserPass.value());
+        j["authUserPass"] = o.authUserPass.value();
     if (o.staticChallenge.has_value())
-        ::Partout::JsonCodec::WriteField(j, "staticChallenge", o.staticChallenge.value());
+        j["staticChallenge"] = o.staticChallenge.value();
     if (o.authToken.has_value())
-        ::Partout::JsonCodec::WriteField(j, "authToken", o.authToken.value());
+        j["authToken"] = o.authToken.value();
     if (o.peerId.has_value())
-        ::Partout::JsonCodec::WriteField(j, "peerId", o.peerId.value());
+        j["peerId"] = o.peerId.value();
     if (o.ipv4.has_value())
-        ::Partout::JsonCodec::WriteField(j, "ipv4", o.ipv4.value());
+        j["ipv4"] = o.ipv4.value();
     if (o.ipv6.has_value())
-        ::Partout::JsonCodec::WriteField(j, "ipv6", o.ipv6.value());
+        j["ipv6"] = o.ipv6.value();
     if (o.routes4.has_value())
-        ::Partout::JsonCodec::WriteField(j, "routes4", o.routes4.value());
+        j["routes4"] = o.routes4.value();
     if (o.routes6.has_value())
-        ::Partout::JsonCodec::WriteField(j, "routes6", o.routes6.value());
+        j["routes6"] = o.routes6.value();
     if (o.routeGateway4.has_value())
-        ::Partout::JsonCodec::WriteField(j, "routeGateway4", o.routeGateway4.value());
+        j["routeGateway4"] = o.routeGateway4.value();
     if (o.routeGateway6.has_value())
-        ::Partout::JsonCodec::WriteField(j, "routeGateway6", o.routeGateway6.value());
+        j["routeGateway6"] = o.routeGateway6.value();
     if (o.dnsServers.has_value())
-        ::Partout::JsonCodec::WriteField(j, "dnsServers", o.dnsServers.value());
+        j["dnsServers"] = o.dnsServers.value();
     if (o.dnsDomain.has_value())
-        ::Partout::JsonCodec::WriteField(j, "dnsDomain", o.dnsDomain.value());
+        j["dnsDomain"] = o.dnsDomain.value();
     if (o.searchDomains.has_value())
-        ::Partout::JsonCodec::WriteField(j, "searchDomains", o.searchDomains.value());
+        j["searchDomains"] = o.searchDomains.value();
     if (o.httpProxy.has_value())
-        ::Partout::JsonCodec::WriteField(j, "httpProxy", o.httpProxy.value());
+        j["httpProxy"] = o.httpProxy.value();
     if (o.httpsProxy.has_value())
-        ::Partout::JsonCodec::WriteField(j, "httpsProxy", o.httpsProxy.value());
+        j["httpsProxy"] = o.httpsProxy.value();
     if (o.proxyAutoConfigurationURL.has_value())
-        ::Partout::JsonCodec::WriteField(j, "proxyAutoConfigurationURL", o.proxyAutoConfigurationURL.value());
+        j["proxyAutoConfigurationURL"] = o.proxyAutoConfigurationURL.value();
     if (o.proxyBypassDomains.has_value())
-        ::Partout::JsonCodec::WriteField(j, "proxyBypassDomains", o.proxyBypassDomains.value());
+        j["proxyBypassDomains"] = o.proxyBypassDomains.value();
     if (o.routingPolicies.has_value())
-        ::Partout::JsonCodec::WriteField(j, "routingPolicies", o.routingPolicies.value());
+        j["routingPolicies"] = o.routingPolicies.value();
     if (o.noPullMask.has_value())
-        ::Partout::JsonCodec::WriteField(j, "noPullMask", o.noPullMask.value());
+        j["noPullMask"] = o.noPullMask.value();
     if (o.xorMethod.has_value())
-        ::Partout::JsonCodec::WriteField(j, "xorMethod", o.xorMethod.value());
+        j["xorMethod"] = o.xorMethod.value();
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnConfiguration& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OpenVpnConfiguration");
+    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnConfiguration object");
     OpenVpnConfiguration parsed{};
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "cipher", false)) {
+    if (j.find("cipher") != j.end() && !j.at("cipher").is_null()) {
         Partout::Models::OpenVpnCipher temporary_cipher;
-        ::Partout::JsonCodec::Read(*value, temporary_cipher);
+        ReadJsonValue(j.at("cipher"), temporary_cipher);
         parsed.cipher = std::move(temporary_cipher);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "dataCiphers", false)) {
+    if (j.find("dataCiphers") != j.end() && !j.at("dataCiphers").is_null()) {
         std::vector<Partout::Models::OpenVpnCipher> temporary_dataCiphers;
-        ::Partout::JsonCodec::Read(*value, temporary_dataCiphers);
+        ReadJsonValue(j.at("dataCiphers"), temporary_dataCiphers);
         parsed.dataCiphers = std::move(temporary_dataCiphers);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "digest", false)) {
+    if (j.find("digest") != j.end() && !j.at("digest").is_null()) {
         Partout::Models::OpenVpnDigest temporary_digest;
-        ::Partout::JsonCodec::Read(*value, temporary_digest);
+        ReadJsonValue(j.at("digest"), temporary_digest);
         parsed.digest = std::move(temporary_digest);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "compressionFraming", false)) {
+    if (j.find("compressionFraming") != j.end() && !j.at("compressionFraming").is_null()) {
         Partout::Models::OpenVpnCompressionFraming temporary_compressionFraming;
-        ::Partout::JsonCodec::Read(*value, temporary_compressionFraming);
+        ReadJsonValue(j.at("compressionFraming"), temporary_compressionFraming);
         parsed.compressionFraming = std::move(temporary_compressionFraming);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "compressionAlgorithm", false)) {
+    if (j.find("compressionAlgorithm") != j.end() && !j.at("compressionAlgorithm").is_null()) {
         Partout::Models::OpenVpnCompressionAlgorithm temporary_compressionAlgorithm;
-        ::Partout::JsonCodec::Read(*value, temporary_compressionAlgorithm);
+        ReadJsonValue(j.at("compressionAlgorithm"), temporary_compressionAlgorithm);
         parsed.compressionAlgorithm = std::move(temporary_compressionAlgorithm);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "ca", false)) {
+    if (j.find("ca") != j.end() && !j.at("ca").is_null()) {
         std::string temporary_ca;
-        ::Partout::JsonCodec::Read(*value, temporary_ca);
+        ReadJsonValue(j.at("ca"), temporary_ca);
         parsed.ca = std::move(temporary_ca);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "clientCertificate", false)) {
+    if (j.find("clientCertificate") != j.end() && !j.at("clientCertificate").is_null()) {
         std::string temporary_clientCertificate;
-        ::Partout::JsonCodec::Read(*value, temporary_clientCertificate);
+        ReadJsonValue(j.at("clientCertificate"), temporary_clientCertificate);
         parsed.clientCertificate = std::move(temporary_clientCertificate);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "clientKey", false)) {
+    if (j.find("clientKey") != j.end() && !j.at("clientKey").is_null()) {
         std::string temporary_clientKey;
-        ::Partout::JsonCodec::Read(*value, temporary_clientKey);
+        ReadJsonValue(j.at("clientKey"), temporary_clientKey);
         parsed.clientKey = std::move(temporary_clientKey);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "tlsWrap", false)) {
+    if (j.find("tlsWrap") != j.end() && !j.at("tlsWrap").is_null()) {
         Partout::Models::OpenVpnTLSWrap temporary_tlsWrap;
-        ::Partout::JsonCodec::Read(*value, temporary_tlsWrap);
+        ReadJsonValue(j.at("tlsWrap"), temporary_tlsWrap);
         parsed.tlsWrap = std::move(temporary_tlsWrap);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "tlsSecurityLevel", false)) {
+    if (j.find("tlsSecurityLevel") != j.end() && !j.at("tlsSecurityLevel").is_null()) {
         int32_t temporary_tlsSecurityLevel;
-        ::Partout::JsonCodec::Read(*value, temporary_tlsSecurityLevel);
+        ReadJsonValue(j.at("tlsSecurityLevel"), temporary_tlsSecurityLevel);
         parsed.tlsSecurityLevel = std::move(temporary_tlsSecurityLevel);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "keepAliveInterval", false)) {
+    if (j.find("keepAliveInterval") != j.end() && !j.at("keepAliveInterval").is_null()) {
         double temporary_keepAliveInterval;
-        ::Partout::JsonCodec::Read(*value, temporary_keepAliveInterval);
+        ReadJsonValue(j.at("keepAliveInterval"), temporary_keepAliveInterval);
         parsed.keepAliveInterval = std::move(temporary_keepAliveInterval);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "keepAliveTimeout", false)) {
+    if (j.find("keepAliveTimeout") != j.end() && !j.at("keepAliveTimeout").is_null()) {
         double temporary_keepAliveTimeout;
-        ::Partout::JsonCodec::Read(*value, temporary_keepAliveTimeout);
+        ReadJsonValue(j.at("keepAliveTimeout"), temporary_keepAliveTimeout);
         parsed.keepAliveTimeout = std::move(temporary_keepAliveTimeout);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "renegotiatesAfter", false)) {
+    if (j.find("renegotiatesAfter") != j.end() && !j.at("renegotiatesAfter").is_null()) {
         double temporary_renegotiatesAfter;
-        ::Partout::JsonCodec::Read(*value, temporary_renegotiatesAfter);
+        ReadJsonValue(j.at("renegotiatesAfter"), temporary_renegotiatesAfter);
         parsed.renegotiatesAfter = std::move(temporary_renegotiatesAfter);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "remotes", false)) {
+    if (j.find("remotes") != j.end() && !j.at("remotes").is_null()) {
         std::vector<std::string> temporary_remotes;
-        ::Partout::JsonCodec::Read(*value, temporary_remotes);
+        ReadJsonValue(j.at("remotes"), temporary_remotes);
         parsed.remotes = std::move(temporary_remotes);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "checksEKU", false)) {
+    if (j.find("checksEKU") != j.end() && !j.at("checksEKU").is_null()) {
         bool temporary_checksEKU;
-        ::Partout::JsonCodec::Read(*value, temporary_checksEKU);
+        ReadJsonValue(j.at("checksEKU"), temporary_checksEKU);
         parsed.checksEKU = std::move(temporary_checksEKU);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "checksSANHost", false)) {
+    if (j.find("checksSANHost") != j.end() && !j.at("checksSANHost").is_null()) {
         bool temporary_checksSANHost;
-        ::Partout::JsonCodec::Read(*value, temporary_checksSANHost);
+        ReadJsonValue(j.at("checksSANHost"), temporary_checksSANHost);
         parsed.checksSANHost = std::move(temporary_checksSANHost);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "sanHost", false)) {
+    if (j.find("sanHost") != j.end() && !j.at("sanHost").is_null()) {
         std::string temporary_sanHost;
-        ::Partout::JsonCodec::Read(*value, temporary_sanHost);
+        ReadJsonValue(j.at("sanHost"), temporary_sanHost);
         parsed.sanHost = std::move(temporary_sanHost);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "randomizeEndpoint", false)) {
+    if (j.find("randomizeEndpoint") != j.end() && !j.at("randomizeEndpoint").is_null()) {
         bool temporary_randomizeEndpoint;
-        ::Partout::JsonCodec::Read(*value, temporary_randomizeEndpoint);
+        ReadJsonValue(j.at("randomizeEndpoint"), temporary_randomizeEndpoint);
         parsed.randomizeEndpoint = std::move(temporary_randomizeEndpoint);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "randomizeHostnames", false)) {
+    if (j.find("randomizeHostnames") != j.end() && !j.at("randomizeHostnames").is_null()) {
         bool temporary_randomizeHostnames;
-        ::Partout::JsonCodec::Read(*value, temporary_randomizeHostnames);
+        ReadJsonValue(j.at("randomizeHostnames"), temporary_randomizeHostnames);
         parsed.randomizeHostnames = std::move(temporary_randomizeHostnames);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "usesPIAPatches", false)) {
+    if (j.find("usesPIAPatches") != j.end() && !j.at("usesPIAPatches").is_null()) {
         bool temporary_usesPIAPatches;
-        ::Partout::JsonCodec::Read(*value, temporary_usesPIAPatches);
+        ReadJsonValue(j.at("usesPIAPatches"), temporary_usesPIAPatches);
         parsed.usesPIAPatches = std::move(temporary_usesPIAPatches);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "mtu", false)) {
+    if (j.find("mtu") != j.end() && !j.at("mtu").is_null()) {
         int32_t temporary_mtu;
-        ::Partout::JsonCodec::Read(*value, temporary_mtu);
+        ReadJsonValue(j.at("mtu"), temporary_mtu);
         parsed.mtu = std::move(temporary_mtu);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "authUserPass", false)) {
+    if (j.find("authUserPass") != j.end() && !j.at("authUserPass").is_null()) {
         bool temporary_authUserPass;
-        ::Partout::JsonCodec::Read(*value, temporary_authUserPass);
+        ReadJsonValue(j.at("authUserPass"), temporary_authUserPass);
         parsed.authUserPass = std::move(temporary_authUserPass);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "staticChallenge", false)) {
+    if (j.find("staticChallenge") != j.end() && !j.at("staticChallenge").is_null()) {
         bool temporary_staticChallenge;
-        ::Partout::JsonCodec::Read(*value, temporary_staticChallenge);
+        ReadJsonValue(j.at("staticChallenge"), temporary_staticChallenge);
         parsed.staticChallenge = std::move(temporary_staticChallenge);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "authToken", false)) {
+    if (j.find("authToken") != j.end() && !j.at("authToken").is_null()) {
         std::string temporary_authToken;
-        ::Partout::JsonCodec::Read(*value, temporary_authToken);
+        ReadJsonValue(j.at("authToken"), temporary_authToken);
         parsed.authToken = std::move(temporary_authToken);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "peerId", false)) {
+    if (j.find("peerId") != j.end() && !j.at("peerId").is_null()) {
         int32_t temporary_peerId;
-        ::Partout::JsonCodec::Read(*value, temporary_peerId);
+        ReadJsonValue(j.at("peerId"), temporary_peerId);
         parsed.peerId = std::move(temporary_peerId);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "ipv4", false)) {
+    if (j.find("ipv4") != j.end() && !j.at("ipv4").is_null()) {
         Partout::Models::IPSettings temporary_ipv4;
-        ::Partout::JsonCodec::Read(*value, temporary_ipv4);
+        ReadJsonValue(j.at("ipv4"), temporary_ipv4);
         parsed.ipv4 = std::move(temporary_ipv4);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "ipv6", false)) {
+    if (j.find("ipv6") != j.end() && !j.at("ipv6").is_null()) {
         Partout::Models::IPSettings temporary_ipv6;
-        ::Partout::JsonCodec::Read(*value, temporary_ipv6);
+        ReadJsonValue(j.at("ipv6"), temporary_ipv6);
         parsed.ipv6 = std::move(temporary_ipv6);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "routes4", false)) {
+    if (j.find("routes4") != j.end() && !j.at("routes4").is_null()) {
         std::vector<Partout::Models::Route> temporary_routes4;
-        ::Partout::JsonCodec::Read(*value, temporary_routes4);
+        ReadJsonValue(j.at("routes4"), temporary_routes4);
         parsed.routes4 = std::move(temporary_routes4);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "routes6", false)) {
+    if (j.find("routes6") != j.end() && !j.at("routes6").is_null()) {
         std::vector<Partout::Models::Route> temporary_routes6;
-        ::Partout::JsonCodec::Read(*value, temporary_routes6);
+        ReadJsonValue(j.at("routes6"), temporary_routes6);
         parsed.routes6 = std::move(temporary_routes6);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "routeGateway4", false)) {
+    if (j.find("routeGateway4") != j.end() && !j.at("routeGateway4").is_null()) {
         std::string temporary_routeGateway4;
-        ::Partout::JsonCodec::Read(*value, temporary_routeGateway4);
+        ReadJsonValue(j.at("routeGateway4"), temporary_routeGateway4);
         parsed.routeGateway4 = std::move(temporary_routeGateway4);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "routeGateway6", false)) {
+    if (j.find("routeGateway6") != j.end() && !j.at("routeGateway6").is_null()) {
         std::string temporary_routeGateway6;
-        ::Partout::JsonCodec::Read(*value, temporary_routeGateway6);
+        ReadJsonValue(j.at("routeGateway6"), temporary_routeGateway6);
         parsed.routeGateway6 = std::move(temporary_routeGateway6);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "dnsServers", false)) {
+    if (j.find("dnsServers") != j.end() && !j.at("dnsServers").is_null()) {
         std::vector<std::string> temporary_dnsServers;
-        ::Partout::JsonCodec::Read(*value, temporary_dnsServers);
+        ReadJsonValue(j.at("dnsServers"), temporary_dnsServers);
         parsed.dnsServers = std::move(temporary_dnsServers);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "dnsDomain", false)) {
+    if (j.find("dnsDomain") != j.end() && !j.at("dnsDomain").is_null()) {
         std::string temporary_dnsDomain;
-        ::Partout::JsonCodec::Read(*value, temporary_dnsDomain);
+        ReadJsonValue(j.at("dnsDomain"), temporary_dnsDomain);
         parsed.dnsDomain = std::move(temporary_dnsDomain);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "searchDomains", false)) {
+    if (j.find("searchDomains") != j.end() && !j.at("searchDomains").is_null()) {
         std::vector<std::string> temporary_searchDomains;
-        ::Partout::JsonCodec::Read(*value, temporary_searchDomains);
+        ReadJsonValue(j.at("searchDomains"), temporary_searchDomains);
         parsed.searchDomains = std::move(temporary_searchDomains);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "httpProxy", false)) {
+    if (j.find("httpProxy") != j.end() && !j.at("httpProxy").is_null()) {
         std::string temporary_httpProxy;
-        ::Partout::JsonCodec::Read(*value, temporary_httpProxy);
+        ReadJsonValue(j.at("httpProxy"), temporary_httpProxy);
         parsed.httpProxy = std::move(temporary_httpProxy);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "httpsProxy", false)) {
+    if (j.find("httpsProxy") != j.end() && !j.at("httpsProxy").is_null()) {
         std::string temporary_httpsProxy;
-        ::Partout::JsonCodec::Read(*value, temporary_httpsProxy);
+        ReadJsonValue(j.at("httpsProxy"), temporary_httpsProxy);
         parsed.httpsProxy = std::move(temporary_httpsProxy);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "proxyAutoConfigurationURL", false)) {
+    if (j.find("proxyAutoConfigurationURL") != j.end() && !j.at("proxyAutoConfigurationURL").is_null()) {
         std::string temporary_proxyAutoConfigurationURL;
-        ::Partout::JsonCodec::Read(*value, temporary_proxyAutoConfigurationURL);
+        ReadJsonValue(j.at("proxyAutoConfigurationURL"), temporary_proxyAutoConfigurationURL);
         parsed.proxyAutoConfigurationURL = std::move(temporary_proxyAutoConfigurationURL);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "proxyBypassDomains", false)) {
+    if (j.find("proxyBypassDomains") != j.end() && !j.at("proxyBypassDomains").is_null()) {
         std::vector<std::string> temporary_proxyBypassDomains;
-        ::Partout::JsonCodec::Read(*value, temporary_proxyBypassDomains);
+        ReadJsonValue(j.at("proxyBypassDomains"), temporary_proxyBypassDomains);
         parsed.proxyBypassDomains = std::move(temporary_proxyBypassDomains);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "routingPolicies", false)) {
+    if (j.find("routingPolicies") != j.end() && !j.at("routingPolicies").is_null()) {
         std::vector<Partout::Models::OpenVpnRoutingPolicy> temporary_routingPolicies;
-        ::Partout::JsonCodec::Read(*value, temporary_routingPolicies);
+        ReadJsonValue(j.at("routingPolicies"), temporary_routingPolicies);
         parsed.routingPolicies = std::move(temporary_routingPolicies);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "noPullMask", false)) {
+    if (j.find("noPullMask") != j.end() && !j.at("noPullMask").is_null()) {
         std::vector<Partout::Models::OpenVpnPullMask> temporary_noPullMask;
-        ::Partout::JsonCodec::Read(*value, temporary_noPullMask);
+        ReadJsonValue(j.at("noPullMask"), temporary_noPullMask);
         parsed.noPullMask = std::move(temporary_noPullMask);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "xorMethod", false)) {
+    if (j.find("xorMethod") != j.end() && !j.at("xorMethod").is_null()) {
         Partout::Models::OpenVpnObfuscationMethod temporary_xorMethod;
-        ::Partout::JsonCodec::Read(*value, temporary_xorMethod);
+        ReadJsonValue(j.at("xorMethod"), temporary_xorMethod);
         parsed.xorMethod = std::move(temporary_xorMethod);
     }
 

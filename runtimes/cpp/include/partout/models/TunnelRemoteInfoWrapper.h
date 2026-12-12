@@ -28,7 +28,7 @@
 namespace Partout::Models
 {
 
-struct  TunnelRemoteInfoWrapper final
+struct  TunnelRemoteInfoWrapper
 {
 
     Partout::Models::TaggedProfile profile;

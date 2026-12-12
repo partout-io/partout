@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  WireGuardErrorCode final
+struct  WireGuardErrorCode
 {
 
     enum eWireGuardErrorCode {

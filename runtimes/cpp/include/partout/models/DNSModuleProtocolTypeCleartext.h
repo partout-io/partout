@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  DNSModuleProtocolTypeCleartext final
+struct  DNSModuleProtocolTypeCleartext
 {
 
     std::string type = "cleartext";

@@ -28,7 +28,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedProfile final
+struct  TaggedProfile
 {
 
     std::optional<int32_t> version;

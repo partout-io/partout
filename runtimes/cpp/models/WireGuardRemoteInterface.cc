@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/WireGuardRemoteInterface.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,42 +58,42 @@ bool WireGuardRemoteInterface::operator!=(const WireGuardRemoteInterface& other)
 
 void to_json(nlohmann::json& j, const WireGuardRemoteInterface& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "publicKey", o.publicKey);
+        j["publicKey"] = o.publicKey;
     if (o.preSharedKey.has_value())
-        ::Partout::JsonCodec::WriteField(j, "preSharedKey", o.preSharedKey.value());
+        j["preSharedKey"] = o.preSharedKey.value();
     if (o.endpoint.has_value())
-        ::Partout::JsonCodec::WriteField(j, "endpoint", o.endpoint.value());
+        j["endpoint"] = o.endpoint.value();
 
-        ::Partout::JsonCodec::WriteField(j, "allowedIPs", o.allowedIPs);
+        j["allowedIPs"] = o.allowedIPs;
     if (o.keepAlive.has_value())
-        ::Partout::JsonCodec::WriteField(j, "keepAlive", o.keepAlive.value());
+        j["keepAlive"] = o.keepAlive.value();
 
 }
 
 void from_json(const nlohmann::json& j, WireGuardRemoteInterface& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "WireGuardRemoteInterface");
+    if (!j.is_object()) throw std::invalid_argument("Expected WireGuardRemoteInterface object");
     WireGuardRemoteInterface parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "publicKey"), parsed.publicKey);
+    ReadJsonValue(j.at("publicKey"), parsed.publicKey);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "preSharedKey", false)) {
+    if (j.find("preSharedKey") != j.end() && !j.at("preSharedKey").is_null()) {
         std::string temporary_preSharedKey;
-        ::Partout::JsonCodec::Read(*value, temporary_preSharedKey);
+        ReadJsonValue(j.at("preSharedKey"), temporary_preSharedKey);
         parsed.preSharedKey = std::move(temporary_preSharedKey);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "endpoint", false)) {
+    if (j.find("endpoint") != j.end() && !j.at("endpoint").is_null()) {
         std::string temporary_endpoint;
-        ::Partout::JsonCodec::Read(*value, temporary_endpoint);
+        ReadJsonValue(j.at("endpoint"), temporary_endpoint);
         parsed.endpoint = std::move(temporary_endpoint);
     }
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "allowedIPs"), parsed.allowedIPs);
+    ReadJsonValue(j.at("allowedIPs"), parsed.allowedIPs);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "keepAlive", false)) {
+    if (j.find("keepAlive") != j.end() && !j.at("keepAlive").is_null()) {
         int32_t temporary_keepAlive;
-        ::Partout::JsonCodec::Read(*value, temporary_keepAlive);
+        ReadJsonValue(j.at("keepAlive"), temporary_keepAlive);
         parsed.keepAlive = std::move(temporary_keepAlive);
     }
 

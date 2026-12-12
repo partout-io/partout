@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  ConnectionStatus final
+struct  ConnectionStatus
 {
 
     enum eConnectionStatus {

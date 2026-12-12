@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnStaticKeyDirection final
+struct  OpenVpnStaticKeyDirection
 {
 
     enum eOpenVpnStaticKeyDirection {

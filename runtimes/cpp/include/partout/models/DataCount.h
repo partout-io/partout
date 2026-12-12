@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  DataCount final
+struct  DataCount
 {
 
     int64_t received;

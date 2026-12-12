@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleHTTPProxy final
+struct  TaggedModuleHTTPProxy
 {
 
     std::string type = "HTTPProxy";

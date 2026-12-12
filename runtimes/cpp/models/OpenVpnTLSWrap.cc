@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnTLSWrap.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,27 +58,27 @@ bool OpenVpnTLSWrap::operator!=(const OpenVpnTLSWrap& other) const
 
 void to_json(nlohmann::json& j, const OpenVpnTLSWrap& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "strategy", o.strategy);
+        j["strategy"] = o.strategy;
 
-        ::Partout::JsonCodec::WriteField(j, "key", o.key);
+        j["key"] = o.key;
     if (o.wrappedKey.has_value())
-        ::Partout::JsonCodec::WriteField(j, "wrappedKey", o.wrappedKey.value());
+        j["wrappedKey"] = o.wrappedKey.value();
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnTLSWrap& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OpenVpnTLSWrap");
+    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnTLSWrap object");
     OpenVpnTLSWrap parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "strategy"), parsed.strategy);
+    ReadJsonValue(j.at("strategy"), parsed.strategy);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "key"), parsed.key);
+    ReadJsonValue(j.at("key"), parsed.key);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "wrappedKey", false)) {
+    if (j.find("wrappedKey") != j.end() && !j.at("wrappedKey").is_null()) {
         std::string temporary_wrappedKey;
-        ::Partout::JsonCodec::Read(*value, temporary_wrappedKey);
+        ReadJsonValue(j.at("wrappedKey"), temporary_wrappedKey);
         parsed.wrappedKey = std::move(temporary_wrappedKey);
     }
 

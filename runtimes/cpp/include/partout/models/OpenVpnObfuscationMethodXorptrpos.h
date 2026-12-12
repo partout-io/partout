@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnObfuscationMethodXorptrpos final
+struct  OpenVpnObfuscationMethodXorptrpos
 {
 
     std::string type = "xorptrpos";

@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  LogOptions final
+struct  LogOptions
 {
 
     std::string format;

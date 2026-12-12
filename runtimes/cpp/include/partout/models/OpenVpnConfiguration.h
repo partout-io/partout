@@ -36,7 +36,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnConfiguration final
+struct  OpenVpnConfiguration
 {
 
     std::optional<Partout::Models::OpenVpnCipher> cipher;

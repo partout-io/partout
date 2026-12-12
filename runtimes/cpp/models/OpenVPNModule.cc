@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVPNModule.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,39 +58,39 @@ bool OpenVPNModule::operator!=(const OpenVPNModule& other) const
 
 void to_json(nlohmann::json& j, const OpenVPNModule& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "id", o.id);
+        j["id"] = o.id;
     if (o.configuration.has_value())
-        ::Partout::JsonCodec::WriteField(j, "configuration", o.configuration.value());
+        j["configuration"] = o.configuration.value();
     if (o.credentials.has_value())
-        ::Partout::JsonCodec::WriteField(j, "credentials", o.credentials.value());
+        j["credentials"] = o.credentials.value();
     if (o.requiresInteractiveCredentials.has_value())
-        ::Partout::JsonCodec::WriteField(j, "requiresInteractiveCredentials", o.requiresInteractiveCredentials.value());
+        j["requiresInteractiveCredentials"] = o.requiresInteractiveCredentials.value();
 
 }
 
 void from_json(const nlohmann::json& j, OpenVPNModule& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OpenVPNModule");
+    if (!j.is_object()) throw std::invalid_argument("Expected OpenVPNModule object");
     OpenVPNModule parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
+    ReadJsonValue(j.at("id"), parsed.id);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "configuration", false)) {
+    if (j.find("configuration") != j.end() && !j.at("configuration").is_null()) {
         Partout::Models::OpenVpnConfiguration temporary_configuration;
-        ::Partout::JsonCodec::Read(*value, temporary_configuration);
+        ReadJsonValue(j.at("configuration"), temporary_configuration);
         parsed.configuration = std::move(temporary_configuration);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "credentials", false)) {
+    if (j.find("credentials") != j.end() && !j.at("credentials").is_null()) {
         Partout::Models::OpenVpnCredentials temporary_credentials;
-        ::Partout::JsonCodec::Read(*value, temporary_credentials);
+        ReadJsonValue(j.at("credentials"), temporary_credentials);
         parsed.credentials = std::move(temporary_credentials);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "requiresInteractiveCredentials", false)) {
+    if (j.find("requiresInteractiveCredentials") != j.end() && !j.at("requiresInteractiveCredentials").is_null()) {
         bool temporary_requiresInteractiveCredentials;
-        ::Partout::JsonCodec::Read(*value, temporary_requiresInteractiveCredentials);
+        ReadJsonValue(j.at("requiresInteractiveCredentials"), temporary_requiresInteractiveCredentials);
         parsed.requiresInteractiveCredentials = std::move(temporary_requiresInteractiveCredentials);
     }
 

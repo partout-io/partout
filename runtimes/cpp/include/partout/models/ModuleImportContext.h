@@ -19,8 +19,27 @@ using ModuleImportContext = std::variant<
     ModuleImportContextOpenVpn,
     ModuleImportContextWireGuard>;
 
-void from_json(const nlohmann::json& j, ModuleImportContext& obj);
-void to_json(nlohmann::json& j, const ModuleImportContext& obj);
+// JSON serialization functions (inline for header-only)
+inline void from_json(const nlohmann::json& j, ModuleImportContext& obj) {
+    if (!j.contains("type")) {
+        throw nlohmann::json::type_error::create(302, "Discriminator property 'type' not found in JSON", &j);
+    }
+    std::string discriminatorValue = j["type"].get<std::string>();
+    if (discriminatorValue == "OpenVPN") {
+        obj = j.get<ModuleImportContextOpenVpn>();
+        return;
+    }
+    if (discriminatorValue == "WireGuard") {
+        obj = j.get<ModuleImportContextWireGuard>();
+        return;
+    }
+    throw nlohmann::json::type_error::create(302, "Unknown discriminator value: " + discriminatorValue, &j);
+}
+
+inline void to_json(nlohmann::json& j, const ModuleImportContext& obj)
+{
+    std::visit([&j](const auto& val) { j = nlohmann::json(val); }, obj);
+}
 
 } // namespace Partout::Models
 

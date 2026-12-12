@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OnDemandModuleOtherNetwork.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -82,18 +81,18 @@ OnDemandModuleOtherNetwork OnDemandModuleOtherNetwork::FromString(const std::str
 
 void to_json(nlohmann::json& j, const OnDemandModuleOtherNetwork& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case OnDemandModuleOtherNetwork::eOnDemandModuleOtherNetwork::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case OnDemandModuleOtherNetwork::eOnDemandModuleOtherNetwork::mobile:
-        ::Partout::JsonCodec::Write(j, "mobile");
+        j = "mobile";
         break;
     case OnDemandModuleOtherNetwork::eOnDemandModuleOtherNetwork::ethernet:
-        ::Partout::JsonCodec::Write(j, "ethernet");
+        j = "ethernet";
         break;
     }
 }
@@ -102,8 +101,7 @@ void from_json(const nlohmann::json& j, OnDemandModuleOtherNetwork& o)
 {
     OnDemandModuleOtherNetwork parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "mobile") {
         parsed.value = OnDemandModuleOtherNetwork::eOnDemandModuleOtherNetwork::mobile;
     }

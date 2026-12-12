@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  ProfileBehavior final
+struct  ProfileBehavior
 {
 
     bool disconnectsOnSleep;

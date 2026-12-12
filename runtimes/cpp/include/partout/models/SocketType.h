@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  SocketType final
+struct  SocketType
 {
 
     enum eSocketType {

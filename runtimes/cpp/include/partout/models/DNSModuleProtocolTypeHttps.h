@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  DNSModuleProtocolTypeHttps final
+struct  DNSModuleProtocolTypeHttps
 {
 
     std::string type = "https";

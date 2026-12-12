@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TaggedModuleIp.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -60,22 +59,22 @@ bool TaggedModuleIp::operator!=(const TaggedModuleIp& other) const
 void to_json(nlohmann::json& j, const TaggedModuleIp& o)
 {
     if (o.type != "IP") throw std::invalid_argument("Invalid constant field type in TaggedModuleIp");
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "type", o.type);
+        j["type"] = o.type;
 
-        ::Partout::JsonCodec::WriteField(j, "value", o.value);
+        j["value"] = o.value;
 
 }
 
 void from_json(const nlohmann::json& j, TaggedModuleIp& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TaggedModuleIp");
-    ::Partout::JsonCodec::RequireConstant(j, "type", "IP");
+    if (!j.is_object()) throw std::invalid_argument("Expected TaggedModuleIp object");
+    if (j.at("type") != "IP") throw std::invalid_argument("Invalid constant field type in TaggedModuleIp");
     TaggedModuleIp parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
+    ReadJsonValue(j.at("type"), parsed.type);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "value"), parsed.value);
+    ReadJsonValue(j.at("value"), parsed.value);
 
     o = std::move(parsed);
 }

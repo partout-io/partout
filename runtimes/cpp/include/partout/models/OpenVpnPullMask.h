@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnPullMask final
+struct  OpenVpnPullMask
 {
 
     enum eOpenVpnPullMask {

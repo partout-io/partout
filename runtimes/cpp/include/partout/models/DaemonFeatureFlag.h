@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  DaemonFeatureFlag final
+struct  DaemonFeatureFlag
 {
 
     enum eDaemonFeatureFlag {

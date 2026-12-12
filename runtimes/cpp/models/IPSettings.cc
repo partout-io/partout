@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/IPSettings.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -84,25 +83,25 @@ bool IPSettings::operator!=(const IPSettings& other) const
 
 void to_json(nlohmann::json& j, const IPSettings& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "subnets", o.subnets);
+        j["subnets"] = o.subnets;
 
-        ::Partout::JsonCodec::WriteField(j, "includedRoutes", o.includedRoutes);
+        j["includedRoutes"] = o.includedRoutes;
 
-        ::Partout::JsonCodec::WriteField(j, "excludedRoutes", o.excludedRoutes);
+        j["excludedRoutes"] = o.excludedRoutes;
 
 }
 
 void from_json(const nlohmann::json& j, IPSettings& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "IPSettings");
+    if (!j.is_object()) throw std::invalid_argument("Expected IPSettings object");
     IPSettings parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "subnets"), parsed.subnets);
+    ReadJsonValue(j.at("subnets"), parsed.subnets);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "includedRoutes"), parsed.includedRoutes);
+    ReadJsonValue(j.at("includedRoutes"), parsed.includedRoutes);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "excludedRoutes"), parsed.excludedRoutes);
+    ReadJsonValue(j.at("excludedRoutes"), parsed.excludedRoutes);
 
     o = std::move(parsed);
 }

@@ -28,7 +28,7 @@
 namespace Partout::Models
 {
 
-struct  OnDemandModule final
+struct  OnDemandModule
 {
 
     std::string id;

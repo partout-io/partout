@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/DNSModuleProtocolTypeHttps.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -60,22 +59,22 @@ bool DNSModuleProtocolTypeHttps::operator!=(const DNSModuleProtocolTypeHttps& ot
 void to_json(nlohmann::json& j, const DNSModuleProtocolTypeHttps& o)
 {
     if (o.type != "https") throw std::invalid_argument("Invalid constant field type in DNSModuleProtocolTypeHttps");
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "type", o.type);
+        j["type"] = o.type;
 
-        ::Partout::JsonCodec::WriteField(j, "url", o.url);
+        j["url"] = o.url;
 
 }
 
 void from_json(const nlohmann::json& j, DNSModuleProtocolTypeHttps& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "DNSModuleProtocolTypeHttps");
-    ::Partout::JsonCodec::RequireConstant(j, "type", "https");
+    if (!j.is_object()) throw std::invalid_argument("Expected DNSModuleProtocolTypeHttps object");
+    if (j.at("type") != "https") throw std::invalid_argument("Invalid constant field type in DNSModuleProtocolTypeHttps");
     DNSModuleProtocolTypeHttps parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
+    ReadJsonValue(j.at("type"), parsed.type);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "url"), parsed.url);
+    ReadJsonValue(j.at("url"), parsed.url);
 
     o = std::move(parsed);
 }

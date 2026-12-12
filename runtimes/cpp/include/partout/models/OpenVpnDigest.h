@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnDigest final
+struct  OpenVpnDigest
 {
 
     enum eOpenVpnDigest {

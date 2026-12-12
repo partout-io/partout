@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  PartoutErrorCode final
+struct  PartoutErrorCode
 {
 
     enum ePartoutErrorCode {

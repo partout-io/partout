@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnCompressionFraming.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -68,24 +67,24 @@ bool OpenVpnCompressionFraming::operator!=(const OpenVpnCompressionFraming& othe
 
 void to_json(nlohmann::json& j, const OpenVpnCompressionFraming& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case OpenVpnCompressionFraming::eOpenVpnCompressionFraming::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, 0);
+        j = 0;
         break;
     case OpenVpnCompressionFraming::eOpenVpnCompressionFraming::disabled:
-        ::Partout::JsonCodec::Write(j, 0);
+        j = 0;
         break;
     case OpenVpnCompressionFraming::eOpenVpnCompressionFraming::compLZO:
-        ::Partout::JsonCodec::Write(j, 1);
+        j = 1;
         break;
     case OpenVpnCompressionFraming::eOpenVpnCompressionFraming::compress:
-        ::Partout::JsonCodec::Write(j, 2);
+        j = 2;
         break;
     case OpenVpnCompressionFraming::eOpenVpnCompressionFraming::compressV2:
-        ::Partout::JsonCodec::Write(j, 3);
+        j = 3;
         break;
     }
 }
@@ -95,7 +94,7 @@ void from_json(const nlohmann::json& j, OpenVpnCompressionFraming& o)
     OpenVpnCompressionFraming parsed{};
 
     int32_t s;
-    ::Partout::JsonCodec::Read(j, s);
+    ReadJsonValue(j, s);
     if(s == 0) {
         parsed.value = OpenVpnCompressionFraming::eOpenVpnCompressionFraming::disabled;
     }

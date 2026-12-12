@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  Route final
+struct  Route
 {
 
     std::optional<std::string> destination;

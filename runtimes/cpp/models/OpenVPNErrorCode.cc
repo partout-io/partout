@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVPNErrorCode.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -102,48 +101,48 @@ OpenVPNErrorCode OpenVPNErrorCode::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const OpenVPNErrorCode& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case OpenVPNErrorCode::eOpenVPNErrorCode::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::compressionMismatch:
-        ::Partout::JsonCodec::Write(j, "compressionMismatch");
+        j = "compressionMismatch";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::connectionFailure:
-        ::Partout::JsonCodec::Write(j, "connectionFailure");
+        j = "connectionFailure";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::noRouting:
-        ::Partout::JsonCodec::Write(j, "noRouting");
+        j = "noRouting";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::otpRequired:
-        ::Partout::JsonCodec::Write(j, "otpRequired");
+        j = "otpRequired";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::passphraseRequired:
-        ::Partout::JsonCodec::Write(j, "passphraseRequired");
+        j = "passphraseRequired";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::recoverableAuthentication:
-        ::Partout::JsonCodec::Write(j, "recoverableAuthentication");
+        j = "recoverableAuthentication";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::serverShutdown:
-        ::Partout::JsonCodec::Write(j, "serverShutdown");
+        j = "serverShutdown";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::tlsFailure:
-        ::Partout::JsonCodec::Write(j, "tlsFailure");
+        j = "tlsFailure";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::unableToDecrypt:
-        ::Partout::JsonCodec::Write(j, "unableToDecrypt");
+        j = "unableToDecrypt";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::unsupportedAlgorithm:
-        ::Partout::JsonCodec::Write(j, "unsupportedAlgorithm");
+        j = "unsupportedAlgorithm";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::unsupportedCompression:
-        ::Partout::JsonCodec::Write(j, "unsupportedCompression");
+        j = "unsupportedCompression";
         break;
     case OpenVPNErrorCode::eOpenVPNErrorCode::unsupportedOption:
-        ::Partout::JsonCodec::Write(j, "unsupportedOption");
+        j = "unsupportedOption";
         break;
     }
 }
@@ -152,8 +151,7 @@ void from_json(const nlohmann::json& j, OpenVPNErrorCode& o)
 {
     OpenVPNErrorCode parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "compressionMismatch") {
         parsed.value = OpenVPNErrorCode::eOpenVPNErrorCode::compressionMismatch;
     }

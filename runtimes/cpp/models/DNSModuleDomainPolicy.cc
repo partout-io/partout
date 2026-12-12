@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/DNSModuleDomainPolicy.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -82,18 +81,18 @@ DNSModuleDomainPolicy DNSModuleDomainPolicy::FromString(const std::string& token
 
 void to_json(nlohmann::json& j, const DNSModuleDomainPolicy& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case DNSModuleDomainPolicy::eDNSModuleDomainPolicy::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case DNSModuleDomainPolicy::eDNSModuleDomainPolicy::match:
-        ::Partout::JsonCodec::Write(j, "match");
+        j = "match";
         break;
     case DNSModuleDomainPolicy::eDNSModuleDomainPolicy::matchAndSearch:
-        ::Partout::JsonCodec::Write(j, "matchAndSearch");
+        j = "matchAndSearch";
         break;
     }
 }
@@ -102,8 +101,7 @@ void from_json(const nlohmann::json& j, DNSModuleDomainPolicy& o)
 {
     DNSModuleDomainPolicy parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "match") {
         parsed.value = DNSModuleDomainPolicy::eDNSModuleDomainPolicy::match;
     }

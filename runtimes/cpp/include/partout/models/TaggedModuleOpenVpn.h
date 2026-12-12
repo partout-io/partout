@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleOpenVpn final
+struct  TaggedModuleOpenVpn
 {
 
     std::string type = "OpenVPN";

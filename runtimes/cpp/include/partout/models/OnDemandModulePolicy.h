@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OnDemandModulePolicy final
+struct  OnDemandModulePolicy
 {
 
     enum eOnDemandModulePolicy {

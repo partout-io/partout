@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/ParseErrorInfo.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,49 +58,49 @@ bool ParseErrorInfo::operator!=(const ParseErrorInfo& other) const
 
 void to_json(nlohmann::json& j, const ParseErrorInfo& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
     if (o.recognizedType.has_value())
-        ::Partout::JsonCodec::WriteField(j, "recognizedType", o.recognizedType.value());
+        j["recognizedType"] = o.recognizedType.value();
     if (o.subCode.has_value())
-        ::Partout::JsonCodec::WriteField(j, "subCode", o.subCode.value());
+        j["subCode"] = o.subCode.value();
     if (o.name.has_value())
-        ::Partout::JsonCodec::WriteField(j, "name", o.name.value());
+        j["name"] = o.name.value();
     if (o.line.has_value())
-        ::Partout::JsonCodec::WriteField(j, "line", o.line.value());
+        j["line"] = o.line.value();
 
-        ::Partout::JsonCodec::WriteField(j, "arguments", o.arguments);
+        j["arguments"] = o.arguments;
 
 }
 
 void from_json(const nlohmann::json& j, ParseErrorInfo& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "ParseErrorInfo");
+    if (!j.is_object()) throw std::invalid_argument("Expected ParseErrorInfo object");
     ParseErrorInfo parsed{};
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "recognizedType", false)) {
+    if (j.find("recognizedType") != j.end() && !j.at("recognizedType").is_null()) {
         Partout::Models::ModuleType temporary_recognizedType;
-        ::Partout::JsonCodec::Read(*value, temporary_recognizedType);
+        ReadJsonValue(j.at("recognizedType"), temporary_recognizedType);
         parsed.recognizedType = std::move(temporary_recognizedType);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "subCode", false)) {
+    if (j.find("subCode") != j.end() && !j.at("subCode").is_null()) {
         std::string temporary_subCode;
-        ::Partout::JsonCodec::Read(*value, temporary_subCode);
+        ReadJsonValue(j.at("subCode"), temporary_subCode);
         parsed.subCode = std::move(temporary_subCode);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "name", false)) {
+    if (j.find("name") != j.end() && !j.at("name").is_null()) {
         std::string temporary_name;
-        ::Partout::JsonCodec::Read(*value, temporary_name);
+        ReadJsonValue(j.at("name"), temporary_name);
         parsed.name = std::move(temporary_name);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "line", false)) {
+    if (j.find("line") != j.end() && !j.at("line").is_null()) {
         std::string temporary_line;
-        ::Partout::JsonCodec::Read(*value, temporary_line);
+        ReadJsonValue(j.at("line"), temporary_line);
         parsed.line = std::move(temporary_line);
     }
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "arguments"), parsed.arguments);
+    ReadJsonValue(j.at("arguments"), parsed.arguments);
 
     o = std::move(parsed);
 }

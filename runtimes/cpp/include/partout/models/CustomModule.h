@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  CustomModule final
+struct  CustomModule
 {
 
     Partout::Models::ModuleType innerType;

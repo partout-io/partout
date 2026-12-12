@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleDns final
+struct  TaggedModuleDns
 {
 
     std::string type = "DNS";

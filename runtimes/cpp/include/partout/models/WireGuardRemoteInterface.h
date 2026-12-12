@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  WireGuardRemoteInterface final
+struct  WireGuardRemoteInterface
 {
 
     std::string publicKey;

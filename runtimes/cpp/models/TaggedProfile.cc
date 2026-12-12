@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TaggedProfile.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -82,51 +81,51 @@ bool TaggedProfile::operator!=(const TaggedProfile& other) const
 
 void to_json(nlohmann::json& j, const TaggedProfile& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
     if (o.version.has_value())
-        ::Partout::JsonCodec::WriteField(j, "version", o.version.value());
+        j["version"] = o.version.value();
 
-        ::Partout::JsonCodec::WriteField(j, "id", o.id);
+        j["id"] = o.id;
 
-        ::Partout::JsonCodec::WriteField(j, "name", o.name);
+        j["name"] = o.name;
 
-        ::Partout::JsonCodec::WriteField(j, "modules", o.modules);
+        j["modules"] = o.modules;
 
-        ::Partout::JsonCodec::WriteField(j, "activeModulesIds", o.activeModulesIds);
+        j["activeModulesIds"] = o.activeModulesIds;
     if (o.behavior.has_value())
-        ::Partout::JsonCodec::WriteField(j, "behavior", o.behavior.value());
+        j["behavior"] = o.behavior.value();
     if (o.userInfo.has_value())
-        ::Partout::JsonCodec::WriteField(j, "userInfo", o.userInfo.value());
+        j["userInfo"] = o.userInfo.value();
 
 }
 
 void from_json(const nlohmann::json& j, TaggedProfile& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TaggedProfile");
+    if (!j.is_object()) throw std::invalid_argument("Expected TaggedProfile object");
     TaggedProfile parsed{};
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "version", false)) {
+    if (j.find("version") != j.end() && !j.at("version").is_null()) {
         int32_t temporary_version;
-        ::Partout::JsonCodec::Read(*value, temporary_version);
+        ReadJsonValue(j.at("version"), temporary_version);
         parsed.version = std::move(temporary_version);
     }
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
+    ReadJsonValue(j.at("id"), parsed.id);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "name"), parsed.name);
+    ReadJsonValue(j.at("name"), parsed.name);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "modules"), parsed.modules);
+    ReadJsonValue(j.at("modules"), parsed.modules);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "activeModulesIds"), parsed.activeModulesIds);
+    ReadJsonValue(j.at("activeModulesIds"), parsed.activeModulesIds);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "behavior", false)) {
+    if (j.find("behavior") != j.end() && !j.at("behavior").is_null()) {
         Partout::Models::ProfileBehavior temporary_behavior;
-        ::Partout::JsonCodec::Read(*value, temporary_behavior);
+        ReadJsonValue(j.at("behavior"), temporary_behavior);
         parsed.behavior = std::move(temporary_behavior);
     }
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "userInfo", true)) {
+    if (j.find("userInfo") != j.end()) {
         ::Partout::Json temporary_userInfo;
-        ::Partout::JsonCodec::Read(*value, temporary_userInfo);
+        ReadJsonValue(j.at("userInfo"), temporary_userInfo);
         parsed.userInfo = std::move(temporary_userInfo);
     }
 

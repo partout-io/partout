@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnCredentialsOTPMethod.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -84,21 +83,21 @@ OpenVpnCredentialsOTPMethod OpenVpnCredentialsOTPMethod::FromString(const std::s
 
 void to_json(nlohmann::json& j, const OpenVpnCredentialsOTPMethod& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case OpenVpnCredentialsOTPMethod::eOpenVpnCredentialsOTPMethod::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case OpenVpnCredentialsOTPMethod::eOpenVpnCredentialsOTPMethod::none:
-        ::Partout::JsonCodec::Write(j, "none");
+        j = "none";
         break;
     case OpenVpnCredentialsOTPMethod::eOpenVpnCredentialsOTPMethod::append:
-        ::Partout::JsonCodec::Write(j, "append");
+        j = "append";
         break;
     case OpenVpnCredentialsOTPMethod::eOpenVpnCredentialsOTPMethod::encode:
-        ::Partout::JsonCodec::Write(j, "encode");
+        j = "encode";
         break;
     }
 }
@@ -107,8 +106,7 @@ void from_json(const nlohmann::json& j, OpenVpnCredentialsOTPMethod& o)
 {
     OpenVpnCredentialsOTPMethod parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "none") {
         parsed.value = OpenVpnCredentialsOTPMethod::eOpenVpnCredentialsOTPMethod::none;
     }

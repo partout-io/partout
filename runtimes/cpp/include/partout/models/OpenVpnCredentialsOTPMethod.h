@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnCredentialsOTPMethod final
+struct  OpenVpnCredentialsOTPMethod
 {
 
     enum eOpenVpnCredentialsOTPMethod {

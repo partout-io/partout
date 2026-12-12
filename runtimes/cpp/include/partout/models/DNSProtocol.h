@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  DNSProtocol final
+struct  DNSProtocol
 {
 
     enum eDNSProtocol {

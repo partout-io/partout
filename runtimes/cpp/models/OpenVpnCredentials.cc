@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnCredentials.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,31 +58,31 @@ bool OpenVpnCredentials::operator!=(const OpenVpnCredentials& other) const
 
 void to_json(nlohmann::json& j, const OpenVpnCredentials& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "username", o.username);
+        j["username"] = o.username;
 
-        ::Partout::JsonCodec::WriteField(j, "password", o.password);
+        j["password"] = o.password;
 
-        ::Partout::JsonCodec::WriteField(j, "otpMethod", o.otpMethod);
+        j["otpMethod"] = o.otpMethod;
     if (o.otp.has_value())
-        ::Partout::JsonCodec::WriteField(j, "otp", o.otp.value());
+        j["otp"] = o.otp.value();
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnCredentials& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "OpenVpnCredentials");
+    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnCredentials object");
     OpenVpnCredentials parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "username"), parsed.username);
+    ReadJsonValue(j.at("username"), parsed.username);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "password"), parsed.password);
+    ReadJsonValue(j.at("password"), parsed.password);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "otpMethod"), parsed.otpMethod);
+    ReadJsonValue(j.at("otpMethod"), parsed.otpMethod);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "otp", false)) {
+    if (j.find("otp") != j.end() && !j.at("otp").is_null()) {
         std::string temporary_otp;
-        ::Partout::JsonCodec::Read(*value, temporary_otp);
+        ReadJsonValue(j.at("otp"), temporary_otp);
         parsed.otp = std::move(temporary_otp);
     }
 

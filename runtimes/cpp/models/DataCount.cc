@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/DataCount.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,21 +58,21 @@ bool DataCount::operator!=(const DataCount& other) const
 
 void to_json(nlohmann::json& j, const DataCount& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "received", o.received);
+        j["received"] = o.received;
 
-        ::Partout::JsonCodec::WriteField(j, "sent", o.sent);
+        j["sent"] = o.sent;
 
 }
 
 void from_json(const nlohmann::json& j, DataCount& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "DataCount");
+    if (!j.is_object()) throw std::invalid_argument("Expected DataCount object");
     DataCount parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "received"), parsed.received);
+    ReadJsonValue(j.at("received"), parsed.received);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "sent"), parsed.sent);
+    ReadJsonValue(j.at("sent"), parsed.sent);
 
     o = std::move(parsed);
 }

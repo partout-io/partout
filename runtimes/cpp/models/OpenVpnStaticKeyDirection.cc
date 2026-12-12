@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnStaticKeyDirection.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -68,18 +67,18 @@ bool OpenVpnStaticKeyDirection::operator!=(const OpenVpnStaticKeyDirection& othe
 
 void to_json(nlohmann::json& j, const OpenVpnStaticKeyDirection& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case OpenVpnStaticKeyDirection::eOpenVpnStaticKeyDirection::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, 0);
+        j = 0;
         break;
     case OpenVpnStaticKeyDirection::eOpenVpnStaticKeyDirection::server:
-        ::Partout::JsonCodec::Write(j, 0);
+        j = 0;
         break;
     case OpenVpnStaticKeyDirection::eOpenVpnStaticKeyDirection::client:
-        ::Partout::JsonCodec::Write(j, 1);
+        j = 1;
         break;
     }
 }
@@ -89,7 +88,7 @@ void from_json(const nlohmann::json& j, OpenVpnStaticKeyDirection& o)
     OpenVpnStaticKeyDirection parsed{};
 
     int32_t s;
-    ::Partout::JsonCodec::Read(j, s);
+    ReadJsonValue(j, s);
     if(s == 0) {
         parsed.value = OpenVpnStaticKeyDirection::eOpenVpnStaticKeyDirection::server;
     }

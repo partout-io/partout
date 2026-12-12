@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  ModuleType final
+struct  ModuleType
 {
 
     enum eModuleType {

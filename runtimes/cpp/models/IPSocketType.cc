@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/IPSocketType.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -90,30 +89,30 @@ IPSocketType IPSocketType::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const IPSocketType& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case IPSocketType::eIPSocketType::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case IPSocketType::eIPSocketType::udp:
-        ::Partout::JsonCodec::Write(j, "UDP");
+        j = "UDP";
         break;
     case IPSocketType::eIPSocketType::tcp:
-        ::Partout::JsonCodec::Write(j, "TCP");
+        j = "TCP";
         break;
     case IPSocketType::eIPSocketType::udp4:
-        ::Partout::JsonCodec::Write(j, "UDP4");
+        j = "UDP4";
         break;
     case IPSocketType::eIPSocketType::tcp4:
-        ::Partout::JsonCodec::Write(j, "TCP4");
+        j = "TCP4";
         break;
     case IPSocketType::eIPSocketType::udp6:
-        ::Partout::JsonCodec::Write(j, "UDP6");
+        j = "UDP6";
         break;
     case IPSocketType::eIPSocketType::tcp6:
-        ::Partout::JsonCodec::Write(j, "TCP6");
+        j = "TCP6";
         break;
     }
 }
@@ -122,8 +121,7 @@ void from_json(const nlohmann::json& j, IPSocketType& o)
 {
     IPSocketType parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "UDP") {
         parsed.value = IPSocketType::eIPSocketType::udp;
     }

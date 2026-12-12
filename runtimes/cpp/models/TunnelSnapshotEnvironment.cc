@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TunnelSnapshotEnvironment.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,27 +58,27 @@ bool TunnelSnapshotEnvironment::operator!=(const TunnelSnapshotEnvironment& othe
 
 void to_json(nlohmann::json& j, const TunnelSnapshotEnvironment& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "connectionStatus", o.connectionStatus);
+        j["connectionStatus"] = o.connectionStatus;
 
-        ::Partout::JsonCodec::WriteField(j, "dataCount", o.dataCount);
+        j["dataCount"] = o.dataCount;
     if (o.lastErrorCode.has_value())
-        ::Partout::JsonCodec::WriteField(j, "lastErrorCode", o.lastErrorCode.value());
+        j["lastErrorCode"] = o.lastErrorCode.value();
 
 }
 
 void from_json(const nlohmann::json& j, TunnelSnapshotEnvironment& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TunnelSnapshotEnvironment");
+    if (!j.is_object()) throw std::invalid_argument("Expected TunnelSnapshotEnvironment object");
     TunnelSnapshotEnvironment parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "connectionStatus"), parsed.connectionStatus);
+    ReadJsonValue(j.at("connectionStatus"), parsed.connectionStatus);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "dataCount"), parsed.dataCount);
+    ReadJsonValue(j.at("dataCount"), parsed.dataCount);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "lastErrorCode", false)) {
+    if (j.find("lastErrorCode") != j.end() && !j.at("lastErrorCode").is_null()) {
         std::string temporary_lastErrorCode;
-        ::Partout::JsonCodec::Read(*value, temporary_lastErrorCode);
+        ReadJsonValue(j.at("lastErrorCode"), temporary_lastErrorCode);
         parsed.lastErrorCode = std::move(temporary_lastErrorCode);
     }
 

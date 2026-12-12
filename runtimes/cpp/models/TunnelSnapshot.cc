@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/TunnelSnapshot.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,35 +58,35 @@ bool TunnelSnapshot::operator!=(const TunnelSnapshot& other) const
 
 void to_json(nlohmann::json& j, const TunnelSnapshot& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
-        ::Partout::JsonCodec::WriteField(j, "id", o.id);
+        j["id"] = o.id;
 
-        ::Partout::JsonCodec::WriteField(j, "isEnabled", o.isEnabled);
+        j["isEnabled"] = o.isEnabled;
 
-        ::Partout::JsonCodec::WriteField(j, "status", o.status);
+        j["status"] = o.status;
 
-        ::Partout::JsonCodec::WriteField(j, "onDemand", o.onDemand);
+        j["onDemand"] = o.onDemand;
     if (o.environment.has_value())
-        ::Partout::JsonCodec::WriteField(j, "environment", o.environment.value());
+        j["environment"] = o.environment.value();
 
 }
 
 void from_json(const nlohmann::json& j, TunnelSnapshot& o)
 {
-    ::Partout::JsonCodec::RequireObject(j, "TunnelSnapshot");
+    if (!j.is_object()) throw std::invalid_argument("Expected TunnelSnapshot object");
     TunnelSnapshot parsed{};
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
+    ReadJsonValue(j.at("id"), parsed.id);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "isEnabled"), parsed.isEnabled);
+    ReadJsonValue(j.at("isEnabled"), parsed.isEnabled);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "status"), parsed.status);
+    ReadJsonValue(j.at("status"), parsed.status);
 
-    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "onDemand"), parsed.onDemand);
+    ReadJsonValue(j.at("onDemand"), parsed.onDemand);
 
-    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "environment", false)) {
+    if (j.find("environment") != j.end() && !j.at("environment").is_null()) {
         Partout::Models::TunnelSnapshotEnvironment temporary_environment;
-        ::Partout::JsonCodec::Read(*value, temporary_environment);
+        ReadJsonValue(j.at("environment"), temporary_environment);
         parsed.environment = std::move(temporary_environment);
     }
 

@@ -28,7 +28,7 @@
 namespace Partout::Models
 {
 
-struct  DNSModule final
+struct  DNSModule
 {
 
     std::string id;

@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/SocketType.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -82,18 +81,18 @@ SocketType SocketType::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const SocketType& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case SocketType::eSocketType::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case SocketType::eSocketType::udp:
-        ::Partout::JsonCodec::Write(j, "UDP");
+        j = "UDP";
         break;
     case SocketType::eSocketType::tcp:
-        ::Partout::JsonCodec::Write(j, "TCP");
+        j = "TCP";
         break;
     }
 }
@@ -102,8 +101,7 @@ void from_json(const nlohmann::json& j, SocketType& o)
 {
     SocketType parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "UDP") {
         parsed.value = SocketType::eSocketType::udp;
     }

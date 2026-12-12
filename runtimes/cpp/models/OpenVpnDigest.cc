@@ -11,7 +11,6 @@
 */
 
 #include <partout/models/OpenVpnDigest.h>
-#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -88,27 +87,27 @@ OpenVpnDigest OpenVpnDigest::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const OpenVpnDigest& o)
 {
-    ::Partout::JsonCodec::Object(j);
+    j = nlohmann::json::object();
 
     switch (o.value)
     {
     case OpenVpnDigest::eOpenVpnDigest::INVALID_VALUE_OPENAPI_GENERATED:
-        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
+        j = "INVALID_VALUE_OPENAPI_GENERATED";
         break;
     case OpenVpnDigest::eOpenVpnDigest::sha1:
-        ::Partout::JsonCodec::Write(j, "SHA1");
+        j = "SHA1";
         break;
     case OpenVpnDigest::eOpenVpnDigest::sha224:
-        ::Partout::JsonCodec::Write(j, "SHA224");
+        j = "SHA224";
         break;
     case OpenVpnDigest::eOpenVpnDigest::sha256:
-        ::Partout::JsonCodec::Write(j, "SHA256");
+        j = "SHA256";
         break;
     case OpenVpnDigest::eOpenVpnDigest::sha384:
-        ::Partout::JsonCodec::Write(j, "SHA384");
+        j = "SHA384";
         break;
     case OpenVpnDigest::eOpenVpnDigest::sha512:
-        ::Partout::JsonCodec::Write(j, "SHA512");
+        j = "SHA512";
         break;
     }
 }
@@ -117,8 +116,7 @@ void from_json(const nlohmann::json& j, OpenVpnDigest& o)
 {
     OpenVpnDigest parsed{};
 
-    std::string s;
-    ::Partout::JsonCodec::Read(j, s);
+    auto s = j.get<std::string>();
     if(s == "SHA1") {
         parsed.value = OpenVpnDigest::eOpenVpnDigest::sha1;
     }
