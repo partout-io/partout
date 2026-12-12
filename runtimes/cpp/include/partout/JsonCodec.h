@@ -4,6 +4,7 @@
 #include <partout/Export.h>
 #include <nlohmann/json.hpp>
 #include <cstdint>
+#include <utility>
 #include <limits>
 #include <map>
 #include <string>
@@ -38,6 +39,7 @@ PARTOUT_API void Read(const nlohmann::json &json, double &value);
 PARTOUT_API void Write(nlohmann::json &json, const std::string &value);
 PARTOUT_API void Write(nlohmann::json &json, const char *value);
 PARTOUT_API void Write(nlohmann::json &json, bool value);
+PARTOUT_API void Write(nlohmann::json &json, std::nullptr_t value);
 PARTOUT_API void Write(nlohmann::json &json, std::int64_t value);
 PARTOUT_API void Write(nlohmann::json &json, std::uint64_t value);
 PARTOUT_API void Write(nlohmann::json &json, double value);
@@ -90,7 +92,8 @@ template<typename T> void Write(nlohmann::json &json, const T &value) {
         } else {
             Write(json, static_cast<std::uint64_t>(value));
         }
-    } else if constexpr (std::is_convertible_v<const T &, const char *>) {
+    } else if constexpr (std::is_same_v<std::decay_t<T>, const char *> ||
+                         std::is_same_v<std::decay_t<T>, char *>) {
         Write(json, static_cast<const char *>(value));
     } else {
         nlohmann::adl_serializer<T>::to_json(json, value);
