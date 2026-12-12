@@ -67,6 +67,9 @@ if ($LASTEXITCODE -ne 0) { throw "Cannot inspect DLL exports" }
 $hasCHeader = Test-Path -LiteralPath (Join-Path $installRoot "include\partout.h")
 if (-not $hasCHeader) { throw "The SDK must install partout.h" }
 if ($exports -notmatch '\bpartout_version\b') { throw "The core DLL must export the C ABI" }
+if ($exports -match '\bpartout_daemon_bindings_set_platform\b') {
+    throw "The platform binding must not be exported by the core DLL"
+}
 if ($exports -match '\s\?\S+' -or $exports -match '\spp_\w+') {
     throw "The core DLL must not export C++ symbols or private helpers"
 }
@@ -75,11 +78,18 @@ $requiredArtifacts = @(
     "bin\partout.dll",
     "lib\partout.lib"
 )
-if (Test-Path -LiteralPath (Join-Path $installRoot "include\partout\models")) {
+$hasWintun = Test-Path -LiteralPath (Join-Path $installRoot "lib\partout-wintun-runtime.lib") -PathType Leaf
+$hasWinRT = Test-Path -LiteralPath (Join-Path $installRoot "lib\partout-winrt-runtime.lib") -PathType Leaf
+if ($hasWintun -or $hasWinRT -or (Test-Path -LiteralPath (Join-Path $installRoot "include\partout\models"))) {
     $requiredArtifacts += "lib\partout-models.lib", "lib\partout-cpp-runtime.lib"
 }
 
-if (Test-Path -LiteralPath (Join-Path $installRoot "include\partout\winrt")) {
+if ($hasWintun) {
+    $null = Get-RequiredArtifact -Root $installRoot -RelativePath "include\partout\platform.h"
+    $requiredArtifacts += "bin\wintun.dll", "lib\partout-wintun-runtime.lib"
+}
+if ($hasWinRT) {
+    $null = Get-RequiredArtifact -Root $installRoot -RelativePath "include\partout\winrt\VpnChannelRuntime.h"
     $requiredArtifacts += "lib\partout-winrt-runtime.lib"
 }
 

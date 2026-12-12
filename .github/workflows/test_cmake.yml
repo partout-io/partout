@@ -95,13 +95,19 @@ jobs:
         shell: pwsh
         run: |
           cmake -G "Ninja Multi-Config" -S . -B .cmake `
+            -DCMAKE_INSTALL_PREFIX="$env:INSTALL_DIR" `
             -DPP_BUILD_WINTUN=ON -DPP_TEST_WINTUN_RUNTIME=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build .cmake --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install .cmake --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run Wintun tests
         shell: pwsh
         run: ctest --test-dir .cmake -C Release --output-on-failure --no-tests=error
+      - name: Verify output
+        shell: pwsh
+        run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
       - name: Run Zig/Wintun tests
         shell: pwsh
         run: zig build test -Dopenvpn=true -Dwireguard=true -Dwintun=true
