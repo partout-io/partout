@@ -42,10 +42,10 @@ target_link_libraries(partout PRIVATE
 )
 
 # C++ SDK libraries depend on the core, never the other way around.
-foreach(target IN LISTS partout_core_runtime_targets)
-    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(partout PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${target}>")
-endforeach()
+if(partout_platform_target)
+    set_target_properties(${partout_platform_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(partout PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${partout_platform_target}>")
+endif()
 
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/partout.exports" partout_exports REGEX "^partout_")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/partout.exports)
@@ -79,7 +79,7 @@ endif()
 if(WIN32)
     # Match the DLL architecture to the configured native toolchain.
     target_link_options(partout PRIVATE "LINKER:/MACHINE:${CMAKE_C_COMPILER_ARCHITECTURE_ID}")
-    set_target_properties(partout ${partout_core_runtime_targets} PROPERTIES
+    set_target_properties(partout ${partout_platform_target} PROPERTIES
         MSVC_RUNTIME_LIBRARY MultiThreadedDLL MSVC_RUNTIME_CHECKS "")
     set_target_properties(partout PROPERTIES
         PDB_OUTPUT_DIRECTORY "${PP_BUILD_OUTPUT}/partout/bin/${PARTOUT_OUTPUT_CONFIG}$<0:>"

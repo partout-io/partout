@@ -5,7 +5,7 @@ if(NOT PP_BUILD_LIBRARY)
     return()
 endif()
 
-set(partout_core_runtime_targets)
+set(partout_platform_target "")
 set(partout_sdk_runtime_targets)
 set_source_files_properties(runtimes/platform_stub.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
@@ -110,7 +110,7 @@ endif()
 if(WIN32)
     add_library(partout-windows-runtime STATIC runtimes/platform_stub.c)
     target_link_libraries(partout-windows-runtime PUBLIC Partout::Headers)
-    list(APPEND partout_core_runtime_targets partout-windows-runtime)
+    set(partout_platform_target partout-windows-runtime)
 elseif(ANDROID)
     add_library(partout-android-runtime STATIC
         runtimes/platform_stub.c
@@ -123,13 +123,13 @@ elseif(ANDROID)
     )
     target_include_directories(partout-android-runtime PRIVATE src)
     target_link_libraries(partout-android-runtime PUBLIC Partout::Headers PRIVATE android log)
-    list(APPEND partout_core_runtime_targets partout-android-runtime)
+    set(partout_platform_target partout-android-runtime)
 elseif(UNIX)
     add_library(partout-posix-runtime STATIC
         runtimes/posix/platform.c
     )
     target_link_libraries(partout-posix-runtime PUBLIC Partout::Headers)
-    list(APPEND partout_core_runtime_targets partout-posix-runtime)
+    set(partout_platform_target partout-posix-runtime)
 endif()
 
 foreach(target IN LISTS partout_sdk_runtime_targets)
