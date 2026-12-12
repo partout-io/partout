@@ -4,13 +4,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
-#ifdef __cplusplus
-extern "C" {
-#endif
-#include <portable/common.h>
-#ifdef __cplusplus
-}
-#endif
+#include <partout_helpers.h>
 
 /* Convert UTF-8 to UTF-16. Release the result with pp_free(). */
 static inline wchar_t *WindowsStringCreate(const char *str) {

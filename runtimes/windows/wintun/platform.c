@@ -5,15 +5,7 @@
 #include <Windows.h>
 #include <wintun.h>
 #include "NetworkSettings.h"
-#if defined(_MSC_VER) && !defined(__clang__)
-#define _Nullable
-#define _Nonnull
-#endif
 #include "helpers.h"
-#if defined(_MSC_VER) && !defined(__clang__)
-#undef _Nonnull
-#undef _Nullable
-#endif
 #include <objbase.h>
 #include <stdlib.h>
 

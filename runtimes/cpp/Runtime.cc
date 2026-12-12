@@ -3,9 +3,7 @@
 #include <partout/Runtime.h>
 #include <partout/PartoutError.h>
 #include <partout.h>
-extern "C" {
-#include <portable/common.h>
-}
+#include <partout_helpers.h>
 #include <memory>
 
 namespace {

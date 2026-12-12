@@ -24,7 +24,7 @@ foreach(test source IN ZIP_LISTS winrt_tests winrt_test_sources)
     add_executable(partout-${test}-test ${source}.cc)
     target_include_directories(partout-${test}-test PRIVATE
         "${PROJECT_SOURCE_DIR}/runtimes/windows/winrt"
-        "${PROJECT_SOURCE_DIR}/src/c/portable/include")
+        "${partout_private_include}")
     target_compile_options(partout-${test}-test PRIVATE /EHsc
         "/FI${CMAKE_CURRENT_LIST_DIR}/../../Assertions.h")
     set_target_properties(partout-${test}-test PROPERTIES
