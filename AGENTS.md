@@ -21,6 +21,7 @@
 
 ## C and C++
 
+- Inside Partout and its runtimes, use `pp_alloc()` for C heap allocations and `pp_dup()` for string copies. Keep direct calls to `malloc()`, `calloc()`, `realloc()`, `strdup()`, and similar functions inside allocation helpers. The standalone CLI uses the standard C allocator.
 - Use `pp_free()` instead of direct `free()` calls wherever the Partout allocation helpers are available. Keep direct `free()` only inside the helper implementation or standalone code without those helpers.
 
 ## C++

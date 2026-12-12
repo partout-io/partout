@@ -6,6 +6,7 @@
 
 #pragma once
 #include "conditionals.h"
+#include <partout_helpers.h>
 
 #include <assert.h>
 #include <errno.h>
@@ -21,76 +22,12 @@
 #pragma clang assume_nonnull begin
 #endif
 
-/* Logging counterpart of Swift pp_log. */
-
-typedef enum {
-    PPLogLevelFault,
-    PPLogLevelError,
-    PPLogLevelNotice,
-    PPLogLevelInfo,
-    PPLogLevelDebug
-} pp_log_level;
-
-/* This callback forwards to the logger from partout_log_init(). */
-// extern bool partout_log_enabled(void);
-struct partout_log_context;
-extern void partout_log_append(int level, const struct partout_log_context *_Nullable context, const char *message);
-
-static inline
-void pp_clog(pp_log_level level, const char *message) {
-    partout_log_append(level, NULL, message);
-}
-
 /* Use inline rather than #define to make available to Swift. */
 
 static inline
 void pp_assert(bool condition) {
     assert(condition);
     (void)condition;
-}
-
-static inline
-void *pp_alloc(size_t size) {
-    void *memory = calloc(1, size);
-    if (!memory) {
-        pp_clog(PPLogLevelFault, "pp_alloc: malloc() call failed");
-        abort();
-    }
-    return memory;
-}
-
-static inline
-void pp_free(void *_Nullable ptr) {
-    if (!ptr) return;
-    free(ptr);
-}
-
-/* Header-local so controller libraries share formatting without a private DLL export. */
-static inline
-void pp_clog_v(pp_log_level level, const char *fmt, ...) {
-#if !PARTOUT_WINDOWS
-    const int saved_errno = errno;
-#endif
-    va_list args;
-    va_start(args, fmt);
-    const int formatted_len = vsnprintf(NULL, 0, fmt, args);
-    va_end(args);
-    if (formatted_len < 0) {
-#if !PARTOUT_WINDOWS
-        errno = saved_errno;
-#endif
-        return;
-    }
-    const size_t msg_len = (size_t)formatted_len + 1;
-    char *msg = (char *)pp_alloc(msg_len);
-    va_start(args, fmt);
-    vsnprintf(msg, msg_len, fmt, args);
-    va_end(args);
-    partout_log_append(level, NULL, msg);
-    pp_free(msg);
-#if !PARTOUT_WINDOWS
-    errno = saved_errno;
-#endif
 }
 
 static inline

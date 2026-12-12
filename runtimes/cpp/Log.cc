@@ -3,9 +3,7 @@
 #include <partout/Log.h>
 #include <partout/PartoutError.h>
 #include <partout.h>
-extern "C" {
-#include <portable/log.h>
-}
+#include <partout_helpers.h>
 #include <cstdarg>
 #include <cstdio>
 #include <fstream>

@@ -77,10 +77,11 @@ if(APPLE)
 endif()
 
 # Public C ABI headers are available even when the native library is disabled.
+configure_file(src/partout.h include/partout.h COPYONLY)
 add_library(partout-headers INTERFACE)
 add_library(Partout::Headers ALIAS partout-headers)
 target_include_directories(partout-headers INTERFACE
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>"
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
 include("cmake/vendors.cmake")

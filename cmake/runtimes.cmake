@@ -9,6 +9,8 @@ set(partout_platform_target "")
 set(partout_sdk_runtime_targets)
 
 if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
+    set(partout_private_include "${CMAKE_CURRENT_BINARY_DIR}/private")
+    configure_file(src/partout_helpers.h "${partout_private_include}/partout_helpers.h" COPYONLY)
     set(partout_cpp_sources
         "${PARTOUT_CPP_ROOT}/Log.cc"
         "${PARTOUT_CPP_ROOT}/Runtime.cc"
@@ -30,7 +32,7 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     target_link_libraries(partout-cpp-runtime PUBLIC Partout::Core Partout::Models)
     find_package(Threads REQUIRED)
     target_link_libraries(partout-cpp-runtime PRIVATE Threads::Threads)
-    target_include_directories(partout-cpp-runtime PRIVATE src/c/portable/include)
+    target_include_directories(partout-cpp-runtime PRIVATE "${partout_private_include}")
     target_precompile_headers(partout-cpp-runtime PRIVATE <partout/Json.h>)
     if(MSVC)
         target_compile_options(partout-cpp-runtime PRIVATE /EHsc /permissive- /W4)
@@ -47,6 +49,7 @@ if(PP_BUILD_WINRT)
         message(FATAL_ERROR "PP_BUILD_WINRT requires MSVC and the Windows SDK")
     endif()
 
+    configure_file(src/partout_io.h "${partout_private_include}/partout_io.h" COPYONLY)
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
@@ -61,11 +64,11 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/backend/TunSettings.cc
     )
     set(partout_platform_target partout-winrt-runtime)
+    target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")
     target_include_directories(partout-winrt-runtime PUBLIC
         "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/windows/winrt/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-    target_include_directories(partout-winrt-runtime PRIVATE src/c/portable/include)
     target_link_libraries(partout-winrt-runtime
         PUBLIC Partout::CppRuntime windowsapp runtimeobject ws2_32 iphlpapi
         PRIVATE ole32)
@@ -93,7 +96,7 @@ elseif(PP_BUILD_WINTUN)
     )
     set(partout_platform_target partout-wintun-runtime)
     target_include_directories(partout-wintun-runtime PRIVATE
-        src/c/portable/include "${WINTUN_DIR}")
+        "${partout_private_include}" "${WINTUN_DIR}")
     target_compile_definitions(partout-wintun-runtime PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_features(partout-wintun-runtime PRIVATE cxx_std_17)
     target_compile_options(partout-wintun-runtime PRIVATE /EHsc)
@@ -109,7 +112,6 @@ elseif(ANDROID)
         POSITION_INDEPENDENT_CODE ON
         C_VISIBILITY_PRESET hidden
     )
-    target_include_directories(partout-android-runtime PRIVATE src)
     target_link_libraries(partout-android-runtime PUBLIC Partout::Headers PRIVATE android log)
 elseif(UNIX)
     add_library(partout-posix-runtime STATIC

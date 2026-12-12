@@ -81,8 +81,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     if (parent) {
         const int path_len = snprintf(NULL, 0, "%s/%s", parent, rel_path);
         if (path_len < 0) goto failure;
-        joined_path = malloc((size_t)path_len + 1);
-        if (!joined_path) goto failure;
+        joined_path = pp_alloc((size_t)path_len + 1);
         snprintf(joined_path, (size_t)path_len + 1, "%s/%s", parent, rel_path);
         path = joined_path;
     }
@@ -102,8 +101,7 @@ char *pp_file_read(const char *rel_path, const char *parent) {
     size_t buffer_size = (size_t)size;
     if ((long)buffer_size != size) goto failure;
     if (buffer_size > SIZE_MAX - 1) goto failure;
-    buffer = malloc(buffer_size + 1);
-    if (!buffer) goto failure;
+    buffer = pp_alloc(buffer_size + 1);
     size_t read_size = fread(buffer, 1, buffer_size, file);
     fclose(file);
     file = NULL;
@@ -166,9 +164,7 @@ bool pp_file_create_directories(const char *path) {
     if (pp_file_create_directory(path)) return true;
 
     const size_t path_length = strlen(path);
-    char *mutable_path = malloc(path_length + 1);
-    if (!mutable_path) return false;
-    memcpy(mutable_path, path, path_length + 1);
+    char *mutable_path = pp_dup(path);
 
     /* Find an existing ancestor first, so UNC server/share roots are never
      * treated as directories to create. Restore each separator as we go. */

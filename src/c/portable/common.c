@@ -36,7 +36,7 @@ char *pp_dup(const char *str) {
     char *ptr = strdup(str);
 #endif
     if (!ptr) {
-        pp_clog(PPLogLevelFault, "pp_dup: strdup() call failed");
+        fputs("pp_dup: out of memory\n", stderr);
         abort();
     }
     return ptr;
@@ -46,8 +46,7 @@ char *pp_dup(const char *str) {
 wchar_t *pp_windows_string_create(const char *str) {
     const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str, -1, NULL, 0);
     if (count <= 0) return NULL;
-    wchar_t *wide = malloc((size_t)count * sizeof(wchar_t));
-    if (!wide) return NULL;
+    wchar_t *wide = pp_alloc((size_t)count * sizeof(wchar_t));
     if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str, -1, wide, count)) {
         pp_free(wide);
         return NULL;

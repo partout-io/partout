@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "NetworkSettings.h"
 #include "NetworkSettingsAPI.h"
+#include "helpers.h"
 #include <partout/platform.h>
 #include <partout/Log.h>
 #ifdef NDEBUG
@@ -9,7 +10,6 @@
 #endif
 #include <cassert>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -70,7 +70,7 @@ Partout::Wintun::NetworkSettingsAPI FakeAPI() {
     api.GetIpForwardTable2 = [](ADDRESS_FAMILY family, PMIB_IPFORWARD_TABLE2 *result) -> NETIO_STATUS {
         const auto status = family == AF_INET ? route_status4 : route_status6;
         if (status) return status;
-        *result = static_cast<PMIB_IPFORWARD_TABLE2>(std::calloc(1, sizeof(MIB_IPFORWARD_TABLE2)));
+        *result = static_cast<PMIB_IPFORWARD_TABLE2>(pp_alloc(sizeof(MIB_IPFORWARD_TABLE2)));
         (*result)->NumEntries = 1;
         auto &row = (*result)->Table[0];
         row.InterfaceIndex = 7;
@@ -86,7 +86,7 @@ Partout::Wintun::NetworkSettingsAPI FakeAPI() {
         return NO_ERROR;
     };
     api.FreeMibTable = [](PVOID table) {
-        std::free(table);
+        pp_free(table);
     };
     api.GetIfEntry2 = [](PMIB_IF_ROW2 row) -> NETIO_STATUS {
         row->OperStatus = IfOperStatusUp;
