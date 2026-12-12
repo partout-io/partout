@@ -11,6 +11,7 @@
 #include "partout/models/TunnelRemoteInfoWrapper.h"
 #include <cassert>
 #include <cstdio>
+#include <limits>
 #include <utility>
 
 using namespace Partout::Models;
@@ -92,6 +93,35 @@ int main() {
     ExpectFailure([] { (void)Json::Parse("{}").At("missing"); });
     ExpectFailure([] { (void)Json::Parse("null").Elements(); });
     ExpectFailure([] { (void)Json::Parse("[]").Members(); });
+    // Shared scalar and container codecs keep range checks and key bytes intact.
+    assert(Json(nullptr).IsNull());
+    const auto signed_limit = std::numeric_limits<std::int64_t>::max();
+    const auto unsigned_limit = std::numeric_limits<std::uint64_t>::max();
+    assert(Json(signed_limit).Get<std::int64_t>() == signed_limit);
+    assert(Json(unsigned_limit).Get<std::uint64_t>() == unsigned_limit);
+    assert(Json(std::numeric_limits<std::int64_t>::min()).Get<std::int64_t>() ==
+        std::numeric_limits<std::int64_t>::min());
+    assert(Json(255).Get<std::uint8_t>() == 255);
+    assert(Json(-128).Get<std::int8_t>() == -128);
+    assert(Json(127.0).Get<std::int8_t>() == 127);
+    for (const auto *invalid : {"128", "-129", "127.5", "1e100"}) {
+        ExpectFailure([invalid] { (void)Json::Parse(invalid).Get<std::int8_t>(); });
+    }
+    ExpectFailure([] { (void)Json(256).Get<std::uint8_t>(); });
+    ExpectFailure([] { (void)Json::Parse("9223372036854775808.0").Get<std::int64_t>(); });
+    ExpectFailure([] { (void)Json::Parse("18446744073709551616.0").Get<std::uint64_t>(); });
+    const std::vector<std::vector<std::int32_t>> matrix = {{1, 2}, {}, {3}};
+    assert((Json(matrix).Get<std::vector<std::vector<std::int32_t>>>() == matrix));
+    const std::vector<bool> flags = {true, false, true};
+    assert(Json(flags).Get<std::vector<bool>>() == flags);
+    const std::map<std::string, std::vector<std::int32_t>> entries = {
+        {std::string("a\0b", 3), {1, 2}}, {"empty", {}}
+    };
+    assert((Json(entries).Get<std::map<std::string, std::vector<std::int32_t>>>() == entries));
+    ExpectFailure([] { (void)Json::Parse("{}").Get<std::vector<int>>(); });
+    ExpectFailure([] { (void)Json::Parse("[]").Get<std::map<std::string, bool>>(); });
+    const auto nested_document = Json::Parse(R"({"a":null,"b":[true,{"c":2}]})");
+    assert(Json(nested_document.Members()) == nested_document);
     const auto typed = ConnectionStatus::FromJson(Json("connected"));
     assert(typed.ToJson().Get<std::string>() == "connected");
 
@@ -201,11 +231,11 @@ int main() {
             (void)invalid.get<TaggedModule>();
         });
     }
-    assert(IPModule::FromJson(json::parse(R"({"id":"ip","mtu":1400.0})")).mtu == 1400);
-    const auto absent = IPModule::FromJson(json::parse(R"({"id":"ip","mtu":null,"ipv4":null})"));
+    assert(IPModule::FromJson(Json::Parse(R"({"id":"ip","mtu":1400.0})")).mtu == 1400);
+    const auto absent = IPModule::FromJson(Json::Parse(R"({"id":"ip","mtu":null,"ipv4":null})"));
     assert(!absent.mtu && !absent.ipv4);
     assert(json(absent) == json({{"id", "ip"}}));
-    const auto route = Route::FromJson(json::parse(R"({"destination":"","gateway":null})"));
+    const auto route = Route::FromJson(Json::Parse(R"({"destination":"","gateway":null})"));
     assert(route.destination && route.destination->empty() && !route.gateway);
     ExpectFailure([] {
         (void)json(42).get<Route>();

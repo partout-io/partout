@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  IPModule
+struct  IPModule final
 {
 
     std::string id;

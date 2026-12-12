@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/HTTPProxyModule.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,44 +59,44 @@ bool HTTPProxyModule::operator!=(const HTTPProxyModule& other) const
 
 void to_json(nlohmann::json& j, const HTTPProxyModule& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["id"] = o.id;
+        ::Partout::JsonCodec::WriteField(j, "id", o.id);
     if (o.proxy.has_value())
-        j["proxy"] = o.proxy.value();
+        ::Partout::JsonCodec::WriteField(j, "proxy", o.proxy.value());
     if (o.secureProxy.has_value())
-        j["secureProxy"] = o.secureProxy.value();
+        ::Partout::JsonCodec::WriteField(j, "secureProxy", o.secureProxy.value());
     if (o.pacURL.has_value())
-        j["pacURL"] = o.pacURL.value();
+        ::Partout::JsonCodec::WriteField(j, "pacURL", o.pacURL.value());
 
-        j["bypassDomains"] = o.bypassDomains;
+        ::Partout::JsonCodec::WriteField(j, "bypassDomains", o.bypassDomains);
 
 }
 
 void from_json(const nlohmann::json& j, HTTPProxyModule& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected HTTPProxyModule object");
+    ::Partout::JsonCodec::RequireObject(j, "HTTPProxyModule");
     HTTPProxyModule parsed{};
-    ReadJsonValue(j.at("id"), parsed.id);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
 
-    if (j.find("proxy") != j.end() && !j.at("proxy").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "proxy", false)) {
         std::string temporary_proxy;
-        ReadJsonValue(j.at("proxy"), temporary_proxy);
+        ::Partout::JsonCodec::Read(*value, temporary_proxy);
         parsed.proxy = std::move(temporary_proxy);
     }
 
-    if (j.find("secureProxy") != j.end() && !j.at("secureProxy").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "secureProxy", false)) {
         std::string temporary_secureProxy;
-        ReadJsonValue(j.at("secureProxy"), temporary_secureProxy);
+        ::Partout::JsonCodec::Read(*value, temporary_secureProxy);
         parsed.secureProxy = std::move(temporary_secureProxy);
     }
 
-    if (j.find("pacURL") != j.end() && !j.at("pacURL").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "pacURL", false)) {
         std::string temporary_pacURL;
-        ReadJsonValue(j.at("pacURL"), temporary_pacURL);
+        ::Partout::JsonCodec::Read(*value, temporary_pacURL);
         parsed.pacURL = std::move(temporary_pacURL);
     }
-    ReadJsonValue(j.at("bypassDomains"), parsed.bypassDomains);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "bypassDomains"), parsed.bypassDomains);
 
     o = std::move(parsed);
 }

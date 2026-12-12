@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/ModuleType.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -95,39 +96,39 @@ ModuleType ModuleType::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const ModuleType& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case ModuleType::eModuleType::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case ModuleType::eModuleType::Custom:
-        j = "Custom";
+        ::Partout::JsonCodec::Write(j, "Custom");
         break;
     case ModuleType::eModuleType::DNS:
-        j = "DNS";
+        ::Partout::JsonCodec::Write(j, "DNS");
         break;
     case ModuleType::eModuleType::HTTPProxy:
-        j = "HTTPProxy";
+        ::Partout::JsonCodec::Write(j, "HTTPProxy");
         break;
     case ModuleType::eModuleType::IP:
-        j = "IP";
+        ::Partout::JsonCodec::Write(j, "IP");
         break;
     case ModuleType::eModuleType::OnDemand:
-        j = "OnDemand";
+        ::Partout::JsonCodec::Write(j, "OnDemand");
         break;
     case ModuleType::eModuleType::OpenVPN:
-        j = "OpenVPN";
+        ::Partout::JsonCodec::Write(j, "OpenVPN");
         break;
     case ModuleType::eModuleType::Provider:
-        j = "Provider";
+        ::Partout::JsonCodec::Write(j, "Provider");
         break;
     case ModuleType::eModuleType::WireGuard:
-        j = "WireGuard";
+        ::Partout::JsonCodec::Write(j, "WireGuard");
         break;
     case ModuleType::eModuleType::Undefined:
-        j = "Undefined";
+        ::Partout::JsonCodec::Write(j, "Undefined");
         break;
     }
 }
@@ -136,7 +137,8 @@ void from_json(const nlohmann::json& j, ModuleType& o)
 {
     ModuleType parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "Custom") {
         parsed.value = ModuleType::eModuleType::Custom;
     }

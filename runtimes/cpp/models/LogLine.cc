@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/LogLine.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,33 +59,33 @@ bool LogLine::operator!=(const LogLine& other) const
 
 void to_json(nlohmann::json& j, const LogLine& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
     if (o.context.has_value())
-        j["context"] = o.context.value();
+        ::Partout::JsonCodec::WriteField(j, "context", o.context.value());
 
-        j["level"] = o.level;
+        ::Partout::JsonCodec::WriteField(j, "level", o.level);
 
-        j["message"] = o.message;
+        ::Partout::JsonCodec::WriteField(j, "message", o.message);
 
-        j["timestampMs"] = o.timestampMs;
+        ::Partout::JsonCodec::WriteField(j, "timestampMs", o.timestampMs);
 
 }
 
 void from_json(const nlohmann::json& j, LogLine& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected LogLine object");
+    ::Partout::JsonCodec::RequireObject(j, "LogLine");
     LogLine parsed{};
 
-    if (j.find("context") != j.end() && !j.at("context").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "context", false)) {
         Partout::Models::LogContext temporary_context;
-        ReadJsonValue(j.at("context"), temporary_context);
+        ::Partout::JsonCodec::Read(*value, temporary_context);
         parsed.context = std::move(temporary_context);
     }
-    ReadJsonValue(j.at("level"), parsed.level);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "level"), parsed.level);
 
-    ReadJsonValue(j.at("message"), parsed.message);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "message"), parsed.message);
 
-    ReadJsonValue(j.at("timestampMs"), parsed.timestampMs);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "timestampMs"), parsed.timestampMs);
 
     o = std::move(parsed);
 }

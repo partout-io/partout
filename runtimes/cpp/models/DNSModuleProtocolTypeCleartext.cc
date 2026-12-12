@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/DNSModuleProtocolTypeCleartext.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,18 +60,18 @@ bool DNSModuleProtocolTypeCleartext::operator!=(const DNSModuleProtocolTypeClear
 void to_json(nlohmann::json& j, const DNSModuleProtocolTypeCleartext& o)
 {
     if (o.type != "cleartext") throw std::invalid_argument("Invalid constant field type in DNSModuleProtocolTypeCleartext");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
 }
 
 void from_json(const nlohmann::json& j, DNSModuleProtocolTypeCleartext& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected DNSModuleProtocolTypeCleartext object");
-    if (j.at("type") != "cleartext") throw std::invalid_argument("Invalid constant field type in DNSModuleProtocolTypeCleartext");
+    ::Partout::JsonCodec::RequireObject(j, "DNSModuleProtocolTypeCleartext");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "cleartext");
     DNSModuleProtocolTypeCleartext parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
     o = std::move(parsed);
 }

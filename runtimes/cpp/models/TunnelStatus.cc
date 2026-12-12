@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/TunnelStatus.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -85,24 +86,24 @@ TunnelStatus TunnelStatus::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const TunnelStatus& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case TunnelStatus::eTunnelStatus::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case TunnelStatus::eTunnelStatus::inactive:
-        j = "inactive";
+        ::Partout::JsonCodec::Write(j, "inactive");
         break;
     case TunnelStatus::eTunnelStatus::activating:
-        j = "activating";
+        ::Partout::JsonCodec::Write(j, "activating");
         break;
     case TunnelStatus::eTunnelStatus::active:
-        j = "active";
+        ::Partout::JsonCodec::Write(j, "active");
         break;
     case TunnelStatus::eTunnelStatus::deactivating:
-        j = "deactivating";
+        ::Partout::JsonCodec::Write(j, "deactivating");
         break;
     }
 }
@@ -111,7 +112,8 @@ void from_json(const nlohmann::json& j, TunnelStatus& o)
 {
     TunnelStatus parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "inactive") {
         parsed.value = TunnelStatus::eTunnelStatus::inactive;
     }

@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  DNSModuleProtocolTypeTls
+struct  DNSModuleProtocolTypeTls final
 {
 
     std::string type = "tls";

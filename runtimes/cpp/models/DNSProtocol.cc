@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/DNSProtocol.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -83,21 +84,21 @@ DNSProtocol DNSProtocol::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const DNSProtocol& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case DNSProtocol::eDNSProtocol::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case DNSProtocol::eDNSProtocol::cleartext:
-        j = "cleartext";
+        ::Partout::JsonCodec::Write(j, "cleartext");
         break;
     case DNSProtocol::eDNSProtocol::https:
-        j = "https";
+        ::Partout::JsonCodec::Write(j, "https");
         break;
     case DNSProtocol::eDNSProtocol::tls:
-        j = "tls";
+        ::Partout::JsonCodec::Write(j, "tls");
         break;
     }
 }
@@ -106,7 +107,8 @@ void from_json(const nlohmann::json& j, DNSProtocol& o)
 {
     DNSProtocol parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "cleartext") {
         parsed.value = DNSProtocol::eDNSProtocol::cleartext;
     }

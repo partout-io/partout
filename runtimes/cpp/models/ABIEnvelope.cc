@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/ABIEnvelope.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,28 +59,28 @@ bool ABIEnvelope::operator!=(const ABIEnvelope& other) const
 
 void to_json(nlohmann::json& j, const ABIEnvelope& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
     if (o.code.has_value())
-        j["code"] = o.code.value();
+        ::Partout::JsonCodec::WriteField(j, "code", o.code.value());
     if (o.payload.has_value())
-        j["payload"] = o.payload.value();
+        ::Partout::JsonCodec::WriteField(j, "payload", o.payload.value());
 
 }
 
 void from_json(const nlohmann::json& j, ABIEnvelope& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected ABIEnvelope object");
+    ::Partout::JsonCodec::RequireObject(j, "ABIEnvelope");
     ABIEnvelope parsed{};
 
-    if (j.find("code") != j.end() && !j.at("code").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "code", false)) {
         Partout::Models::PartoutErrorCode temporary_code;
-        ReadJsonValue(j.at("code"), temporary_code);
+        ::Partout::JsonCodec::Read(*value, temporary_code);
         parsed.code = std::move(temporary_code);
     }
 
-    if (j.find("payload") != j.end()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "payload", true)) {
         ::Partout::Json temporary_payload;
-        ReadJsonValue(j.at("payload"), temporary_payload);
+        ::Partout::JsonCodec::Read(*value, temporary_payload);
         parsed.payload = std::move(temporary_payload);
     }
 

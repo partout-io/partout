@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  WireGuardConfiguration
+struct  WireGuardConfiguration final
 {
 
     Partout::Models::WireGuardLocalInterface interface_;

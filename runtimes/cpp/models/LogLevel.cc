@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/LogLevel.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -67,27 +68,27 @@ bool LogLevel::operator!=(const LogLevel& other) const
 
 void to_json(nlohmann::json& j, const LogLevel& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case LogLevel::eLogLevel::INVALID_VALUE_OPENAPI_GENERATED:
-        j = 0;
+        ::Partout::JsonCodec::Write(j, 0);
         break;
     case LogLevel::eLogLevel::fault:
-        j = 0;
+        ::Partout::JsonCodec::Write(j, 0);
         break;
     case LogLevel::eLogLevel::error:
-        j = 1;
+        ::Partout::JsonCodec::Write(j, 1);
         break;
     case LogLevel::eLogLevel::notice:
-        j = 2;
+        ::Partout::JsonCodec::Write(j, 2);
         break;
     case LogLevel::eLogLevel::info:
-        j = 3;
+        ::Partout::JsonCodec::Write(j, 3);
         break;
     case LogLevel::eLogLevel::debug:
-        j = 4;
+        ::Partout::JsonCodec::Write(j, 4);
         break;
     }
 }
@@ -97,7 +98,7 @@ void from_json(const nlohmann::json& j, LogLevel& o)
     LogLevel parsed{};
 
     int32_t s;
-    ReadJsonValue(j, s);
+    ::Partout::JsonCodec::Read(j, s);
     if(s == 0) {
         parsed.value = LogLevel::eLogLevel::fault;
     }

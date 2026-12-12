@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnStaticKey
+struct  OpenVpnStaticKey final
 {
 
     std::string data;

@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  PartoutErrorPair
+struct  PartoutErrorPair final
 {
 
     Partout::Models::PartoutErrorCode code;

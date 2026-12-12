@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OnDemandModuleOtherNetwork
+struct  OnDemandModuleOtherNetwork final
 {
 
     enum eOnDemandModuleOtherNetwork {

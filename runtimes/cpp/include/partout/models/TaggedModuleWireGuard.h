@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleWireGuard
+struct  TaggedModuleWireGuard final
 {
 
     std::string type = "WireGuard";

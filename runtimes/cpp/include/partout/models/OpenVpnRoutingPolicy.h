@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnRoutingPolicy
+struct  OpenVpnRoutingPolicy final
 {
 
     enum eOpenVpnRoutingPolicy {

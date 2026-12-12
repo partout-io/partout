@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleCustom
+struct  TaggedModuleCustom final
 {
 
     std::string type = "Custom";

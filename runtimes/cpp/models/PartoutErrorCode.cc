@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/PartoutErrorCode.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -135,99 +136,99 @@ PartoutErrorCode PartoutErrorCode::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const PartoutErrorCode& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case PartoutErrorCode::ePartoutErrorCode::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case PartoutErrorCode::ePartoutErrorCode::openVPN:
-        j = "openVPN";
+        ::Partout::JsonCodec::Write(j, "openVPN");
         break;
     case PartoutErrorCode::ePartoutErrorCode::wireGuard:
-        j = "wireGuard";
+        ::Partout::JsonCodec::Write(j, "wireGuard");
         break;
     case PartoutErrorCode::ePartoutErrorCode::authentication:
-        j = "authentication";
+        ::Partout::JsonCodec::Write(j, "authentication");
         break;
     case PartoutErrorCode::ePartoutErrorCode::crypto:
-        j = "crypto";
+        ::Partout::JsonCodec::Write(j, "crypto");
         break;
     case PartoutErrorCode::ePartoutErrorCode::decoding:
-        j = "decoding";
+        ::Partout::JsonCodec::Write(j, "decoding");
         break;
     case PartoutErrorCode::ePartoutErrorCode::dnsFailure:
-        j = "dnsFailure";
+        ::Partout::JsonCodec::Write(j, "dnsFailure");
         break;
     case PartoutErrorCode::ePartoutErrorCode::encoding:
-        j = "encoding";
+        ::Partout::JsonCodec::Write(j, "encoding");
         break;
     case PartoutErrorCode::ePartoutErrorCode::fdUnavailable:
-        j = "fdUnavailable";
+        ::Partout::JsonCodec::Write(j, "fdUnavailable");
         break;
     case PartoutErrorCode::ePartoutErrorCode::incompatibleModules:
-        j = "incompatibleModules";
+        ::Partout::JsonCodec::Write(j, "incompatibleModules");
         break;
     case PartoutErrorCode::ePartoutErrorCode::incompleteModule:
-        j = "incompleteModule";
+        ::Partout::JsonCodec::Write(j, "incompleteModule");
         break;
     case PartoutErrorCode::ePartoutErrorCode::invalidField:
-        j = "invalidField";
+        ::Partout::JsonCodec::Write(j, "invalidField");
         break;
     case PartoutErrorCode::ePartoutErrorCode::invalidValue:
-        j = "invalidValue";
+        ::Partout::JsonCodec::Write(j, "invalidValue");
         break;
     case PartoutErrorCode::ePartoutErrorCode::ioFailure:
-        j = "ioFailure";
+        ::Partout::JsonCodec::Write(j, "ioFailure");
         break;
     case PartoutErrorCode::ePartoutErrorCode::keychainAddItem:
-        j = "keychainAddItem";
+        ::Partout::JsonCodec::Write(j, "keychainAddItem");
         break;
     case PartoutErrorCode::ePartoutErrorCode::keychainItemNotFound:
-        j = "keychainItemNotFound";
+        ::Partout::JsonCodec::Write(j, "keychainItemNotFound");
         break;
     case PartoutErrorCode::ePartoutErrorCode::linkNotActive:
-        j = "linkNotActive";
+        ::Partout::JsonCodec::Write(j, "linkNotActive");
         break;
     case PartoutErrorCode::ePartoutErrorCode::networkChanged:
-        j = "networkChanged";
+        ::Partout::JsonCodec::Write(j, "networkChanged");
         break;
     case PartoutErrorCode::ePartoutErrorCode::noActiveModules:
-        j = "noActiveModules";
+        ::Partout::JsonCodec::Write(j, "noActiveModules");
         break;
     case PartoutErrorCode::ePartoutErrorCode::operationCancelled:
-        j = "operationCancelled";
+        ::Partout::JsonCodec::Write(j, "operationCancelled");
         break;
     case PartoutErrorCode::ePartoutErrorCode::outOfMemory:
-        j = "outOfMemory";
+        ::Partout::JsonCodec::Write(j, "outOfMemory");
         break;
     case PartoutErrorCode::ePartoutErrorCode::parsing:
-        j = "parsing";
+        ::Partout::JsonCodec::Write(j, "parsing");
         break;
     case PartoutErrorCode::ePartoutErrorCode::releasedObject:
-        j = "releasedObject";
+        ::Partout::JsonCodec::Write(j, "releasedObject");
         break;
     case PartoutErrorCode::ePartoutErrorCode::requiredImplementation:
-        j = "requiredImplementation";
+        ::Partout::JsonCodec::Write(j, "requiredImplementation");
         break;
     case PartoutErrorCode::ePartoutErrorCode::socketConfiguration:
-        j = "socketConfiguration";
+        ::Partout::JsonCodec::Write(j, "socketConfiguration");
         break;
     case PartoutErrorCode::ePartoutErrorCode::timeout:
-        j = "timeout";
+        ::Partout::JsonCodec::Write(j, "timeout");
         break;
     case PartoutErrorCode::ePartoutErrorCode::tunNotAvailable:
-        j = "tunNotAvailable";
+        ::Partout::JsonCodec::Write(j, "tunNotAvailable");
         break;
     case PartoutErrorCode::ePartoutErrorCode::unhandled:
-        j = "unhandled";
+        ::Partout::JsonCodec::Write(j, "unhandled");
         break;
     case PartoutErrorCode::ePartoutErrorCode::unknownImportedModule:
-        j = "unknownImportedModule";
+        ::Partout::JsonCodec::Write(j, "unknownImportedModule");
         break;
     case PartoutErrorCode::ePartoutErrorCode::unknownModuleHandler:
-        j = "unknownModuleHandler";
+        ::Partout::JsonCodec::Write(j, "unknownModuleHandler");
         break;
     }
 }
@@ -236,7 +237,8 @@ void from_json(const nlohmann::json& j, PartoutErrorCode& o)
 {
     PartoutErrorCode parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "openVPN") {
         parsed.value = PartoutErrorCode::ePartoutErrorCode::openVPN;
     }
