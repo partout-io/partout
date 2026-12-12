@@ -65,7 +65,6 @@ if(PP_BUILD_WINRT)
         "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtimes/windows/winrt/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-    target_include_directories(partout-winrt-runtime PRIVATE src/c/portable/include)
     target_link_libraries(partout-winrt-runtime
         PUBLIC Partout::CppRuntime windowsapp runtimeobject ws2_32 iphlpapi
         PRIVATE ole32)

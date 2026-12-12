@@ -3,6 +3,11 @@
 #pragma once
 #include <partout.h>
 
+/* Private I/O ABI shared by the Zig core and the static WinRT runtime.
+ * The runtime passes its callback table through partout_daemon_bindings.winrt.
+ * Both sides must agree on struct layouts, enum values and callback signatures.
+ * Incompatible changes require rebuilding both the core and its WinRT consumers. */
+
 /* Numeric packet endpoint: family 4 or 6, host-endian port and scope_id. */
 typedef struct {
     uint8_t address[16];
