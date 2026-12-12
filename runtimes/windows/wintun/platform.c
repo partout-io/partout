@@ -9,13 +9,12 @@
 #define _Nullable
 #define _Nonnull
 #endif
-#include "portable/common.h"
+#include "helpers.h"
 #if defined(_MSC_VER) && !defined(__clang__)
 #undef _Nonnull
 #undef _Nullable
 #endif
 #include <objbase.h>
-#include <common/WindowsString.h>
 #include <stdlib.h>
 
 struct wintun_context {

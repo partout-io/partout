@@ -5,6 +5,7 @@
 #include <iphlpapi.h>
 #include "NetworkSettings.h"
 #include "NetworkSettingsAPI.h"
+#include "helpers.h"
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <partout/PartoutError.h>
 #include <partout/Log.h>
@@ -12,16 +13,12 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
-extern "C" {
-#include <portable/common.h>
-}
 #include <limits>
 #include <mutex>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
-#include <common/WindowsString.h>
 
 namespace {
 void ThrowIfWindowsError(ULONG status);

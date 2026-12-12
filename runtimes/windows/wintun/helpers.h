@@ -3,7 +3,7 @@
 #pragma once
 
 #include <winsock2.h>
-#include <Windows.h>
+#include <windows.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -12,7 +12,7 @@ extern "C" {
 }
 #endif
 
-/* Private runtime counterpart of the core's UTF-8 conversion helper. */
+/* Convert UTF-8 to UTF-16. Release the result with pp_free(). */
 static inline wchar_t *WindowsStringCreate(const char *str) {
     const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str, -1, NULL, 0);
     if (count <= 0) return NULL;

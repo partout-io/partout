@@ -133,7 +133,6 @@ elseif(UNIX)
 endif()
 
 foreach(target IN LISTS partout_sdk_runtime_targets)
-    target_include_directories(${target} PRIVATE "${PARTOUT_CPP_ROOT}")
     set_target_properties(${target} PROPERTIES
         UNITY_BUILD OFF
         POSITION_INDEPENDENT_CODE ON
