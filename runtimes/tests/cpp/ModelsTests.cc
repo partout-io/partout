@@ -94,7 +94,6 @@ int main() {
     ExpectFailure([] { (void)Json::Parse("null").Elements(); });
     ExpectFailure([] { (void)Json::Parse("[]").Members(); });
     // Shared scalar and container codecs keep range checks and key bytes intact.
-    assert(Json(nullptr).IsNull());
     const auto signed_limit = std::numeric_limits<std::int64_t>::max();
     const auto unsigned_limit = std::numeric_limits<std::uint64_t>::max();
     assert(Json(signed_limit).Get<std::int64_t>() == signed_limit);

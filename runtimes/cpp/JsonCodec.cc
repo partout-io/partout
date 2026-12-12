@@ -140,10 +140,6 @@ void Partout::JsonCodec::Write(nlohmann::json &json, bool value) {
     json = value;
 }
 
-void Partout::JsonCodec::Write(nlohmann::json &json, std::nullptr_t) {
-    json = nullptr;
-}
-
 void Partout::JsonCodec::Write(nlohmann::json &json, std::int64_t value) {
     json = value;
 }
