@@ -119,16 +119,16 @@ bool pp_log_rotate(const char *basename, const char *directory, const char *uuid
     char *path = pp_log_path(basename, directory);
     const uint32_t timestamp = pp_time_unix_seconds();
     const int length = snprintf(NULL, 0, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
-    if (length < 0) {
-        pp_free(path);
-        return false;
-    }
+    if (length < 0) goto failure;
     char *archive = pp_alloc((size_t)length + 1);
     snprintf(archive, (size_t)length + 1, PP_LOG_ARCHIVE_FORMAT, path, (unsigned)timestamp, uuid);
     const bool success = pp_log_file_rename(path, archive);
     pp_free(archive);
     pp_free(path);
     return success;
+failure:
+    pp_free(path);
+    return false;
 }
 
 void pp_log_prune(const char *basename, const char *directory, uint64_t max_age_seconds) {
