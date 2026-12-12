@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  ModuleImportContextWireGuard
+struct  ModuleImportContextWireGuard final
 {
 
     std::string type = "WireGuard";

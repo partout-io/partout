@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  LogLevel
+struct  LogLevel final
 {
 
     enum eLogLevel {

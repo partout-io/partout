@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/LogContext.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,28 +59,28 @@ bool LogContext::operator!=(const LogContext& other) const
 
 void to_json(nlohmann::json& j, const LogContext& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
     if (o.category.has_value())
-        j["category"] = o.category.value();
+        ::Partout::JsonCodec::WriteField(j, "category", o.category.value());
     if (o.profileId.has_value())
-        j["profileId"] = o.profileId.value();
+        ::Partout::JsonCodec::WriteField(j, "profileId", o.profileId.value());
 
 }
 
 void from_json(const nlohmann::json& j, LogContext& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected LogContext object");
+    ::Partout::JsonCodec::RequireObject(j, "LogContext");
     LogContext parsed{};
 
-    if (j.find("category") != j.end() && !j.at("category").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "category", false)) {
         std::string temporary_category;
-        ReadJsonValue(j.at("category"), temporary_category);
+        ::Partout::JsonCodec::Read(*value, temporary_category);
         parsed.category = std::move(temporary_category);
     }
 
-    if (j.find("profileId") != j.end() && !j.at("profileId").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "profileId", false)) {
         std::string temporary_profileId;
-        ReadJsonValue(j.at("profileId"), temporary_profileId);
+        ::Partout::JsonCodec::Read(*value, temporary_profileId);
         parsed.profileId = std::move(temporary_profileId);
     }
 

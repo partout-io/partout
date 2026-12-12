@@ -27,7 +27,7 @@
 namespace Partout::Models
 {
 
-struct  TunnelSnapshotEnvironment
+struct  TunnelSnapshotEnvironment final
 {
 
     Partout::Models::ConnectionStatus connectionStatus;

@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnCompressionFraming
+struct  OpenVpnCompressionFraming final
 {
 
     enum eOpenVpnCompressionFraming {

@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/ProfileBehavior.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,23 +59,23 @@ bool ProfileBehavior::operator!=(const ProfileBehavior& other) const
 
 void to_json(nlohmann::json& j, const ProfileBehavior& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["disconnectsOnSleep"] = o.disconnectsOnSleep;
+        ::Partout::JsonCodec::WriteField(j, "disconnectsOnSleep", o.disconnectsOnSleep);
     if (o.includesAllNetworks.has_value())
-        j["includesAllNetworks"] = o.includesAllNetworks.value();
+        ::Partout::JsonCodec::WriteField(j, "includesAllNetworks", o.includesAllNetworks.value());
 
 }
 
 void from_json(const nlohmann::json& j, ProfileBehavior& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected ProfileBehavior object");
+    ::Partout::JsonCodec::RequireObject(j, "ProfileBehavior");
     ProfileBehavior parsed{};
-    ReadJsonValue(j.at("disconnectsOnSleep"), parsed.disconnectsOnSleep);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "disconnectsOnSleep"), parsed.disconnectsOnSleep);
 
-    if (j.find("includesAllNetworks") != j.end() && !j.at("includesAllNetworks").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "includesAllNetworks", false)) {
         bool temporary_includesAllNetworks;
-        ReadJsonValue(j.at("includesAllNetworks"), temporary_includesAllNetworks);
+        ::Partout::JsonCodec::Read(*value, temporary_includesAllNetworks);
         parsed.includesAllNetworks = std::move(temporary_includesAllNetworks);
     }
 

@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  CryptoBackend
+struct  CryptoBackend final
 {
 
     enum eCryptoBackend {

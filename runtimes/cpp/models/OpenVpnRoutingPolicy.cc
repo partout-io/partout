@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnRoutingPolicy.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -83,21 +84,21 @@ OpenVpnRoutingPolicy OpenVpnRoutingPolicy::FromString(const std::string& token) 
 
 void to_json(nlohmann::json& j, const OpenVpnRoutingPolicy& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case OpenVpnRoutingPolicy::eOpenVpnRoutingPolicy::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case OpenVpnRoutingPolicy::eOpenVpnRoutingPolicy::IPv4:
-        j = "IPv4";
+        ::Partout::JsonCodec::Write(j, "IPv4");
         break;
     case OpenVpnRoutingPolicy::eOpenVpnRoutingPolicy::IPv6:
-        j = "IPv6";
+        ::Partout::JsonCodec::Write(j, "IPv6");
         break;
     case OpenVpnRoutingPolicy::eOpenVpnRoutingPolicy::blockLocal:
-        j = "blockLocal";
+        ::Partout::JsonCodec::Write(j, "blockLocal");
         break;
     }
 }
@@ -106,7 +107,8 @@ void from_json(const nlohmann::json& j, OpenVpnRoutingPolicy& o)
 {
     OpenVpnRoutingPolicy parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "IPv4") {
         parsed.value = OpenVpnRoutingPolicy::eOpenVpnRoutingPolicy::IPv4;
     }

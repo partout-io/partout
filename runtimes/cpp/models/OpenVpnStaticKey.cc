@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnStaticKey.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,23 +59,23 @@ bool OpenVpnStaticKey::operator!=(const OpenVpnStaticKey& other) const
 
 void to_json(nlohmann::json& j, const OpenVpnStaticKey& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["data"] = o.data;
+        ::Partout::JsonCodec::WriteField(j, "data", o.data);
     if (o.dir.has_value())
-        j["dir"] = o.dir.value();
+        ::Partout::JsonCodec::WriteField(j, "dir", o.dir.value());
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnStaticKey& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnStaticKey object");
+    ::Partout::JsonCodec::RequireObject(j, "OpenVpnStaticKey");
     OpenVpnStaticKey parsed{};
-    ReadJsonValue(j.at("data"), parsed.data);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "data"), parsed.data);
 
-    if (j.find("dir") != j.end() && !j.at("dir").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "dir", false)) {
         Partout::Models::OpenVpnStaticKeyDirection temporary_dir;
-        ReadJsonValue(j.at("dir"), temporary_dir);
+        ::Partout::JsonCodec::Read(*value, temporary_dir);
         parsed.dir = std::move(temporary_dir);
     }
 

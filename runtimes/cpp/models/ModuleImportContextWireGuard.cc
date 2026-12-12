@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/ModuleImportContextWireGuard.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,18 +60,18 @@ bool ModuleImportContextWireGuard::operator!=(const ModuleImportContextWireGuard
 void to_json(nlohmann::json& j, const ModuleImportContextWireGuard& o)
 {
     if (o.type != "WireGuard") throw std::invalid_argument("Invalid constant field type in ModuleImportContextWireGuard");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
 }
 
 void from_json(const nlohmann::json& j, ModuleImportContextWireGuard& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected ModuleImportContextWireGuard object");
-    if (j.at("type") != "WireGuard") throw std::invalid_argument("Invalid constant field type in ModuleImportContextWireGuard");
+    ::Partout::JsonCodec::RequireObject(j, "ModuleImportContextWireGuard");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "WireGuard");
     ModuleImportContextWireGuard parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
     o = std::move(parsed);
 }

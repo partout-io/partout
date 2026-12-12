@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  TaggedModuleOnDemand
+struct  TaggedModuleOnDemand final
 {
 
     std::string type = "OnDemand";

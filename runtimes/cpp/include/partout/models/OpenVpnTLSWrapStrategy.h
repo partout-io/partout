@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnTLSWrapStrategy
+struct  OpenVpnTLSWrapStrategy final
 {
 
     enum eOpenVpnTLSWrapStrategy {

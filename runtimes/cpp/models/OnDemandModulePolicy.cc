@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OnDemandModulePolicy.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -83,21 +84,21 @@ OnDemandModulePolicy OnDemandModulePolicy::FromString(const std::string& token) 
 
 void to_json(nlohmann::json& j, const OnDemandModulePolicy& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case OnDemandModulePolicy::eOnDemandModulePolicy::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case OnDemandModulePolicy::eOnDemandModulePolicy::any:
-        j = "any";
+        ::Partout::JsonCodec::Write(j, "any");
         break;
     case OnDemandModulePolicy::eOnDemandModulePolicy::including:
-        j = "including";
+        ::Partout::JsonCodec::Write(j, "including");
         break;
     case OnDemandModulePolicy::eOnDemandModulePolicy::excluding:
-        j = "excluding";
+        ::Partout::JsonCodec::Write(j, "excluding");
         break;
     }
 }
@@ -106,7 +107,8 @@ void from_json(const nlohmann::json& j, OnDemandModulePolicy& o)
 {
     OnDemandModulePolicy parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "any") {
         parsed.value = OnDemandModulePolicy::eOnDemandModulePolicy::any;
     }

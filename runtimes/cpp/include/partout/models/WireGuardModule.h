@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  WireGuardModule
+struct  WireGuardModule final
 {
 
     std::string id;

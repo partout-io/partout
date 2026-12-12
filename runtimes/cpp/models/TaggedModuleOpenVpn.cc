@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/TaggedModuleOpenVpn.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,22 +60,22 @@ bool TaggedModuleOpenVpn::operator!=(const TaggedModuleOpenVpn& other) const
 void to_json(nlohmann::json& j, const TaggedModuleOpenVpn& o)
 {
     if (o.type != "OpenVPN") throw std::invalid_argument("Invalid constant field type in TaggedModuleOpenVpn");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
-        j["value"] = o.value;
+        ::Partout::JsonCodec::WriteField(j, "value", o.value);
 
 }
 
 void from_json(const nlohmann::json& j, TaggedModuleOpenVpn& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected TaggedModuleOpenVpn object");
-    if (j.at("type") != "OpenVPN") throw std::invalid_argument("Invalid constant field type in TaggedModuleOpenVpn");
+    ::Partout::JsonCodec::RequireObject(j, "TaggedModuleOpenVpn");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "OpenVPN");
     TaggedModuleOpenVpn parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
-    ReadJsonValue(j.at("value"), parsed.value);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "value"), parsed.value);
 
     o = std::move(parsed);
 }

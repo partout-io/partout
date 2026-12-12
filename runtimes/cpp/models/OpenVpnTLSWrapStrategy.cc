@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnTLSWrapStrategy.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -83,21 +84,21 @@ OpenVpnTLSWrapStrategy OpenVpnTLSWrapStrategy::FromString(const std::string& tok
 
 void to_json(nlohmann::json& j, const OpenVpnTLSWrapStrategy& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case OpenVpnTLSWrapStrategy::eOpenVpnTLSWrapStrategy::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case OpenVpnTLSWrapStrategy::eOpenVpnTLSWrapStrategy::auth:
-        j = "auth";
+        ::Partout::JsonCodec::Write(j, "auth");
         break;
     case OpenVpnTLSWrapStrategy::eOpenVpnTLSWrapStrategy::crypt:
-        j = "crypt";
+        ::Partout::JsonCodec::Write(j, "crypt");
         break;
     case OpenVpnTLSWrapStrategy::eOpenVpnTLSWrapStrategy::cryptV2:
-        j = "crypt-v2";
+        ::Partout::JsonCodec::Write(j, "crypt-v2");
         break;
     }
 }
@@ -106,7 +107,8 @@ void from_json(const nlohmann::json& j, OpenVpnTLSWrapStrategy& o)
 {
     OpenVpnTLSWrapStrategy parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "auth") {
         parsed.value = OpenVpnTLSWrapStrategy::eOpenVpnTLSWrapStrategy::auth;
     }

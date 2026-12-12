@@ -27,7 +27,7 @@
 namespace Partout::Models
 {
 
-struct  TunnelSnapshot
+struct  TunnelSnapshot final
 {
 
     std::string id;

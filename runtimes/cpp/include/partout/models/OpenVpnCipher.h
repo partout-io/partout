@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnCipher
+struct  OpenVpnCipher final
 {
 
     enum eOpenVpnCipher {

@@ -27,7 +27,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVPNModule
+struct  OpenVPNModule final
 {
 
     std::string id;
