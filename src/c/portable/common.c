@@ -30,9 +30,15 @@ const int PPIOErrorNoBufs       = PartoutIONoBufs;
 const int PPIOErrorNoSpace      = PartoutIONoSpace;
 
 char *pp_dup(const char *str) {
-    const size_t size = strlen(str) + 1;
-    char *ptr = pp_alloc(size);
-    memcpy(ptr, str, size);
+#if PARTOUT_WINDOWS
+    char *ptr = _strdup(str);
+#else
+    char *ptr = strdup(str);
+#endif
+    if (!ptr) {
+        pp_clog(PPLogLevelFault, "pp_dup: strdup() call failed");
+        abort();
+    }
     return ptr;
 }
 
