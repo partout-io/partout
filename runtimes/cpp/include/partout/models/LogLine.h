@@ -27,7 +27,7 @@
 namespace Partout::Models
 {
 
-struct  LogLine
+struct  LogLine final
 {
 
     std::optional<Partout::Models::LogContext> context;

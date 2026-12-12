@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnObfuscationMethodReverse.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,18 +60,18 @@ bool OpenVpnObfuscationMethodReverse::operator!=(const OpenVpnObfuscationMethodR
 void to_json(nlohmann::json& j, const OpenVpnObfuscationMethodReverse& o)
 {
     if (o.type != "reverse") throw std::invalid_argument("Invalid constant field type in OpenVpnObfuscationMethodReverse");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
 }
 
 void from_json(const nlohmann::json& j, OpenVpnObfuscationMethodReverse& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected OpenVpnObfuscationMethodReverse object");
-    if (j.at("type") != "reverse") throw std::invalid_argument("Invalid constant field type in OpenVpnObfuscationMethodReverse");
+    ::Partout::JsonCodec::RequireObject(j, "OpenVpnObfuscationMethodReverse");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "reverse");
     OpenVpnObfuscationMethodReverse parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
     o = std::move(parsed);
 }

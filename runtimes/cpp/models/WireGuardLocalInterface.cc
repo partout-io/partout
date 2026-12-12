@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/WireGuardLocalInterface.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,43 +59,43 @@ bool WireGuardLocalInterface::operator!=(const WireGuardLocalInterface& other) c
 
 void to_json(nlohmann::json& j, const WireGuardLocalInterface& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["privateKey"] = o.privateKey;
+        ::Partout::JsonCodec::WriteField(j, "privateKey", o.privateKey);
 
-        j["addresses"] = o.addresses;
+        ::Partout::JsonCodec::WriteField(j, "addresses", o.addresses);
     if (o.listenPort.has_value())
-        j["listenPort"] = o.listenPort.value();
+        ::Partout::JsonCodec::WriteField(j, "listenPort", o.listenPort.value());
     if (o.dns.has_value())
-        j["dns"] = o.dns.value();
+        ::Partout::JsonCodec::WriteField(j, "dns", o.dns.value());
     if (o.mtu.has_value())
-        j["mtu"] = o.mtu.value();
+        ::Partout::JsonCodec::WriteField(j, "mtu", o.mtu.value());
 
 }
 
 void from_json(const nlohmann::json& j, WireGuardLocalInterface& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected WireGuardLocalInterface object");
+    ::Partout::JsonCodec::RequireObject(j, "WireGuardLocalInterface");
     WireGuardLocalInterface parsed{};
-    ReadJsonValue(j.at("privateKey"), parsed.privateKey);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "privateKey"), parsed.privateKey);
 
-    ReadJsonValue(j.at("addresses"), parsed.addresses);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "addresses"), parsed.addresses);
 
-    if (j.find("listenPort") != j.end() && !j.at("listenPort").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "listenPort", false)) {
         int32_t temporary_listenPort;
-        ReadJsonValue(j.at("listenPort"), temporary_listenPort);
+        ::Partout::JsonCodec::Read(*value, temporary_listenPort);
         parsed.listenPort = std::move(temporary_listenPort);
     }
 
-    if (j.find("dns") != j.end() && !j.at("dns").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "dns", false)) {
         Partout::Models::DNSModule temporary_dns;
-        ReadJsonValue(j.at("dns"), temporary_dns);
+        ::Partout::JsonCodec::Read(*value, temporary_dns);
         parsed.dns = std::move(temporary_dns);
     }
 
-    if (j.find("mtu") != j.end() && !j.at("mtu").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "mtu", false)) {
         int32_t temporary_mtu;
-        ReadJsonValue(j.at("mtu"), temporary_mtu);
+        ::Partout::JsonCodec::Read(*value, temporary_mtu);
         parsed.mtu = std::move(temporary_mtu);
     }
 

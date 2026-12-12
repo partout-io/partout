@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/Route.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,28 +59,28 @@ bool Route::operator!=(const Route& other) const
 
 void to_json(nlohmann::json& j, const Route& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
     if (o.destination.has_value())
-        j["destination"] = o.destination.value();
+        ::Partout::JsonCodec::WriteField(j, "destination", o.destination.value());
     if (o.gateway.has_value())
-        j["gateway"] = o.gateway.value();
+        ::Partout::JsonCodec::WriteField(j, "gateway", o.gateway.value());
 
 }
 
 void from_json(const nlohmann::json& j, Route& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected Route object");
+    ::Partout::JsonCodec::RequireObject(j, "Route");
     Route parsed{};
 
-    if (j.find("destination") != j.end() && !j.at("destination").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "destination", false)) {
         std::string temporary_destination;
-        ReadJsonValue(j.at("destination"), temporary_destination);
+        ::Partout::JsonCodec::Read(*value, temporary_destination);
         parsed.destination = std::move(temporary_destination);
     }
 
-    if (j.find("gateway") != j.end() && !j.at("gateway").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "gateway", false)) {
         std::string temporary_gateway;
-        ReadJsonValue(j.at("gateway"), temporary_gateway);
+        ::Partout::JsonCodec::Read(*value, temporary_gateway);
         parsed.gateway = std::move(temporary_gateway);
     }
 

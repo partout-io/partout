@@ -21,31 +21,8 @@ using DNSModuleProtocolType = std::variant<
     DNSModuleProtocolTypeHttps,
     DNSModuleProtocolTypeTls>;
 
-// JSON serialization functions (inline for header-only)
-inline void from_json(const nlohmann::json& j, DNSModuleProtocolType& obj) {
-    if (!j.contains("type")) {
-        throw nlohmann::json::type_error::create(302, "Discriminator property 'type' not found in JSON", &j);
-    }
-    std::string discriminatorValue = j["type"].get<std::string>();
-    if (discriminatorValue == "cleartext") {
-        obj = j.get<DNSModuleProtocolTypeCleartext>();
-        return;
-    }
-    if (discriminatorValue == "https") {
-        obj = j.get<DNSModuleProtocolTypeHttps>();
-        return;
-    }
-    if (discriminatorValue == "tls") {
-        obj = j.get<DNSModuleProtocolTypeTls>();
-        return;
-    }
-    throw nlohmann::json::type_error::create(302, "Unknown discriminator value: " + discriminatorValue, &j);
-}
-
-inline void to_json(nlohmann::json& j, const DNSModuleProtocolType& obj)
-{
-    std::visit([&j](const auto& val) { j = nlohmann::json(val); }, obj);
-}
+void from_json(const nlohmann::json& j, DNSModuleProtocolType& obj);
+void to_json(nlohmann::json& j, const DNSModuleProtocolType& obj);
 
 } // namespace Partout::Models
 

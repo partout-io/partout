@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  ABIEnvelope
+struct  ABIEnvelope final
 {
 
     std::optional<Partout::Models::PartoutErrorCode> code;

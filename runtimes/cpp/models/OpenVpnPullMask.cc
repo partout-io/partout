@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnPullMask.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -83,21 +84,21 @@ OpenVpnPullMask OpenVpnPullMask::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const OpenVpnPullMask& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case OpenVpnPullMask::eOpenVpnPullMask::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case OpenVpnPullMask::eOpenVpnPullMask::routes:
-        j = "routes";
+        ::Partout::JsonCodec::Write(j, "routes");
         break;
     case OpenVpnPullMask::eOpenVpnPullMask::dns:
-        j = "dns";
+        ::Partout::JsonCodec::Write(j, "dns");
         break;
     case OpenVpnPullMask::eOpenVpnPullMask::proxy:
-        j = "proxy";
+        ::Partout::JsonCodec::Write(j, "proxy");
         break;
     }
 }
@@ -106,7 +107,8 @@ void from_json(const nlohmann::json& j, OpenVpnPullMask& o)
 {
     OpenVpnPullMask parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "routes") {
         parsed.value = OpenVpnPullMask::eOpenVpnPullMask::routes;
     }

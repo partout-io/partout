@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/TaggedModuleCustom.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,22 +60,22 @@ bool TaggedModuleCustom::operator!=(const TaggedModuleCustom& other) const
 void to_json(nlohmann::json& j, const TaggedModuleCustom& o)
 {
     if (o.type != "Custom") throw std::invalid_argument("Invalid constant field type in TaggedModuleCustom");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
-        j["value"] = o.value;
+        ::Partout::JsonCodec::WriteField(j, "value", o.value);
 
 }
 
 void from_json(const nlohmann::json& j, TaggedModuleCustom& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected TaggedModuleCustom object");
-    if (j.at("type") != "Custom") throw std::invalid_argument("Invalid constant field type in TaggedModuleCustom");
+    ::Partout::JsonCodec::RequireObject(j, "TaggedModuleCustom");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "Custom");
     TaggedModuleCustom parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
-    ReadJsonValue(j.at("value"), parsed.value);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "value"), parsed.value);
 
     o = std::move(parsed);
 }

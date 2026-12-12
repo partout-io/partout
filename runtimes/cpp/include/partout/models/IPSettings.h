@@ -26,7 +26,7 @@
 namespace Partout::Models
 {
 
-struct  IPSettings
+struct  IPSettings final
 {
 
     std::vector<std::string> subnets;

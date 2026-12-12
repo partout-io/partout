@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/TaggedModuleDns.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,22 +60,22 @@ bool TaggedModuleDns::operator!=(const TaggedModuleDns& other) const
 void to_json(nlohmann::json& j, const TaggedModuleDns& o)
 {
     if (o.type != "DNS") throw std::invalid_argument("Invalid constant field type in TaggedModuleDns");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
-        j["value"] = o.value;
+        ::Partout::JsonCodec::WriteField(j, "value", o.value);
 
 }
 
 void from_json(const nlohmann::json& j, TaggedModuleDns& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected TaggedModuleDns object");
-    if (j.at("type") != "DNS") throw std::invalid_argument("Invalid constant field type in TaggedModuleDns");
+    ::Partout::JsonCodec::RequireObject(j, "TaggedModuleDns");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "DNS");
     TaggedModuleDns parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
-    ReadJsonValue(j.at("value"), parsed.value);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "value"), parsed.value);
 
     o = std::move(parsed);
 }

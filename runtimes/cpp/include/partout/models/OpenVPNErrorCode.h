@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVPNErrorCode
+struct  OpenVPNErrorCode final
 {
 
     enum eOpenVPNErrorCode {

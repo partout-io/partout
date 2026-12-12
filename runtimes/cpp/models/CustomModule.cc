@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/CustomModule.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,21 +59,21 @@ bool CustomModule::operator!=(const CustomModule& other) const
 
 void to_json(nlohmann::json& j, const CustomModule& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["innerType"] = o.innerType;
+        ::Partout::JsonCodec::WriteField(j, "innerType", o.innerType);
 
-        j["json"] = o.json;
+        ::Partout::JsonCodec::WriteField(j, "json", o.json);
 
 }
 
 void from_json(const nlohmann::json& j, CustomModule& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected CustomModule object");
+    ::Partout::JsonCodec::RequireObject(j, "CustomModule");
     CustomModule parsed{};
-    ReadJsonValue(j.at("innerType"), parsed.innerType);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "innerType"), parsed.innerType);
 
-    ReadJsonValue(j.at("json"), parsed.json);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "json"), parsed.json);
 
     o = std::move(parsed);
 }

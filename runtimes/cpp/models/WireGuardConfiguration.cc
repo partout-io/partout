@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/WireGuardConfiguration.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -72,21 +73,21 @@ bool WireGuardConfiguration::operator!=(const WireGuardConfiguration& other) con
 
 void to_json(nlohmann::json& j, const WireGuardConfiguration& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["interface"] = o.interface_;
+        ::Partout::JsonCodec::WriteField(j, "interface", o.interface_);
 
-        j["peers"] = o.peers;
+        ::Partout::JsonCodec::WriteField(j, "peers", o.peers);
 
 }
 
 void from_json(const nlohmann::json& j, WireGuardConfiguration& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected WireGuardConfiguration object");
+    ::Partout::JsonCodec::RequireObject(j, "WireGuardConfiguration");
     WireGuardConfiguration parsed{};
-    ReadJsonValue(j.at("interface"), parsed.interface_);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "interface"), parsed.interface_);
 
-    ReadJsonValue(j.at("peers"), parsed.peers);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "peers"), parsed.peers);
 
     o = std::move(parsed);
 }

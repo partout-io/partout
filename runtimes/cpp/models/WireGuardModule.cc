@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/WireGuardModule.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -58,23 +59,23 @@ bool WireGuardModule::operator!=(const WireGuardModule& other) const
 
 void to_json(nlohmann::json& j, const WireGuardModule& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["id"] = o.id;
+        ::Partout::JsonCodec::WriteField(j, "id", o.id);
     if (o.configuration.has_value())
-        j["configuration"] = o.configuration.value();
+        ::Partout::JsonCodec::WriteField(j, "configuration", o.configuration.value());
 
 }
 
 void from_json(const nlohmann::json& j, WireGuardModule& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected WireGuardModule object");
+    ::Partout::JsonCodec::RequireObject(j, "WireGuardModule");
     WireGuardModule parsed{};
-    ReadJsonValue(j.at("id"), parsed.id);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "id"), parsed.id);
 
-    if (j.find("configuration") != j.end() && !j.at("configuration").is_null()) {
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "configuration", false)) {
         Partout::Models::WireGuardConfiguration temporary_configuration;
-        ReadJsonValue(j.at("configuration"), temporary_configuration);
+        ::Partout::JsonCodec::Read(*value, temporary_configuration);
         parsed.configuration = std::move(temporary_configuration);
     }
 

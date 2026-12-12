@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnCompressionAlgorithm.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -67,21 +68,21 @@ bool OpenVpnCompressionAlgorithm::operator!=(const OpenVpnCompressionAlgorithm& 
 
 void to_json(nlohmann::json& j, const OpenVpnCompressionAlgorithm& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case OpenVpnCompressionAlgorithm::eOpenVpnCompressionAlgorithm::INVALID_VALUE_OPENAPI_GENERATED:
-        j = 0;
+        ::Partout::JsonCodec::Write(j, 0);
         break;
     case OpenVpnCompressionAlgorithm::eOpenVpnCompressionAlgorithm::disabled:
-        j = 0;
+        ::Partout::JsonCodec::Write(j, 0);
         break;
     case OpenVpnCompressionAlgorithm::eOpenVpnCompressionAlgorithm::LZO:
-        j = 1;
+        ::Partout::JsonCodec::Write(j, 1);
         break;
     case OpenVpnCompressionAlgorithm::eOpenVpnCompressionAlgorithm::other:
-        j = 2;
+        ::Partout::JsonCodec::Write(j, 2);
         break;
     }
 }
@@ -91,7 +92,7 @@ void from_json(const nlohmann::json& j, OpenVpnCompressionAlgorithm& o)
     OpenVpnCompressionAlgorithm parsed{};
 
     int32_t s;
-    ReadJsonValue(j, s);
+    ::Partout::JsonCodec::Read(j, s);
     if(s == 0) {
         parsed.value = OpenVpnCompressionAlgorithm::eOpenVpnCompressionAlgorithm::disabled;
     }

@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  ModuleImportContextOpenVpn
+struct  ModuleImportContextOpenVpn final
 {
 
     std::string type = "OpenVPN";

@@ -23,7 +23,7 @@
 namespace Partout::Models
 {
 
-struct  OpenVpnCompressionAlgorithm
+struct  OpenVpnCompressionAlgorithm final
 {
 
     enum eOpenVpnCompressionAlgorithm {

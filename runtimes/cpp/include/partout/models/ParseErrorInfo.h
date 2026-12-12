@@ -27,7 +27,7 @@
 namespace Partout::Models
 {
 
-struct  ParseErrorInfo
+struct  ParseErrorInfo final
 {
 
     std::optional<Partout::Models::ModuleType> recognizedType;

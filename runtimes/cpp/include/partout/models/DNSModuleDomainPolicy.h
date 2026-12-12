@@ -24,7 +24,7 @@
 namespace Partout::Models
 {
 
-struct  DNSModuleDomainPolicy
+struct  DNSModuleDomainPolicy final
 {
 
     enum eDNSModuleDomainPolicy {

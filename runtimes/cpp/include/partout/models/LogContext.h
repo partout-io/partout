@@ -25,7 +25,7 @@
 namespace Partout::Models
 {
 
-struct  LogContext
+struct  LogContext final
 {
 
     std::optional<std::string> category;

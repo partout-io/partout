@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/OpenVpnCipher.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -89,30 +90,30 @@ OpenVpnCipher OpenVpnCipher::FromString(const std::string& token) {
 
 void to_json(nlohmann::json& j, const OpenVpnCipher& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case OpenVpnCipher::eOpenVpnCipher::INVALID_VALUE_OPENAPI_GENERATED:
-        j = "INVALID_VALUE_OPENAPI_GENERATED";
+        ::Partout::JsonCodec::Write(j, "INVALID_VALUE_OPENAPI_GENERATED");
         break;
     case OpenVpnCipher::eOpenVpnCipher::aes128cbc:
-        j = "AES-128-CBC";
+        ::Partout::JsonCodec::Write(j, "AES-128-CBC");
         break;
     case OpenVpnCipher::eOpenVpnCipher::aes192cbc:
-        j = "AES-192-CBC";
+        ::Partout::JsonCodec::Write(j, "AES-192-CBC");
         break;
     case OpenVpnCipher::eOpenVpnCipher::aes256cbc:
-        j = "AES-256-CBC";
+        ::Partout::JsonCodec::Write(j, "AES-256-CBC");
         break;
     case OpenVpnCipher::eOpenVpnCipher::aes128gcm:
-        j = "AES-128-GCM";
+        ::Partout::JsonCodec::Write(j, "AES-128-GCM");
         break;
     case OpenVpnCipher::eOpenVpnCipher::aes192gcm:
-        j = "AES-192-GCM";
+        ::Partout::JsonCodec::Write(j, "AES-192-GCM");
         break;
     case OpenVpnCipher::eOpenVpnCipher::aes256gcm:
-        j = "AES-256-GCM";
+        ::Partout::JsonCodec::Write(j, "AES-256-GCM");
         break;
     }
 }
@@ -121,7 +122,8 @@ void from_json(const nlohmann::json& j, OpenVpnCipher& o)
 {
     OpenVpnCipher parsed{};
 
-    auto s = j.get<std::string>();
+    std::string s;
+    ::Partout::JsonCodec::Read(j, s);
     if(s == "AES-128-CBC") {
         parsed.value = OpenVpnCipher::eOpenVpnCipher::aes128cbc;
     }

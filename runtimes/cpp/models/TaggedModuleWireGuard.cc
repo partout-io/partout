@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/TaggedModuleWireGuard.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -59,22 +60,22 @@ bool TaggedModuleWireGuard::operator!=(const TaggedModuleWireGuard& other) const
 void to_json(nlohmann::json& j, const TaggedModuleWireGuard& o)
 {
     if (o.type != "WireGuard") throw std::invalid_argument("Invalid constant field type in TaggedModuleWireGuard");
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
-        j["type"] = o.type;
+        ::Partout::JsonCodec::WriteField(j, "type", o.type);
 
-        j["value"] = o.value;
+        ::Partout::JsonCodec::WriteField(j, "value", o.value);
 
 }
 
 void from_json(const nlohmann::json& j, TaggedModuleWireGuard& o)
 {
-    if (!j.is_object()) throw std::invalid_argument("Expected TaggedModuleWireGuard object");
-    if (j.at("type") != "WireGuard") throw std::invalid_argument("Invalid constant field type in TaggedModuleWireGuard");
+    ::Partout::JsonCodec::RequireObject(j, "TaggedModuleWireGuard");
+    ::Partout::JsonCodec::RequireConstant(j, "type", "WireGuard");
     TaggedModuleWireGuard parsed{};
-    ReadJsonValue(j.at("type"), parsed.type);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "type"), parsed.type);
 
-    ReadJsonValue(j.at("value"), parsed.value);
+    ::Partout::JsonCodec::Read(::Partout::JsonCodec::RequiredField(j, "value"), parsed.value);
 
     o = std::move(parsed);
 }

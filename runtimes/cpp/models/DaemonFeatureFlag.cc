@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/DaemonFeatureFlag.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -67,21 +68,21 @@ bool DaemonFeatureFlag::operator!=(const DaemonFeatureFlag& other) const
 
 void to_json(nlohmann::json& j, const DaemonFeatureFlag& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case DaemonFeatureFlag::eDaemonFeatureFlag::INVALID_VALUE_OPENAPI_GENERATED:
-        j = 0;
+        ::Partout::JsonCodec::Write(j, 0);
         break;
     case DaemonFeatureFlag::eDaemonFeatureFlag::experimentalDaemon:
-        j = 1;
+        ::Partout::JsonCodec::Write(j, 1);
         break;
     case DaemonFeatureFlag::eDaemonFeatureFlag::experimentalOpenVPN:
-        j = 2;
+        ::Partout::JsonCodec::Write(j, 2);
         break;
     case DaemonFeatureFlag::eDaemonFeatureFlag::experimentalWireGuard:
-        j = 4;
+        ::Partout::JsonCodec::Write(j, 4);
         break;
     }
 }
@@ -91,7 +92,7 @@ void from_json(const nlohmann::json& j, DaemonFeatureFlag& o)
     DaemonFeatureFlag parsed{};
 
     int32_t s;
-    ReadJsonValue(j, s);
+    ::Partout::JsonCodec::Read(j, s);
     if(s == 1) {
         parsed.value = DaemonFeatureFlag::eDaemonFeatureFlag::experimentalDaemon;
     }

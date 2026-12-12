@@ -11,6 +11,7 @@
 */
 
 #include <partout/models/CryptoBackend.h>
+#include <partout/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -67,24 +68,24 @@ bool CryptoBackend::operator!=(const CryptoBackend& other) const
 
 void to_json(nlohmann::json& j, const CryptoBackend& o)
 {
-    j = nlohmann::json::object();
+    ::Partout::JsonCodec::Object(j);
 
     switch (o.value)
     {
     case CryptoBackend::eCryptoBackend::INVALID_VALUE_OPENAPI_GENERATED:
-        j = 0;
+        ::Partout::JsonCodec::Write(j, 0);
         break;
     case CryptoBackend::eCryptoBackend::openssl:
-        j = 1;
+        ::Partout::JsonCodec::Write(j, 1);
         break;
     case CryptoBackend::eCryptoBackend::mbedtls:
-        j = 2;
+        ::Partout::JsonCodec::Write(j, 2);
         break;
     case CryptoBackend::eCryptoBackend::native:
-        j = 3;
+        ::Partout::JsonCodec::Write(j, 3);
         break;
     case CryptoBackend::eCryptoBackend::mock:
-        j = 4;
+        ::Partout::JsonCodec::Write(j, 4);
         break;
     }
 }
@@ -94,7 +95,7 @@ void from_json(const nlohmann::json& j, CryptoBackend& o)
     CryptoBackend parsed{};
 
     int32_t s;
-    ReadJsonValue(j, s);
+    ::Partout::JsonCodec::Read(j, s);
     if(s == 1) {
         parsed.value = CryptoBackend::eCryptoBackend::openssl;
     }
