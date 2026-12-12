@@ -17,6 +17,15 @@ if(WIN32)
     set(PP_BUILD_WINTUN ON)
 endif()
 
+# Enable install stripping for our built targets; imported vendors stay untouched.
+if(UNIX)
+    install(CODE "
+        if(CMAKE_INSTALL_CONFIG_NAME MATCHES \"^(Release|MinSizeRel)$\")
+            set(CMAKE_INSTALL_DO_STRIP TRUE)
+        endif()
+    ")
+endif()
+
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/.." partout)
 
 add_executable(partout-cli main.c)
