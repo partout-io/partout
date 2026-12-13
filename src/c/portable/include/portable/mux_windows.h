@@ -172,15 +172,20 @@ int pp_mux_wait(pp_mux mux, int timeout_ms, int *error_code) {
     }
 
     const int index = (int)(ret - WAIT_OBJECT_0);
-    if (mux->handles[index] == mux->wake_event) {
-        ResetEvent(mux->wake_event);
-        return 1;
-    }
-
     /* Visit each remaining handle once so a busy socket cannot starve TUN. */
     int num = 0;
     for (int i = index; i < handles_count; ++i) {
         const pp_fd fd = mux->handles[i];
+        if (fd == mux->wake_event) {
+            ResetEvent(fd);
+#if PARTOUT_WINRT
+            /* The actor may wake on every iteration. Also dispatch ready devices. */
+            ++num;
+            continue;
+#else
+            return 1;
+#endif
+        }
         const DWORD ready = i == index ? WAIT_OBJECT_0 : WaitForSingleObject(fd, 0);
         if (ready == WAIT_TIMEOUT) continue;
         if (ready != WAIT_OBJECT_0) {

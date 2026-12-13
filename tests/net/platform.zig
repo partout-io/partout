@@ -5,7 +5,6 @@
 const std = @import("std");
 const partout_c = @import("partout_c");
 const hooks = @import("../controller_hooks.zig");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 const platform_target = @import("builtin");
 const source = @import("source");
 const winrt_enabled = @import("source").winrt_enabled;
@@ -231,9 +230,7 @@ test "socket creation and existing descriptors share independent platform policy
     try std.testing.expectEqual(@as(usize, 4), policy.calls);
 }
 
-test "Windows configuration callback receives a native policy token and can reject open" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
+test "Windows configuration callback receives a Winsock descriptor and can reject open" {
     if (platform_target.os.tag != .windows or !winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         calls: usize = 0,

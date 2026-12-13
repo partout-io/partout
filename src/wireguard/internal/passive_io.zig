@@ -211,7 +211,7 @@ pub const PassiveIO = struct {
         if (reporter) |value| value.report(value.ctx);
     }
 
-    fn onReceive(raw: ?*anyopaque, bytes: [*c]const u8, length: usize, source: [*c]const net.SocketAddress, code: i32) callconv(.c) bool {
+    fn onReceive(raw: ?*anyopaque, bytes: []const u8, source: ?*const net.SocketAddress, code: i32) bool {
         const side: *Side = @ptrCast(@alignCast(raw.?));
         const self = side.owner;
         self.lock.lock();
@@ -227,12 +227,12 @@ pub const PassiveIO = struct {
             self.fail();
             return false;
         }
-        const address = if (source == null) std.mem.zeroes(net.SocketAddress) else source[0];
+        const address = if (source) |addr| addr.* else std.mem.zeroes(net.SocketAddress);
         if (side.readers.head) |reader| {
             const output = &reader.packets[reader.completed];
             // Consume an oversized datagram without delivering truncated input.
             // Finish this wait just as the queued read path does on a drop.
-            if (!copyPacket(output, bytes[0..length], address)) {
+            if (!copyPacket(output, bytes, address)) {
                 _ = side.readers.take();
                 reader.interrupted = true;
             } else {
@@ -248,7 +248,7 @@ pub const PassiveIO = struct {
             self.lock.unlock();
             return true;
         }
-        side.enqueue(self.allocator, bytes[0..length], address) catch {
+        side.enqueue(self.allocator, bytes, address) catch {
             self.lock.unlock();
             self.fail();
             return false;
@@ -325,7 +325,7 @@ pub const PassiveIO = struct {
         }
 
         pub fn receive(self: *PassiveIO, tag: net.Side, bytes: []const u8, source: ?*const net.SocketAddress, code: i32) bool {
-            return onReceive(self.sideFor(tag), bytes.ptr, bytes.len, source, code);
+            return onReceive(self.sideFor(tag), bytes, source, code);
         }
 
         pub fn pendingReads(self: *PassiveIO, tag: net.Side) usize {
@@ -371,7 +371,9 @@ pub const PassiveIO = struct {
                 .tun => c.WG_IO_AGAIN,
             } };
         self.writes.unlock();
-        if (result.status == c.WG_IO_AGAIN) result.status = self.waitForRetry();
+        if (result.status == c.WG_IO_AGAIN) {
+            result.status = if (callback_transport != null) self.waitForWrite(tag) else self.waitForTun();
+        }
         if (result.fatal) self.fail();
         return self.completeRequest(request, result);
     }
@@ -396,7 +398,17 @@ pub const PassiveIO = struct {
         return result;
     }
 
-    fn waitForRetry(self: *PassiveIO) i32 {
+    fn waitForWrite(self: *PassiveIO, tag: net.Side) i32 {
+        self.lock.lock();
+        defer self.lock.unlock();
+        while (!self.closed) {
+            const current = self.sideFor(tag).transport orelse break;
+            if (!current.waitForWrite(&self.lock, &self.ready)) break;
+        }
+        return if (self.closed) c.WG_IO_CLOSED else c.WG_IO_AGAIN;
+    }
+
+    fn waitForTun(self: *PassiveIO) i32 {
         self.lock.lock();
         defer self.lock.unlock();
         if (!self.closed)

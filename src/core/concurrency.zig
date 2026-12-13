@@ -19,7 +19,7 @@ const std = @import("std");
 /// unlocked and has no contenders before calling `deinit`.
 pub const Mutex = switch (builtin.os.tag) {
     .windows => WindowsMutex,
-    else => PosixMutex,
+    else => POSIXMutex,
 };
 
 /// Condition variable paired with `Mutex`.
@@ -30,7 +30,7 @@ pub const Mutex = switch (builtin.os.tag) {
 /// either because it was signalled or because that deadline may have elapsed.
 pub const Condition = switch (builtin.os.tag) {
     .windows => WindowsCondition,
-    else => PosixCondition,
+    else => POSIXCondition,
 };
 
 /// Counts externally synchronized work and allows a caller to wait for it to
@@ -627,14 +627,14 @@ pub const RunAfter = struct {
 };
 
 /// POSIX implementation of `Mutex` using `pthread_mutex_t`.
-const PosixMutex = struct {
+const POSIXMutex = struct {
     /// Native mutex storage, statically initialized for zero-cost construction.
     raw: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
 
     /// Acquires exclusive ownership, blocking until the mutex is available.
     ///
     /// Relocking from the owning thread is unsupported.
-    pub fn lock(self: *PosixMutex) void {
+    pub fn lock(self: *POSIXMutex) void {
         switch (std.c.pthread_mutex_lock(&self.raw)) {
             .SUCCESS => {},
             else => @panic("pthread_mutex_lock failed"),
@@ -644,7 +644,7 @@ const PosixMutex = struct {
     /// Releases exclusive ownership.
     ///
     /// The calling thread must currently own the mutex.
-    pub fn unlock(self: *PosixMutex) void {
+    pub fn unlock(self: *POSIXMutex) void {
         switch (std.c.pthread_mutex_unlock(&self.raw)) {
             .SUCCESS => {},
             else => @panic("pthread_mutex_unlock failed"),
@@ -654,7 +654,7 @@ const PosixMutex = struct {
     /// Destroys the native mutex.
     ///
     /// The mutex must be unlocked and have no waiting threads.
-    pub fn deinit(self: *PosixMutex) void {
+    pub fn deinit(self: *POSIXMutex) void {
         switch (std.c.pthread_mutex_destroy(&self.raw)) {
             .SUCCESS => {},
             else => @panic("pthread_mutex_destroy failed"),
@@ -663,7 +663,7 @@ const PosixMutex = struct {
 };
 
 /// POSIX implementation of `Condition` using `pthread_cond_t`.
-const PosixCondition = struct {
+const POSIXCondition = struct {
     /// Native condition-variable storage, statically initialized.
     raw: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
 
@@ -671,7 +671,7 @@ const PosixCondition = struct {
     ///
     /// The caller must own `mutex` and must recheck its predicate after this
     /// function returns.
-    pub fn wait(self: *PosixCondition, mutex: *Mutex) void {
+    pub fn wait(self: *POSIXCondition, mutex: *Mutex) void {
         switch (std.c.pthread_cond_wait(&self.raw, &mutex.raw)) {
             .SUCCESS => {},
             else => @panic("pthread_cond_wait failed"),
@@ -685,7 +685,7 @@ const PosixCondition = struct {
     /// kernel accounts for system suspend. The caller must recheck both its
     /// predicate and the continuous clock after this function returns.
     pub fn waitUntil(
-        self: *PosixCondition,
+        self: *POSIXCondition,
         mutex: *Mutex,
         deadline_ns: u64,
     ) void {
@@ -706,7 +706,7 @@ const PosixCondition = struct {
     /// Wakes every thread currently waiting on this condition variable.
     ///
     /// Waiters still serialize on their associated mutex before returning.
-    pub fn broadcast(self: *PosixCondition) void {
+    pub fn broadcast(self: *POSIXCondition) void {
         switch (std.c.pthread_cond_broadcast(&self.raw)) {
             .SUCCESS => {},
             else => @panic("pthread_cond_broadcast failed"),
@@ -716,7 +716,7 @@ const PosixCondition = struct {
     /// Destroys the native condition variable.
     ///
     /// No thread may still be waiting on it.
-    pub fn deinit(self: *PosixCondition) void {
+    pub fn deinit(self: *POSIXCondition) void {
         switch (std.c.pthread_cond_destroy(&self.raw)) {
             .SUCCESS => {},
             else => @panic("pthread_cond_destroy failed"),

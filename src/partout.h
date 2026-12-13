@@ -50,8 +50,8 @@ typedef void (*partout_logger_cb)(void *ctx, int level, const partout_log_contex
 typedef struct {
     /* Maximum accepted severity (PartoutLogLevel*). Invalid values use Debug. */
     int level;
-    /* Controls redaction of sensitive data.
-     * FIXME: ### Runtimes must redact partout_log_append messages themselves. */
+    /* Controls redaction of sensitive data. Runtimes must redact partout_log_append
+     * messages themselves. */
     bool private_data;
     /* Copied UTF-8 format; NULL uses "%m". No trailing newline.
      * Tokens: %t local HH:mm:ss, %u Unix ms, %l level, %c context, %m message. */
@@ -199,8 +199,6 @@ typedef struct __partout_daemon_bindings {
     /* Optional cleanup, called on startup failure or daemon destruction.
      * Releases referenced resources, not this struct. */
     void (*release)(struct __partout_daemon_bindings *);
-    /* Required by the bundled WinRT runtime; custom runtimes must leave NULL. */
-    const struct partout_winrt_callbacks *winrt;
 } partout_daemon_bindings;
 
 /* Core daemon ABI. */
@@ -242,10 +240,6 @@ typedef struct {
 int partout_daemon_start(const partout_daemon_start_args *args);
 void partout_daemon_hold(void);
 void partout_daemon_stop(void);
-
-/* Internal WinRT transport/executor table; not installed with the SDK.
- * Consumers must not construct or replace it. */
-typedef struct partout_winrt_callbacks partout_winrt_callbacks;
 
 #ifdef __cplusplus
 }

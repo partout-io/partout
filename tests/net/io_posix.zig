@@ -223,7 +223,6 @@ test "POSIX readiness wait releases the ownership lock while waiting for UDP" {
 }
 
 test "callback TUN copies callbacks and owns context only after successful wrapping" {
-    if (source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         closes: usize = 0,
         writes: usize = 0,
