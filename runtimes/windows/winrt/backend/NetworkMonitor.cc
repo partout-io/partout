@@ -1,87 +1,129 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
+#include <winsock2.h>
+#include <ws2ipdef.h>
 #include "NetworkMonitor.h"
+#include <windows.h>
 #include <ipifcons.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <mutex>
-#include <optional>
 #include <utility>
 
 namespace {
-struct Candidate final {
-    uint32_t index = 0;
-    uint64_t cost = 0;
-
-    void Consider(uint32_t new_index, uint64_t new_cost) {
-        if (!index || new_cost < cost || (new_cost == cost && new_index < index)) {
-            index = new_index;
-            cost = new_cost;
-        }
+std::optional<uint64_t> DefaultRouteMetric(winrt::guid adapter,
+                                           const MIB_IPFORWARD_TABLE2 *routes) {
+    if (!routes) return std::nullopt;
+    std::optional<uint64_t> best;
+    for (ULONG i = 0; i < routes->NumEntries; ++i) {
+        const auto &route = routes->Table[i];
+        // Ignore more-specific routes, including the VPN's split default /1s.
+        if (route.DestinationPrefix.PrefixLength != 0 || route.ValidLifetime == 0) continue;
+        GUID id{};
+        if (ConvertInterfaceLuidToGuid(&route.InterfaceLuid, &id) != NO_ERROR ||
+            winrt::guid{id} != adapter)
+            continue;
+        MIB_IPINTERFACE_ROW ip_interface{};
+        InitializeIpInterfaceEntry(&ip_interface);
+        ip_interface.Family = route.DestinationPrefix.Prefix.si_family;
+        ip_interface.InterfaceLuid = route.InterfaceLuid;
+        if (GetIpInterfaceEntry(&ip_interface) != NO_ERROR || !ip_interface.Connected) continue;
+        const uint64_t metric = uint64_t{route.Metric} + ip_interface.Metric;
+        if (!best || metric < *best) best = metric;
     }
-};
+    return best;
+}
 } // namespace
 
 namespace Partout {
-NetworkMonitor::Path NetworkMonitor::SelectPhysical(
-    const MIB_IPINTERFACE_ROW *interfaces, size_t interface_count,
-    const MIB_IPFORWARD_ROW2 *routes, size_t route_count
-) {
-    Candidate ipv4, ipv6, lan4, lan6;
-    for (size_t i = 0; i < interface_count; ++i) {
-        const auto &ip = interfaces[i];
-        if (!ip.Connected || (ip.Family != AF_INET && ip.Family != AF_INET6)) continue;
-        const auto type = ip.InterfaceLuid.Info.IfType;
-        if (type != IF_TYPE_ETHERNET_CSMACD && type != IF_TYPE_IEEE80211 &&
-            type != IF_TYPE_WWANPP && type != IF_TYPE_WWANPP2) continue;
+bool NetworkMonitor::Preference::IsBetterThan(const NetworkMonitor::Preference &other) const {
+    if (metric == other.metric) return connectivity > other.connectivity;
+    return metric && (!other.metric || *metric < *other.metric);
+}
 
-        // A connected LAN can reach a local server without a default gateway.
-        // Rank it after every usable default, ignoring the VPN's split /1 routes.
-        auto &best = ip.Family == AF_INET ? ipv4 : ipv6;
-        auto &lan = ip.Family == AF_INET ? lan4 : lan6;
-        lan.Consider(ip.InterfaceIndex, ip.Metric);
-        for (size_t j = 0; j < route_count; ++j) {
-            const auto &route = routes[j];
-            if (route.InterfaceIndex != ip.InterfaceIndex || route.DestinationPrefix.Prefix.si_family != ip.Family ||
-                route.DestinationPrefix.PrefixLength || !route.ValidLifetime) continue;
-            best.Consider(ip.InterfaceIndex, uint64_t{ip.Metric} + route.Metric);
+// A missing preference excludes an unusable profile from selection.
+std::optional<size_t>
+NetworkMonitor::SelectPhysical(
+    size_t count, const std::function<std::optional<NetworkMonitor::Preference>(size_t)> &preference
+) {
+    std::optional<size_t> selected;
+    NetworkMonitor::Preference best{};
+    for (size_t i = 0; i < count; ++i) {
+        const auto candidate = preference(i);
+        if (!candidate) continue;
+        if (!selected || candidate->IsBetterThan(best)) {
+            selected = i;
+            best = *candidate;
         }
     }
-    return {ipv4.index ? ipv4.index : lan4.index, ipv6.index ? ipv6.index : lan6.index};
+    return selected;
 }
 
-NetworkMonitor::Path NetworkMonitor::PhysicalPath() {
-    MIB_IPINTERFACE_TABLE *interfaces = nullptr;
-    auto status = GetIpInterfaceTable(AF_UNSPEC, &interfaces);
-    if (status == ERROR_NOT_FOUND) return {};
-    if (status != NO_ERROR) throw winrt::hresult_error(HRESULT_FROM_WIN32(status));
-    const std::unique_ptr<MIB_IPINTERFACE_TABLE, decltype(&FreeMibTable)> owned_interfaces(interfaces, FreeMibTable);
-
-    MIB_IPFORWARD_TABLE2 *routes = nullptr;
-    status = GetIpForwardTable2(AF_UNSPEC, &routes);
-    if (status != NO_ERROR && status != ERROR_NOT_FOUND) throw winrt::hresult_error(HRESULT_FROM_WIN32(status));
-    const std::unique_ptr<MIB_IPFORWARD_TABLE2, decltype(&FreeMibTable)> owned_routes(routes, FreeMibTable);
-    return SelectPhysical(
-        interfaces->Table, interfaces->NumEntries,
-        routes ? routes->Table : nullptr, routes ? routes->NumEntries : 0
-    );
+bool NetworkMonitor::Path::Update(winrt::guid id, bool available) {
+    if (initialized && available == reachable && id == adapter) return false;
+    initialized = true;
+    reachable = available;
+    adapter = id;
+    return true;
 }
 
-struct NetworkMonitor::State final {
+// Exclude the VPN interface itself when Windows reports it as the preferred path.
+winrt::Windows::Networking::Connectivity::ConnectionProfile NetworkMonitor::PhysicalProfile() {
+    using namespace winrt::Windows::Networking::Connectivity;
+    const auto usable = [](ConnectionProfile const &profile) {
+        if (!profile || !profile.NetworkAdapter()) return false;
+        const auto type = profile.NetworkAdapter().IanaInterfaceType();
+        // WLAN and WWAN have dedicated profile flags; accept these three
+        // physical network kinds.
+        // Local access is sufficient: the remote endpoint may be on the LAN.
+        return (type == IF_TYPE_ETHERNET_CSMACD || profile.IsWlanConnectionProfile() ||
+                profile.IsWwanConnectionProfile()) &&
+               profile.GetNetworkConnectivityLevel() != NetworkConnectivityLevel::None;
+    };
+    const auto preferred = NetworkInformation::GetInternetConnectionProfile();
+    if (usable(preferred)) return preferred;
+    // The VPN may mask the preferred physical profile. Compare physical default
+    // route costs rather than enumeration order when several remain connected.
+    MIB_IPFORWARD_TABLE2 *raw_routes = nullptr;
+    const auto result = GetIpForwardTable2(AF_UNSPEC, &raw_routes);
+    const std::unique_ptr<MIB_IPFORWARD_TABLE2, decltype(&FreeMibTable)> routes(raw_routes,
+                                                                                FreeMibTable);
+    if (result != NO_ERROR) throw winrt::hresult_error(HRESULT_FROM_WIN32(result));
+    const auto profiles = NetworkInformation::GetConnectionProfiles();
+    const auto selected =
+        NetworkMonitor::SelectPhysical(profiles.Size(), [&](size_t i) -> std::optional<NetworkMonitor::Preference> {
+            const auto profile = profiles.GetAt(static_cast<uint32_t>(i));
+            if (!usable(profile)) return std::nullopt;
+            return NetworkMonitor::Preference{
+                static_cast<uint32_t>(profile.GetNetworkConnectivityLevel()),
+                DefaultRouteMetric(profile.NetworkAdapter().NetworkAdapterId(), routes.get())};
+        });
+    return selected ? profiles.GetAt(static_cast<uint32_t>(*selected)) : ConnectionProfile{nullptr};
+}
+
+struct NetworkMonitor::State {
     std::mutex mutex;
     std::function<void(bool, bool)> notify;
-    std::optional<Path> path;
+    NetworkMonitor::Path path;
 
     void Refresh() noexcept {
         try {
             std::lock_guard lock(mutex);
             if (!notify) return;
-            const auto current = PhysicalPath();
-            if (path && *path == current) return;
-            const bool changed = path.has_value();
-            path = current;
+            const auto profile = NetworkMonitor::PhysicalProfile();
+            const bool available = bool(profile);
+            // Use an empty adapter ID for the offline state so repeated offline
+            // notifications compare equal, just like repeated adapter notifications.
+            const auto id = available ? profile.NetworkAdapter().NetworkAdapterId() : winrt::guid{};
+            // The first snapshot establishes reachability without requesting a
+            // path refresh. Later distinct snapshots describe actual transitions.
+            const bool changed = path.initialized;
+            if (!path.Update(id, available)) return;
             // Delegate removal takes this same lock, draining borrowed contexts.
-            notify(current.ipv4 || current.ipv6, changed);
+            notify(available, changed);
         } catch (...) {
-            // Transient route-query failures must not escape a system callback.
+            // Transient profile-query failures must not escape a system callback.
         }
     }
 };

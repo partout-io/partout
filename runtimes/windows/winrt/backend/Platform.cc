@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include "../../SocketPolicy.h"
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
 #include <system_error>
 #include "NetworkMonitor.h"
 #include "Platform.h"
@@ -8,6 +10,15 @@
 #include <partout/Log.h>
 
 namespace {
+// Only bind families available on the profile chosen by NetworkMonitor.
+DWORD InterfaceIndex(NET_LUID adapter, ADDRESS_FAMILY family) {
+    MIB_IPINTERFACE_ROW row{};
+    InitializeIpInterfaceEntry(&row);
+    row.InterfaceLuid = adapter;
+    row.Family = family;
+    return GetIpInterfaceEntry(&row) == NO_ERROR && row.Connected ? row.InterfaceIndex : 0;
+}
+
 const partout_tun_callbacks TunCallbacks{
     .read = [](void *ctx, uint8_t *dst, size_t len) {
         return static_cast<Partout::Tun *>(ctx)->Read(dst, len);
@@ -81,9 +92,15 @@ partout_controller_functions ControllerFunctions() {
         try {
             if (!count) return true;
             if (!sockets) return false;
-            const auto path = NetworkMonitor::PhysicalPath();
-            Log::AppendDebug("Partout: physical interface indices: IPv4=%u, IPv6=%u", path.ipv4, path.ipv6);
-            return Winsock::ConfigureSockets(sockets, count, path.ipv4, path.ipv6);
+            const auto profile = NetworkMonitor::PhysicalProfile();
+            if (!profile) return false;
+            const GUID id = profile.NetworkAdapter().NetworkAdapterId();
+            NET_LUID adapter{};
+            if (ConvertInterfaceGuidToLuid(&id, &adapter) != NO_ERROR) return false;
+            const auto ipv4 = InterfaceIndex(adapter, AF_INET);
+            const auto ipv6 = InterfaceIndex(adapter, AF_INET6);
+            Log::AppendDebug("Partout: physical interface indices: IPv4=%lu, IPv6=%lu", ipv4, ipv6);
+            return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
         } catch (const std::system_error &error) {
             Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
             return false;
