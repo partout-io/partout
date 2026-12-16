@@ -39,32 +39,61 @@ test "write queue owns packet copies" {
     try expectPending(&queue, &.{ 1, 2, 3 }, 0);
 }
 
-test "write queue rolls back a failed batch" {
-    for (0..4) |fail_index| {
-        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{
-            .fail_index = fail_index,
-        });
-        var queue = WriteQueue.init(failing.allocator());
-        defer queue.deinit();
+const burst: [32][]const u8 = @splat("packet");
+const oversized: [4096]u8 = @splat(42);
 
-        try std.testing.expectError(error.OutOfMemory, queue.append(&.{ "one", "two" }, null));
-        try std.testing.expect(queue.pending() == null);
-    }
-}
-
-test "write queue preserves existing partial state after append failure" {
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{
-        .fail_index = 4,
-    });
+test "write queue reuses grown storage without allocating" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var queue = WriteQueue.init(failing.allocator());
     defer queue.deinit();
 
-    try queue.append(&.{"head"}, null);
-    try std.testing.expect(!queue.advance(2));
-    try std.testing.expectError(error.OutOfMemory, queue.append(&.{ "one", "two" }, null));
-    try expectPending(&queue, "head", 2);
-    try std.testing.expect(queue.advance(2));
-    try std.testing.expect(queue.pending() == null);
+    for (0..3) |_| {
+        try queue.append(&burst, null);
+        for (burst) |packet| {
+            try expectPending(&queue, packet, 0);
+            try std.testing.expect(queue.advance(packet.len));
+        }
+        try std.testing.expect(queue.pending() == null);
+        failing.fail_index = failing.alloc_index;
+    }
+}
+
+test "write queue retains oversized buffers and resets destinations" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var queue = WriteQueue.init(failing.allocator());
+    defer queue.deinit();
+
+    try queue.append(&.{&oversized}, std.mem.zeroes(io.SocketAddress));
+    try std.testing.expect(queue.advance(oversized.len));
+    failing.fail_index = failing.alloc_index;
+    try queue.append(&.{oversized[0..3000]}, null);
+    try expectPending(&queue, oversized[0..3000], 0);
+    try std.testing.expect(queue.pending().?.address == null);
+}
+
+test "write queue rolls back failed growth with or without a partial head" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, checkRollback, .{false});
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, checkRollback, .{true});
+}
+
+fn checkRollback(allocator: std.mem.Allocator, partial: bool) !void {
+    var queue = WriteQueue.init(allocator);
+    defer queue.deinit();
+    if (partial) {
+        try queue.append(&.{"head"}, null);
+        try std.testing.expect(!queue.advance(2));
+    }
+
+    var batch = burst;
+    batch[batch.len - 1] = &oversized;
+    queue.append(&batch, std.mem.zeroes(io.SocketAddress)) catch |err| {
+        if (partial) {
+            try expectPending(&queue, "head", 2);
+            try std.testing.expect(queue.advance(2));
+        }
+        try std.testing.expect(queue.pending() == null);
+        return err;
+    };
 }
 
 test "write queue accepts empty batches and packets" {
@@ -86,7 +115,7 @@ fn expectPending(queue: *const WriteQueue, data: []const u8, offset: usize) !voi
     try std.testing.expectEqual(offset, pending.offset);
 }
 
-test "write queue owns UDP payloads and destinations and rolls back failed batches" {
+test "write queue owns UDP payloads and destinations" {
     var address = std.mem.zeroes(io.SocketAddress);
     address.family = 6;
     address.scope_id = 7;
@@ -101,11 +130,4 @@ test "write queue owns UDP payloads and destinations and rolls back failed batch
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, queue.pending().?.data);
     try std.testing.expectEqual(@as(u16, 12345), queue.pending().?.address.?.port);
     try std.testing.expectEqual(@as(u32, 7), queue.pending().?.address.?.scope_id);
-    for (0..4) |index| {
-        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = index });
-        var batch = WriteQueue.init(failing.allocator());
-        defer batch.deinit();
-        try std.testing.expectError(error.OutOfMemory, batch.append(&.{ packets[0].payload, packets[0].payload }, packets[0].address));
-        try std.testing.expect(batch.pending() == null);
-    }
 }

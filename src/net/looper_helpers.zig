@@ -89,14 +89,24 @@ pub const PendingWrite = struct {
 /// A node in `WriteQueue`.
 const WriteNode = struct {
     address: ?io.SocketAddress = null,
-    data: []u8,
+    storage: [2048]u8 = undefined,
+    large: []u8 = &.{},
+    data: []u8 = undefined,
     next: ?*WriteNode = null,
 };
 
 /// Owned FIFO of packet buffers with partial consumption of the head packet.
 /// The queue is not thread-safe; callers must synchronize access.
 pub const WriteQueue = struct {
+    // Allocate common packet buffers in blocks on first use and as demand grows.
+    const Block = struct {
+        nodes: [8]WriteNode,
+        next: ?*Block,
+    };
+
     allocator: std.mem.Allocator,
+    blocks: ?*Block = null,
+    available: ?*WriteNode = null,
 
     // Owned FIFO and partial head progress.
     packets: core.Fifo(WriteNode) = .{},
@@ -107,8 +117,12 @@ pub const WriteQueue = struct {
     }
 
     pub fn deinit(self: *WriteQueue) void {
-        destroyList(self.allocator, self.packets.takeAll());
-        self.offset = 0;
+        while (self.blocks) |block| {
+            self.blocks = block.next;
+            for (&block.nodes) |*node| self.allocator.free(node.large);
+            self.allocator.destroy(block);
+        }
+        self.* = init(self.allocator);
     }
 
     /// Copies and appends the entire packet batch, or leaves the queue unchanged.
@@ -118,13 +132,25 @@ pub const WriteQueue = struct {
         destination: ?io.SocketAddress,
     ) std.mem.Allocator.Error!void {
         var batch = core.Fifo(WriteNode){};
-        errdefer destroyList(self.allocator, batch.takeAll());
+        errdefer {
+            while (batch.take()) |node| self.recycle(node);
+        }
 
         for (packets) |packet| {
-            const copy = try self.allocator.dupe(u8, packet);
-            errdefer self.allocator.free(copy);
-            const node = try self.allocator.create(WriteNode);
-            node.* = .{ .data = copy, .address = destination };
+            const node = try self.acquire();
+            errdefer self.recycle(node);
+            if (packet.len <= node.storage.len) {
+                node.data = node.storage[0..packet.len];
+            } else {
+                if (packet.len > node.large.len) {
+                    const buffer = try self.allocator.alloc(u8, packet.len);
+                    self.allocator.free(node.large);
+                    node.large = buffer;
+                }
+                node.data = node.large[0..packet.len];
+            }
+            @memcpy(node.data, packet);
+            node.address = destination;
             batch.append(node);
         }
         self.packets.appendQueue(&batch);
@@ -156,18 +182,25 @@ pub const WriteQueue = struct {
 
         _ = self.packets.take();
         self.offset = 0;
-        self.allocator.free(first.data);
-        self.allocator.destroy(first);
+        self.recycle(first);
         return true;
     }
 
-    fn destroyList(allocator: std.mem.Allocator, head: ?*WriteNode) void {
-        var current = head;
-        while (current) |node| {
-            const next = node.next;
-            allocator.free(node.data);
-            allocator.destroy(node);
-            current = next;
+    fn acquire(self: *WriteQueue) std.mem.Allocator.Error!*WriteNode {
+        if (self.available) |node| {
+            self.available = node.next;
+            return node;
         }
+        const block = try self.allocator.create(Block);
+        block.next = self.blocks;
+        self.blocks = block;
+        for (&block.nodes) |*node| node.* = .{};
+        for (block.nodes[1..]) |*node| self.recycle(node);
+        return &block.nodes[0];
+    }
+
+    fn recycle(self: *WriteQueue, node: *WriteNode) void {
+        node.next = self.available;
+        self.available = node;
     }
 };
