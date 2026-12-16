@@ -144,3 +144,22 @@ test "Winsock reports a refused TCP connection instead of timing out" {
     }
     try std.testing.expectEqual(@as(c_int, io_c.WSAECONNREFUSED), io_c.pp_socket_last_error_binding());
 }
+
+test "portable socket configuration receives the descriptor and optional reachability" {
+    const Probe = struct {
+        fd: ?io_c.pp_socket_fd = null,
+        fn configure(raw: ?*anyopaque, fd: io_c.pp_socket_fd, info: [*c]const io_c.pp_reachability) callconv(.c) bool {
+            const self: *@This() = @ptrCast(@alignCast(raw orelse return false));
+            if (info == null or !info.*.reachable) return false;
+            self.fd = fd;
+            return true;
+        }
+    };
+    var probe = Probe{};
+    var options = io_c.pp_socket_open_options{ .unconnected = true, .configure = Probe.configure, .configure_ctx = &probe };
+    try std.testing.expect(io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoUDP, 0, &options) == null);
+    options.reachability = &.{ .reachable = true };
+    const socket = io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoUDP, 0, &options) orelse return error.SocketFailed;
+    defer io_c.pp_socket_free(socket);
+    try std.testing.expectEqual(io_c.pp_socket_get_fd(socket), probe.fd orelse return error.MissingDescriptor);
+}
