@@ -16,7 +16,6 @@ const ffi = @import("../c/exports.zig");
 const core = @import("../core/exports.zig");
 const helpers = @import("looper_helpers.zig");
 const io = @import("io.zig");
-const io_posix = @import("io_posix.zig");
 const io_c = ffi.io;
 const log = core.logging;
 
@@ -178,9 +177,7 @@ pub const Looper = struct {
         if (buffer_size == 0 or self.options.max_read_count == 0 or self.options.max_read_size == 0) return error.InvalidBuffers;
         const slot = &self.attachments[@backingInt(side)];
         if (slot.* != null) return error.SideAlreadyAttached;
-        const descriptor = switch (arguments.pair) {
-            inline else => |value| value,
-        };
+        const descriptor = arguments.pair.unwrap();
         if (!io_c.pp_fd_is_valid(descriptor.fd)) {
             log.write(.err, "Looper.attach: Invalid descriptor");
             return error.MuxFailure;
@@ -374,7 +371,7 @@ pub const Looper = struct {
     const Attachment = struct {
         side: io.Side,
         fd: io.FileDescriptor,
-        native_io: io_posix.POSIXInterface,
+        native_io: io.NativeInterface,
         on_read: ?helpers.OnRead,
         on_failure: ?helpers.OnFailure,
         read_bytes: []u8,
@@ -388,7 +385,7 @@ pub const Looper = struct {
         read_retry: ?u64 = null,
         write_retry: ?u64 = null,
 
-        fn create(allocator: std.mem.Allocator, side: io.Side, descriptor: io_posix.POSIXDescriptor, arguments: AttachArguments, max_read_count: usize, buffer_size: usize) std.mem.Allocator.Error!*Attachment {
+        fn create(allocator: std.mem.Allocator, side: io.Side, descriptor: io.NativeDescriptor, arguments: AttachArguments, max_read_count: usize, buffer_size: usize) std.mem.Allocator.Error!*Attachment {
             // Keep each side's pool within 1 MiB, with at least one full-size packet.
             const count = @min(max_read_count, @max(1, 1024 * 1024 / buffer_size));
             const size = std.math.mul(usize, count, buffer_size) catch return error.OutOfMemory;

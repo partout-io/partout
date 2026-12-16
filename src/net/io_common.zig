@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 //! Shared packets, buffers, reachability, sides, and errors for socket and TUN I/O.
-//! Platform-specific descriptors, options, and wrappers belong to the backends
-//! selected by `io.zig`. This module does not import either backend.
+//! Native descriptors and wrappers live in `io.zig`.
 
 const std = @import("std");
 
