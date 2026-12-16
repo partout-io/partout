@@ -18,8 +18,8 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
         SetLastError(ERROR_INVALID_PARAMETER);
         return -1;
     }
-    std::lock_guard lock(state_.write_mutex);
-    if (stopped_) {
+    std::lock_guard lock(state_.write_mutex_);
+    if (state_.queue_.lock() != queue_) {
         SetLastError(ERROR_OPERATION_ABORTED);
         return -1;
     }
@@ -52,14 +52,6 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
         return -1;
     }
     return static_cast<int>(length);
-}
-
-Tun::Tun(State &state) : state_(state) {}
-
-Tun::~Tun() noexcept {
-    std::lock_guard lock(state_.receive_mutex);
-    // An older handle may be freed after Open publishes its replacement.
-    if (state_.tun == this) state_.tun = nullptr;
 }
 
 } // namespace Partout

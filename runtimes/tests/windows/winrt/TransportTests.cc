@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
 #include "backend/Platform.h"
-#include "backend/ReceiveQueue.h"
+#include "backend/Tun.h"
 #include <array>
 #include <cassert>
 #include <memory>
@@ -49,6 +49,38 @@ void QueueBounds() {
     assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_TIMEOUT);
 }
 
+void ReplaceTun() {
+    Partout::Tun::State state{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
+    auto first = std::make_unique<Partout::Tun>(state);
+    assert(!state.CurrentQueue());
+    first->Activate();
+    auto batch = state.CurrentQueue();
+    assert(batch && batch->Handle() == first->Handle());
+
+    Partout::Tun next(state);
+    next.Activate();
+    uint8_t byte = 42;
+    assert(first->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
+    first.reset();
+    // An in-flight batch can finish after replacement without waking the new TUN.
+    batch->Push(&byte, 1);
+    assert(WaitForSingleObject(next.Handle(), 0) == WAIT_TIMEOUT);
+    assert(next.Read(&byte, 1) == PartoutIOWouldBlock);
+    assert(state.CurrentQueue()->Handle() == next.Handle());
+    state.CurrentQueue()->Push(&byte, 1);
+    assert(next.Read(&byte, 1) == 1 && byte == 42);
+
+    state.SetQueue(nullptr);
+    assert(!state.CurrentQueue());
+    assert(next.Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
+    {
+        Partout::Tun reopened(state);
+        reopened.Activate();
+        assert(state.CurrentQueue()->Handle() == reopened.Handle());
+    }
+    assert(!state.CurrentQueue());
+}
+
 void SocketPolicy() {
     const auto configure = Partout::ControllerFunctions().configure_sockets;
     assert(configure(nullptr, nullptr, nullptr, 0));
@@ -64,5 +96,6 @@ void SocketPolicy() {
 int main() {
     ReceivePackets();
     QueueBounds();
+    ReplaceTun();
     SocketPolicy();
 }

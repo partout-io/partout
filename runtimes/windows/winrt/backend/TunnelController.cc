@@ -8,7 +8,6 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <chrono>
-#include <mutex>
 #include <utility>
 
 using namespace winrt;
@@ -75,19 +74,12 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
     }
-    std::lock_guard lock(state_.receive_mutex);
-    state_.tun = tun.get();
+    tun->Activate();
     return tun;
 }
 
 void TunnelController::Close() noexcept {
-    {
-        std::lock_guard lock(state_.receive_mutex);
-        if (auto tun = std::exchange(state_.tun, nullptr)) {
-            tun->stopped_ = true;
-        }
-    }
-    std::lock_guard lock(state_.write_mutex);
+    state_.SetQueue(nullptr);
     if (std::exchange(started_, false)) {
         try {
             state_.channel.Stop();
@@ -105,10 +97,10 @@ void TunnelController::Close() noexcept {
 }
 
 void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
+    // Pin one queue for the entire batch, even if Open replaces it mid-callback.
+    const auto queue = state_.CurrentQueue();
+    if (!queue) return;
     const auto count = packets.Size();
-    std::lock_guard lock(state_.receive_mutex);
-    const auto tun = state_.tun;
-    if (!tun) return;
     // VpnPacketBufferList's iterable view may be empty despite a nonzero Size.
     // Rotate through the native list, restoring ownership before invoking user code.
     // Windows reclaims these input buffers when the plugin callback returns.
@@ -116,7 +108,7 @@ void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
         const auto packet = packets.RemoveAtBegin();
         packets.Append(packet);
         const auto buffer = packet.Buffer();
-        tun->queue_.Push(buffer.data(), buffer.Length());
+        queue->Push(buffer.data(), buffer.Length());
     }
 }
 } // namespace Partout
