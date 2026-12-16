@@ -58,6 +58,7 @@ pub const net_io = @import("net/io.zig");
 pub const net_io_posix = io_posix_module;
 pub const net_looper_posix = looper_posix_module;
 pub const net_looper = @import("net/looper.zig");
+pub const net_looper_helpers = @import("net/looper_helpers.zig");
 pub const net_sandbox = @import("net/sandbox.zig");
 pub const net_platform = @import("net/platform.zig");
 pub const net_resolver = @import("net/resolver.zig");

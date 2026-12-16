@@ -6,7 +6,7 @@ const source = @import("source");
 const ffi = source.ffi;
 const io_c = ffi.io;
 const Looper = source.net_looper_posix.POSIXLooper;
-const helpers = source.net_looper.testing_helpers;
+const helpers = source.net_looper_helpers;
 const io = source.net_io;
 const allocator = std.testing.allocator;
 
