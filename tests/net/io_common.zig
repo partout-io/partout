@@ -14,14 +14,13 @@ fn failWait(_: io_c.pp_fd, _: bool, _: io_c.pp_fd) callconv(.c) c_int {
 
 test "waiter returns a named failure and completes cleanup" {
     var waiter = Waiter.init() orelse return error.MuxCreationFailed;
-    waiter.test_wait_once = failWait;
     defer waiter.deinit();
     var lock: source.core.Mutex = .{};
     defer lock.deinit();
     lock.lock();
     defer lock.unlock();
 
-    try std.testing.expectError(error.WaitFailed, waiter.wait(null, false, &lock));
+    try std.testing.expectError(error.WaitFailed, waiter.waitWith(null, false, &lock, failWait));
     try std.testing.expectEqual(@as(usize, 0), waiter.pending);
 }
 
@@ -65,11 +64,11 @@ const WakeRegression = struct {
         fn run(self: *Request) void {
             self.lock.lock();
             defer self.lock.unlock();
-            self.result = self.waiter.wait(null, self.writing, self.lock) catch {
+            self.result = self.waiter.waitWith(null, self.writing, self.lock, waitOnce) catch {
                 self.failed = true;
                 return;
             };
-            if (self.retry) self.result = self.waiter.wait(null, false, self.lock) catch {
+            if (self.retry) self.result = self.waiter.waitWith(null, false, self.lock, waitOnce) catch {
                 self.failed = true;
                 return;
             };
@@ -95,7 +94,6 @@ test "waiter retries cannot retain a shared wake while original pollers drain" {
         WakeRegression.native_calls.store(0, .seq_cst);
         var waiter = Waiter.init() orelse return error.MuxCreationFailed;
         defer if (waiter.mux != null) waiter.deinit();
-        waiter.test_wait_once = WakeRegression.waitOnce;
         var lock: source.core.Mutex = .{};
         defer lock.deinit();
         var retrying = WakeRegression.Request{ .waiter = &waiter, .lock = &lock, .retry = true };

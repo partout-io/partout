@@ -7,7 +7,6 @@
 //! selected by `io.zig`. This module does not import either backend.
 
 const std = @import("std");
-const builtin = @import("builtin");
 
 const io_mod = @This();
 const core = @import("../core/exports.zig");
@@ -127,7 +126,6 @@ pub const Waiter = struct {
     pollers: core.Drainer = .{},
     waking: bool = false,
     released: bool = false,
-    test_wait_once: if (builtin.is_test) ?*const fn (io_c.pp_fd, bool, io_c.pp_fd) callconv(.c) c_int else void = if (builtin.is_test) null else {},
 
     pub fn init() ?Waiter {
         return .{ .mux = io_c.pp_mux_create(1) orelse return null };
@@ -159,6 +157,11 @@ pub const Waiter = struct {
     /// an outstanding wake waits for its original pollers to drain, then returns
     /// false so the owner can recheck descriptors replaced during that wake.
     pub fn wait(self: *Waiter, fd: ?io_c.pp_fd, writing: bool, lock: *core.Mutex) Waiter.Error!bool {
+        return self.waitWith(fd, writing, lock, io_c.pp_mux_wait_once);
+    }
+
+    /// The poll function runs without the lock and follows pp_mux_wait_once's return convention.
+    pub fn waitWith(self: *Waiter, fd: ?io_c.pp_fd, writing: bool, lock: *core.Mutex, comptime poll: @TypeOf(io_c.pp_mux_wait_once)) Waiter.Error!bool {
         self.pending += 1;
         defer {
             self.pending -= 1;
@@ -181,8 +184,7 @@ pub const Waiter = struct {
         }
         lock.unlock();
         defer lock.lock();
-        const wait_once = if (builtin.is_test) self.test_wait_once orelse io_c.pp_mux_wait_once else io_c.pp_mux_wait_once;
-        const result = wait_once(fd orelse io_c.pp_fd_invalid(), writing, io_c.pp_mux_wake_descriptor(self.mux));
+        const result = poll(fd orelse io_c.pp_fd_invalid(), writing, io_c.pp_mux_wake_descriptor(self.mux));
         if (result < 0) return error.WaitFailed;
         return result > 0;
     }
