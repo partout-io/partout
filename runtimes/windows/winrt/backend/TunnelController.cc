@@ -8,6 +8,7 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <chrono>
+#include <mutex>
 #include <utility>
 
 using namespace winrt;
@@ -74,12 +75,12 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
     }
-    tun->Activate();
+    state_.SetTun(tun.get());
     return tun;
 }
 
 void TunnelController::Close() noexcept {
-    state_.SetQueue(nullptr);
+    state_.SetTun(nullptr);
     if (std::exchange(started_, false)) {
         try {
             state_.channel.Stop();
@@ -97,9 +98,9 @@ void TunnelController::Close() noexcept {
 }
 
 void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
-    // Pin one queue for the entire batch, even if Open replaces it mid-callback.
-    const auto queue = state_.CurrentQueue();
-    if (!queue) return;
+    std::lock_guard lock(state_.receive_mutex);
+    const auto tun = state_.tun;
+    if (!tun) return;
     const auto count = packets.Size();
     // VpnPacketBufferList's iterable view may be empty despite a nonzero Size.
     // Rotate through the native list, restoring ownership before invoking user code.
@@ -108,7 +109,7 @@ void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
         const auto packet = packets.RemoveAtBegin();
         packets.Append(packet);
         const auto buffer = packet.Buffer();
-        queue->Push(buffer.data(), buffer.Length());
+        tun->Push(buffer.data(), buffer.Length());
     }
 }
 } // namespace Partout

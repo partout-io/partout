@@ -13,13 +13,19 @@ using namespace winrt::Windows::Networking::Vpn;
 
 namespace Partout {
 
+Tun::~Tun() noexcept {
+    std::scoped_lock lock(state_.write_mutex, state_.receive_mutex);
+    // An older handle can outlive its replacement.
+    if (state_.tun == this) state_.tun = nullptr;
+}
+
 int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
     if (!bytes || !length || length > INT_MAX) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return -1;
     }
-    std::lock_guard lock(state_.write_mutex_);
-    if (state_.queue_.lock() != queue_) {
+    std::lock_guard lock(state_.write_mutex);
+    if (state_.tun != this) {
         SetLastError(ERROR_OPERATION_ABORTED);
         return -1;
     }

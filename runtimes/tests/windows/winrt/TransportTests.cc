@@ -5,7 +5,10 @@
 #include "backend/Tun.h"
 #include <array>
 #include <cassert>
+#include <chrono>
+#include <future>
 #include <memory>
+#include <mutex>
 
 namespace {
 void ReceivePackets() {
@@ -52,33 +55,43 @@ void QueueBounds() {
 void ReplaceTun() {
     Partout::Tun::State state{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
     auto first = std::make_unique<Partout::Tun>(state);
-    assert(!state.CurrentQueue());
-    first->Activate();
-    auto batch = state.CurrentQueue();
-    assert(batch && batch->Handle() == first->Handle());
-
-    Partout::Tun next(state);
-    next.Activate();
+    auto next = std::make_unique<Partout::Tun>(state);
+    assert(!state.tun);
+    state.SetTun(first.get());
     uint8_t byte = 42;
+
+    // Replacement must wait for the entire receive batch.
+    std::unique_lock batch(state.receive_mutex);
+    std::promise<void> started;
+    auto ready = started.get_future();
+    auto replacement = std::async(std::launch::async, [&] {
+        started.set_value();
+        state.SetTun(next.get());
+    });
+    ready.wait();
+    assert(replacement.wait_for(std::chrono::milliseconds(20)) == std::future_status::timeout);
+    state.tun->Push(&byte, 1);
+    batch.unlock();
+    replacement.get();
+    assert(first->Read(&byte, 1) == 1 && byte == 42);
     assert(first->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     first.reset();
-    // An in-flight batch can finish after replacement without waking the new TUN.
-    batch->Push(&byte, 1);
-    assert(WaitForSingleObject(next.Handle(), 0) == WAIT_TIMEOUT);
-    assert(next.Read(&byte, 1) == PartoutIOWouldBlock);
-    assert(state.CurrentQueue()->Handle() == next.Handle());
-    state.CurrentQueue()->Push(&byte, 1);
-    assert(next.Read(&byte, 1) == 1 && byte == 42);
+    assert(WaitForSingleObject(next->Handle(), 0) == WAIT_TIMEOUT);
+    assert(next->Read(&byte, 1) == PartoutIOWouldBlock);
+    assert(state.tun == next.get());
+    state.tun->Push(&byte, 1);
+    assert(next->Read(&byte, 1) == 1 && byte == 42);
 
-    state.SetQueue(nullptr);
-    assert(!state.CurrentQueue());
-    assert(next.Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
+    state.SetTun(nullptr);
+    assert(!state.tun);
+    assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     {
-        Partout::Tun reopened(state);
-        reopened.Activate();
-        assert(state.CurrentQueue()->Handle() == reopened.Handle());
+        auto reopened = std::make_unique<Partout::Tun>(state);
+        state.SetTun(reopened.get());
+        assert(state.tun == reopened.get());
+        assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     }
-    assert(!state.CurrentQueue());
+    assert(!state.tun);
 }
 
 void SocketPolicy() {

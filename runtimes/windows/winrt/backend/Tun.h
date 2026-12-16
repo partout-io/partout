@@ -5,57 +5,48 @@
 
 #include "ReceiveQueue.h"
 #include <winrt/Windows.Networking.Vpn.h>
-#include <memory>
 #include <mutex>
 
 namespace Partout {
 class Tun final {
 public:
-    class State final {
-    public:
+    struct State final {
+        winrt::Windows::Networking::Vpn::VpnChannel channel;
+        // Flush can reenter Encapsulate. Either lock protects a read of tun,
+        // but changing it must drain both packet delivery and channel writes.
+        std::mutex receive_mutex;
+        std::mutex write_mutex;
+        Tun *tun = nullptr;
+
         explicit State(winrt::Windows::Networking::Vpn::VpnChannel const &value) : channel(value) {}
 
-        // Flush can reenter Encapsulate. Each side reads under its own lock,
-        // and switching queues drains writers without holding either lock across Stop.
-        std::shared_ptr<ReceiveQueue> CurrentQueue() {
-            std::lock_guard lock(receive_mutex_);
-            return queue_.lock();
+        void SetTun(Tun *value) {
+            std::scoped_lock lock(write_mutex, receive_mutex);
+            tun = value;
         }
-
-        void SetQueue(const std::shared_ptr<ReceiveQueue> &queue) {
-            std::scoped_lock lock(write_mutex_, receive_mutex_);
-            queue_ = queue;
-        }
-
-        winrt::Windows::Networking::Vpn::VpnChannel channel;
-
-    private:
-        friend class Tun;
-        std::mutex receive_mutex_;
-        std::mutex write_mutex_;
-        std::weak_ptr<ReceiveQueue> queue_;
     };
 
     explicit Tun(State &state) : state_(state) {}
+    ~Tun() noexcept;
     Tun(const Tun &) = delete;
     Tun &operator=(const Tun &) = delete;
 
-    void Activate() {
-        state_.SetQueue(queue_);
+    void Push(const uint8_t *bytes, size_t length) {
+        queue_.Push(bytes, length);
     }
 
     HANDLE Handle() const noexcept {
-        return queue_->Handle();
+        return queue_.Handle();
     }
 
     int Read(uint8_t *bytes, size_t capacity) noexcept {
-        return queue_->Read(bytes, capacity);
+        return queue_.Read(bytes, capacity);
     }
 
     int Write(const uint8_t *bytes, size_t length) noexcept;
 
 private:
     State &state_;
-    const std::shared_ptr<ReceiveQueue> queue_ = std::make_shared<ReceiveQueue>();
+    ReceiveQueue queue_;
 };
 } // namespace Partout
