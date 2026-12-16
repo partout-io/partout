@@ -61,11 +61,27 @@ static void on_last_error(void *ctx, const char *code)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "Usage: ./partout <profile.json|profile.ovpn|profile.conf>\n");
+    if (argc < 2 || argc > 3) {
+        fprintf(stderr, "Usage: ./partout <profile.json|profile.ovpn|profile.conf> [mbedtls|openssl]\n");
         return EXIT_FAILURE;
     }
     const char *filename = argv[1];
+#if defined(_WIN32) || defined(__APPLE__)
+    partout_crypto crypto = PartoutCryptoNative;
+#else
+    partout_crypto crypto = PartoutCryptoDefault;
+#endif
+    if (argc == 3) {
+        if (!strcmp(argv[2], "mbedtls")) {
+            crypto = PartoutCryptoMbedTLS;
+        } else if (!strcmp(argv[2], "openssl")) {
+            crypto = PartoutCryptoOpenSSL;
+        } else {
+            fprintf(stderr, "Unknown crypto backend '%s'. Expected mbedtls or openssl.\n", argv[2]);
+            return EXIT_FAILURE;
+        }
+    }
+
     const partout_log_options log_options = {
         .level = PartoutLogLevelDebug,
         .private_data = true,
@@ -103,7 +119,7 @@ int main(int argc, char **argv)
         .options = {
             .starts_immediately = true,
             .cancels_unrecoverable = true,
-            .crypto = PartoutCryptoOpenSSL
+            .crypto = crypto
         },
         .bindings = &bindings
     };
