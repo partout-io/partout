@@ -11,7 +11,7 @@ const std = @import("std");
 
 const core = @import("../core/exports.zig");
 const events_mod = @import("connection_events.zig");
-const io = @import("io_posix.zig");
+const io = @import("io.zig");
 const looper_helpers = @import("looper_helpers.zig");
 const api = core.api;
 
