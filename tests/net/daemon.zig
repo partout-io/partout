@@ -1783,6 +1783,11 @@ test "event loop completes pending performs and releases discarded payloads on s
     try std.testing.expectEqual(@as(usize, 0), controller.cancel_count);
     try std.testing.expectError(error.Closed, daemon.testing.resumeGate(owner));
     try std.testing.expectError(error.Closed, daemon.testing.schedule(owner, .onBetterPath));
+    try std.testing.expectError(error.Closed, daemon.testing.onLoop(owner, {}, struct {
+        fn run(_: anytype, _: void) daemon.Error!void {
+            unreachable;
+        }
+    }.run));
 }
 
 test "terminal protocol failure pauses retries and honors cancellation policy" {
