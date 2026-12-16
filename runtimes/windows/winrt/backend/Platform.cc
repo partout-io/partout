@@ -2,14 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <iphlpapi.h>
-#include <ipifcons.h>
+#include "NetworkMonitor.h"
 #include "Platform.h"
 #include "TunnelController.h"
 #include <partout/Log.h>
-
-#include <limits>
-#include <memory>
 
 namespace {
 const partout_tun_callbacks TunCallbacks{
@@ -27,38 +23,6 @@ const partout_tun_callbacks TunCallbacks{
     },
 };
 
-// VpnChannel does not supply a Wintun LUID to exclude. Restrict default routes
-// to the same physical interface types as NetworkMonitor.
-DWORD PhysicalIndex(ADDRESS_FAMILY family) {
-    MIB_IPFORWARD_TABLE2 *table = nullptr;
-    const auto status = GetIpForwardTable2(family, &table);
-    if (status == ERROR_NOT_FOUND || status == ERROR_NOT_SUPPORTED) return 0;
-    if (status != NO_ERROR) throw winrt::hresult_error(HRESULT_FROM_WIN32(status));
-    const std::unique_ptr<MIB_IPFORWARD_TABLE2, decltype(&FreeMibTable)> routes(table, FreeMibTable);
-    DWORD index = 0;
-    auto metric = (std::numeric_limits<uint64_t>::max)();
-    for (ULONG i = 0; i < table->NumEntries; ++i) {
-        const auto &route = table->Table[i];
-        if (route.DestinationPrefix.PrefixLength || !route.ValidLifetime) continue;
-        MIB_IF_ROW2 adapter{};
-        adapter.InterfaceLuid = route.InterfaceLuid;
-        if (GetIfEntry2(&adapter) || adapter.OperStatus != IfOperStatusUp) continue;
-        if (adapter.Type != IF_TYPE_ETHERNET_CSMACD && adapter.Type != IF_TYPE_IEEE80211 &&
-            adapter.Type != IF_TYPE_WWANPP && adapter.Type != IF_TYPE_WWANPP2) continue;
-        MIB_IPINTERFACE_ROW ip{};
-        InitializeIpInterfaceEntry(&ip);
-        ip.Family = family;
-        ip.InterfaceLuid = route.InterfaceLuid;
-        if (GetIpInterfaceEntry(&ip) || !ip.Connected) continue;
-        const auto cost = static_cast<uint64_t>(route.Metric) + ip.Metric;
-        if (cost < metric) {
-            metric = cost;
-            index = route.InterfaceIndex;
-        }
-    }
-    return index;
-}
-
 void CheckSocket(int result) {
     if (result == SOCKET_ERROR) throw winrt::hresult_error(HRESULT_FROM_WIN32(WSAGetLastError()));
 }
@@ -66,8 +30,9 @@ void CheckSocket(int result) {
 bool ConfigureSockets(const partout_socket_descriptor *sockets, size_t count) {
     if (!count) return true;
     if (!sockets) return false;
-    const DWORD v4 = PhysicalIndex(AF_INET);
-    const DWORD v6 = PhysicalIndex(AF_INET6);
+    const auto path = Partout::NetworkMonitor::PhysicalPath();
+    const DWORD v4 = path.ipv4;
+    const DWORD v6 = path.ipv6;
     Partout::Log::AppendDebug("Partout: physical interface indices: IPv4=%lu, IPv6=%lu", v4, v6);
     for (size_t i = 0; i < count; ++i) {
         const SOCKET socket = static_cast<SOCKET>(sockets[i]);

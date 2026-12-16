@@ -2,38 +2,32 @@
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 
 namespace Partout {
 class NetworkMonitor final {
 public:
-    // Adapter identity matters even when reachability remains true during a handoff.
-    struct Path {
-        winrt::guid adapter{};
-        bool reachable = false;
-        bool initialized = false;
+    struct Path final {
+        uint32_t ipv4 = 0;
+        uint32_t ipv6 = 0;
 
-        bool Update(winrt::guid id, bool available);
+        bool operator==(const Path &other) const {
+            return ipv4 == other.ipv4 && ipv6 == other.ipv6;
+        }
     };
 
-    // A default route outranks a local-only path; lower combined metrics win.
-    struct Preference {
-        uint32_t connectivity = 0;
-        std::optional<uint64_t> metric;
-
-        bool IsBetterThan(const Preference &other) const;
-    };
-
-    // A missing preference excludes an unusable profile from selection.
-    static std::optional<size_t> SelectPhysical(
-        size_t count, const std::function<std::optional<Preference>(size_t)> &preference
+    static Path PhysicalPath();
+    static Path SelectPhysical(
+        const MIB_IPINTERFACE_ROW *interfaces, size_t interface_count,
+        const MIB_IPFORWARD_ROW2 *routes, size_t route_count
     );
-    static winrt::Windows::Networking::Connectivity::ConnectionProfile PhysicalProfile();
 
     NetworkMonitor();
     ~NetworkMonitor();
