@@ -202,7 +202,7 @@ test "Windows dual-stack UDP never sends on an unpinned family after a partial b
             var sender: io.SocketAddress = undefined;
             if ((is_v6 and mask == 1) or (!is_v6 and mask == 2)) {
                 const code = io_c.pp_socket_last_error_binding();
-                const err = source.net_io_posix.testing.datagramError(true);
+                const err = source.net_io.testing.datagramError(true);
                 try std.testing.expectEqual(@as(c_int, -1), size);
                 try std.testing.expectEqual(@as(c_int, io_c.WSAEAFNOSUPPORT), code);
                 try std.testing.expect(err == error.DatagramDropped);
