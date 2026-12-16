@@ -158,13 +158,8 @@ pub fn build(b: *std.Build) void {
     else
         null;
 
-    const use_winrt = b.option(bool, "winrt", "Enable the WinRT backend (Windows MSVC only).") orelse false;
     const use_wintun = b.option(bool, "wintun", "Use Winsock/Wintun with the readiness looper on Windows.") orelse false;
 
-    if (use_winrt and use_wintun)
-        std.debug.panic("The WinRT VPN channel backend and Wintun are mutually exclusive", .{});
-    if (use_winrt and (target.result.os.tag != .windows or target.result.abi != .msvc))
-        std.debug.panic("The WinRT backend requires a Windows MSVC target", .{});
     if (use_wintun and target.result.os.tag != .windows)
         std.debug.panic("Wintun requires a Windows target", .{});
 
