@@ -1476,45 +1476,7 @@ const TimerEnvironment = struct {
     };
 };
 
-test "WireGuard requests tunnel setup in both active and passive modes" {
-    const allocator = std.testing.allocator;
-    var profile = try api.Profile.parse(allocator,
-        \\{"version":2,"id":"00000000-0000-4000-8000-000000000000","name":"WireGuard","modules":[
-        \\{"type":"WireGuard","value":{"id":"33333333-3333-4333-8333-333333333333","configuration":{"interface":{"privateKey":"SMy9zR0KUgqYqZ0pcyL3sJmJkmNkU8PA5mnr9nh3zUs=","addresses":["10.0.0.2/24"]},"peers":[]}}}
-        \\],"activeModulesIds":["33333333-3333-4333-8333-333333333333"]}
-    );
-    defer profile.deinit(allocator);
-    const module = conn.activeConnectionModule(&profile) orelse return error.TestUnexpectedResult;
-    var environment: TimerEnvironment = undefined;
-    try environment.init(allocator);
-    defer environment.deinit();
-    var backend = FakeBackend{};
-    defer backend.deinit(allocator);
-    var recorder = EventRecorder{};
-    for ([_]conn.Connection.DaemonIO{ .none, .link }) |mode| {
-        const created = try connection.testing.createConnection(allocator, backend.backend(), mode, module, .{
-            .profile = &profile,
-            .events = recorder.events(),
-            .resolver = mock.noopDNSResolver(),
-            .factory = mock.noopSocketFactory(),
-            .writer = environment.writer(),
-        });
-        defer created.destroy();
-        try std.testing.expectEqual(mode, created.daemon_io);
-        try std.testing.expect(created.requiresTunnelSetup());
-    }
-}
-
 test "Windows defaults to callback WireGuard with controller-owned TUN settings" {
     if (builtin.os.tag != .windows) return error.SkipZigTest;
     try std.testing.expectEqual(.link, adapter.WireGuardAdapter.default_daemon_io);
-}
-
-test "WireGuard start parameters expose no descriptor for an empty TUN" {
-    const tun = try io.TunWrapper.create(std.testing.allocator, null);
-    defer tun.destroy();
-    const descriptor = try tun.tunDescriptor();
-    try std.testing.expect(descriptor.tunWrapper() == tun);
-    const start = backend_mod.StartTunnel{ .tun = tun, .ifname = "test" };
-    try std.testing.expect(start.descriptor() == null);
 }

@@ -402,9 +402,8 @@ pub const TunWrapper = struct {
     }
 
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
-        // The daemon creates an empty wrapper when requiresTunnelSetup() is false.
-        // Test mocks also use null TUNs, but may supply their own descriptor.
-        if (self.tun == null and (!builtin.is_test or self.test_descriptor == null)) {
+        // Test controllers can supply a placeholder without native I/O.
+        if (builtin.is_test and self.tun == null and self.test_descriptor == null) {
             return .{ .fd = io_c.pp_fd_invalid(), .io = self.nativeIO() };
         }
         const fd = self.muxDescriptor() orelse return error.LibcFailure;
