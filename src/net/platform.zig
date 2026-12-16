@@ -8,7 +8,7 @@ const builtin = @import("builtin");
 const platform_mod = @This();
 const ffi = @import("../c/exports.zig");
 const core = @import("../core/exports.zig");
-const io = @import("io.zig");
+const io = @import("io_posix.zig");
 const resolver = @import("resolver.zig");
 const sandbox = @import("sandbox.zig");
 

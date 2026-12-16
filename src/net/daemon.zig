@@ -20,8 +20,8 @@ const core = @import("../core/exports.zig");
 const conn_mod = @import("connection.zig");
 const helpers = @import("daemon_helpers.zig");
 const worker_mod = @import("connection_worker.zig");
-const io = @import("io.zig");
-const looper_mod = @import("looper.zig");
+const io = @import("io_posix.zig");
+const looper_mod = @import("looper_posix.zig");
 const sandbox = @import("sandbox.zig");
 
 const api = core.api;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const core = @import("../core/exports.zig");
-const io = @import("io.zig");
+const io = @import("io_posix.zig");
 
 const api = core.api;
 
