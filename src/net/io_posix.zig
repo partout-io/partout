@@ -25,6 +25,20 @@ pub const ReadAction = enum {
     pause,
 };
 
+pub const Error = std.mem.Allocator.Error || error{
+    Backpressure,
+    /// An unconnected UDP packet failed; the socket remains usable.
+    DatagramDropped,
+    EndOfStream,
+    InvalidAddressFamily,
+    InvalidOffset,
+    InvalidSocketMode,
+    /// A native operation failed; the corresponding last-error code is available.
+    LibcFailure,
+    MissingDestination,
+    WouldBlock,
+};
+
 /// Deferred readiness, system, side I/O, or consumer callback failure.
 pub const Failure = union(enum) {
     wait: c_int,
@@ -54,16 +68,17 @@ pub const Timer = struct {
 };
 
 pub const Datagram = struct { payload: []const u8, address: SocketAddress };
-const IPAddressError = error{ InvalidEndpoint, NoSpaceLeft };
 pub const ReachabilityInfo = io_c.pp_reachability;
 pub const SocketAddress = io_c.pp_socket_address;
-const SocketAddressError = error{InvalidEndpoint};
 pub const SocketType = api.SocketType;
 
 pub const Side = enum {
     link,
     tun,
 };
+
+const IPAddressError = error{ InvalidEndpoint, NoSpaceLeft };
+const SocketAddressError = error{InvalidEndpoint};
 
 /// Resolved peer address and transport, copied by value across queue boundaries.
 pub const SocketEndpoint = struct {
@@ -113,20 +128,6 @@ pub const SocketEndpoint = struct {
             else => error.InvalidEndpoint,
         };
     }
-};
-
-pub const Error = std.mem.Allocator.Error || error{
-    Backpressure,
-    /// An unconnected UDP packet failed; the socket remains usable.
-    DatagramDropped,
-    EndOfStream,
-    InvalidAddressFamily,
-    InvalidOffset,
-    InvalidSocketMode,
-    /// A native operation failed; the corresponding last-error code is available.
-    LibcFailure,
-    MissingDestination,
-    WouldBlock,
 };
 
 pub const SocketOptions = struct {
