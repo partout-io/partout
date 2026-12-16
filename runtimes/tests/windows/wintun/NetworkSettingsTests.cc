@@ -18,6 +18,7 @@ int addedAddresses, removedAddresses, addedRoutes, removedRoutes, dnsWrites, int
 bool failDns, failRoute, existingAddress;
 bool failDelete, failSocket;
 int socketFamily = AF_INET;
+DWORD ipv6_only;
 int socketWrites;
 std::wstring applied_dns;
 ULONG applied_mtu;
@@ -142,8 +143,8 @@ Partout::Wintun::NetworkSettingsAPI FakeAPI() {
         return NO_ERROR;
     };
     api.getsockopt = [](SOCKET, int, int option, char *value, int *) -> int {
-        if (option == SO_PROTOCOL_INFO) reinterpret_cast<WSAPROTOCOL_INFO *>(value)->iAddressFamily = socketFamily;
-        else if (option == IPV6_V6ONLY) *reinterpret_cast<DWORD *>(value) = 0;
+        if (option == SO_PROTOCOL_INFOW) reinterpret_cast<WSAPROTOCOL_INFOW *>(value)->iAddressFamily = socketFamily;
+        else if (option == IPV6_V6ONLY) *reinterpret_cast<DWORD *>(value) = ipv6_only;
         else return SOCKET_ERROR;
         return 0;
     };
@@ -164,6 +165,7 @@ void Reset() {
     addedAddresses = removedAddresses = addedRoutes = removedRoutes = dnsWrites = interfaceWrites = 0;
     failDns = failRoute = existingAddress = failDelete = failSocket = false;
     socketWrites = 0;
+    ipv6_only = 0;
     applied_dns.clear();
     applied_mtu = 0;
     route_status4 = route_status6 = NO_ERROR;
@@ -362,6 +364,19 @@ int main() {
     socketFamily = AF_INET6;
     assert(NetworkSettingsConfigureSockets(context, &socket, 1));
     assert(socketWrites == 3);
+    ipv6_only = 1;
+    assert(NetworkSettingsConfigureSockets(context, &socket, 1));
+    assert(socketWrites == 4);
+    route_status6 = ERROR_NOT_FOUND;
+    assert(!NetworkSettingsConfigureSockets(context, &socket, 1));
+    assert(socketWrites == 4);
+    ipv6_only = 0;
+    assert(NetworkSettingsConfigureSockets(context, &socket, 1));
+    assert(socketWrites == 5); // IPv4 fallback on a dual-stack socket.
+    route_status4 = ERROR_NOT_FOUND;
+    assert(!NetworkSettingsConfigureSockets(context, &socket, 1));
+    assert(socketWrites == 5);
+    route_status4 = route_status6 = NO_ERROR;
     failSocket = true;
     assert(!NetworkSettingsConfigureSockets(context, &socket, 1));
     assert(last_error == "Wintun socket configuration failed: ioFailure");

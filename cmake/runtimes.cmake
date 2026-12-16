@@ -50,6 +50,7 @@ if(PP_BUILD_WINRT)
     endif()
 
     add_library(partout-winrt-runtime STATIC
+        runtimes/windows/SocketPolicy.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Errors.cc
@@ -87,6 +88,7 @@ if(PP_BUILD_WINRT)
     )
 elseif(PP_BUILD_WINTUN)
     add_library(partout-wintun-runtime STATIC
+        runtimes/windows/SocketPolicy.cc
         runtimes/windows/wintun/platform.c
         runtimes/windows/wintun/NetworkSettings.cc
     )

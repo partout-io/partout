@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "../../SocketPolicy.h"
+#include <system_error>
 #include "NetworkMonitor.h"
 #include "Platform.h"
 #include "TunnelController.h"
@@ -22,41 +22,6 @@ const partout_tun_callbacks TunCallbacks{
         return reinterpret_cast<intptr_t>(static_cast<Partout::Tun *>(ctx)->Handle());
     },
 };
-
-void CheckSocket(int result) {
-    if (result == SOCKET_ERROR) throw winrt::hresult_error(HRESULT_FROM_WIN32(WSAGetLastError()));
-}
-
-bool ConfigureSockets(const partout_socket_descriptor *sockets, size_t count) {
-    if (!count) return true;
-    if (!sockets) return false;
-    const auto path = Partout::NetworkMonitor::PhysicalPath();
-    const DWORD v4 = path.ipv4;
-    const DWORD v6 = path.ipv6;
-    Partout::Log::AppendDebug("Partout: physical interface indices: IPv4=%lu, IPv6=%lu", v4, v6);
-    for (size_t i = 0; i < count; ++i) {
-        const SOCKET socket = static_cast<SOCKET>(sockets[i]);
-        WSAPROTOCOL_INFOW protocol{};
-        int length = sizeof(protocol);
-        CheckSocket(getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFOW, reinterpret_cast<char *>(&protocol), &length));
-        if (protocol.iAddressFamily == AF_INET6) {
-            DWORD only = 1;
-            length = sizeof(only);
-            CheckSocket(getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length));
-            if (!v6 && (only || !v4)) return false;
-            if (v6) {
-                CheckSocket(setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&v6), sizeof(v6)));
-            }
-            if (only || !v4) continue;
-        } else if (protocol.iAddressFamily != AF_INET || !v4) {
-            return false;
-        }
-        // Winsock takes the IPv4 index in network order, including on dual-stack sockets.
-        const DWORD index = htonl(v4);
-        CheckSocket(setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
-    }
-    return true;
-}
 } // namespace
 
 namespace Partout {
@@ -114,7 +79,14 @@ partout_controller_functions ControllerFunctions() {
         void *, const partout_reachability *, const partout_socket_descriptor *sockets, size_t count
     ) {
         try {
-            return ConfigureSockets(sockets, count);
+            if (!count) return true;
+            if (!sockets) return false;
+            const auto path = NetworkMonitor::PhysicalPath();
+            Log::AppendDebug("Partout: physical interface indices: IPv4=%u, IPv6=%u", path.ipv4, path.ipv6);
+            return Winsock::ConfigureSockets(sockets, count, path.ipv4, path.ipv6);
+        } catch (const std::system_error &error) {
+            Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
+            return false;
         } catch (...) {
             Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
                 static_cast<unsigned>(winrt::to_hresult().value)

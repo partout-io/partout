@@ -4,6 +4,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include "NetworkSettings.h"
+#include "../SocketPolicy.h"
 #include "NetworkSettingsAPI.h"
 #include "helpers.h"
 #include <partout/models/TunnelRemoteInfoWrapper.h>
@@ -22,7 +23,6 @@
 
 namespace {
 void ThrowIfWindowsError(ULONG status);
-void ThrowIfSocketError(int result);
 SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family);
 IP_ADDRESS_PREFIX ParseIPPrefix(const std::string &text, ADDRESS_FAMILY family, bool network);
 const unsigned char *IPAddressBytes(const SOCKADDR_INET &address);
@@ -421,36 +421,12 @@ private:
 
     bool ConfigureSockets(const partout_socket_descriptor *sockets, size_t count) {
         if (!count) return true;
-        if (count && !sockets) return false;
+        if (!sockets) return false;
         const auto v4 = Physical(AF_INET);
         const auto v6 = Physical(AF_INET6);
-        for (size_t i = 0; i < count; ++i) {
-            WSAPROTOCOL_INFO protocol{};
-            int length = sizeof(protocol);
-            const SOCKET socket = static_cast<SOCKET>(sockets[i]);
-            ThrowIfSocketError(api_.getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length));
-            if (protocol.iAddressFamily == AF_INET) {
-                if (!v4.InterfaceIndex) return false;
-                const DWORD index = htonl(v4.InterfaceIndex);
-                ThrowIfSocketError(api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
-            } else if (protocol.iAddressFamily == AF_INET6) {
-                DWORD only = 1;
-                length = sizeof(only);
-                ThrowIfSocketError(api_.getsockopt(socket, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char *>(&only), &length));
-                if (!v6.InterfaceIndex && (only || !v4.InterfaceIndex)) return false;
-                if (v6.InterfaceIndex) {
-                    const DWORD index = v6.InterfaceIndex;
-                    ThrowIfSocketError(api_.setsockopt(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
-                }
-                if (!only && v4.InterfaceIndex) {
-                    const DWORD index = htonl(v4.InterfaceIndex);
-                    ThrowIfSocketError(api_.setsockopt(socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)));
-                }
-            } else {
-                return false;
-            }
-        }
-        return true;
+        return Winsock::ConfigureSockets(
+            sockets, count, v4.InterfaceIndex, v6.InterfaceIndex, {api_.getsockopt, api_.setsockopt}
+        );
     }
 
     void Apply(const Partout::Models::IPModule &module) {
@@ -600,12 +576,6 @@ bool SamePhysicalRoute(const MIB_IPFORWARD_ROW2 &left, const MIB_IPFORWARD_ROW2 
     }
     return left.NextHop.Ipv6.sin6_scope_id == right.NextHop.Ipv6.sin6_scope_id &&
            std::memcmp(&left.NextHop.Ipv6.sin6_addr, &right.NextHop.Ipv6.sin6_addr, sizeof(IN6_ADDR)) == 0;
-}
-
-void ThrowIfSocketError(int result) {
-    if (result == SOCKET_ERROR) {
-        throw std::system_error(WSAGetLastError(), std::system_category(), "Socket configuration");
-    }
 }
 
 SOCKADDR_INET ParseIPAddress(const std::string &text, ADDRESS_FAMILY family) {
