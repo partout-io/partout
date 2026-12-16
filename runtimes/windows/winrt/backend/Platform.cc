@@ -71,9 +71,9 @@ bool ConfigureSockets(const partout_socket_descriptor *sockets, size_t count) {
     Partout::Log::AppendDebug("Partout: physical interface indices: IPv4=%lu, IPv6=%lu", v4, v6);
     for (size_t i = 0; i < count; ++i) {
         const SOCKET socket = static_cast<SOCKET>(sockets[i]);
-        WSAPROTOCOL_INFO protocol{};
+        WSAPROTOCOL_INFOW protocol{};
         int length = sizeof(protocol);
-        CheckSocket(getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFO, reinterpret_cast<char *>(&protocol), &length));
+        CheckSocket(getsockopt(socket, SOL_SOCKET, SO_PROTOCOL_INFOW, reinterpret_cast<char *>(&protocol), &length));
         if (protocol.iAddressFamily == AF_INET6) {
             DWORD only = 1;
             length = sizeof(only);
