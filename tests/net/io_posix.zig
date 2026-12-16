@@ -53,14 +53,14 @@ test "POSIX interface dispatches to owned sockets and tunnels" {
         .remote_endpoint = try io.SocketEndpoint.init(.{ .address = "127.0.0.1", .proto = .init(.udp, 1194) }),
         .closes_on_empty_read = false,
     };
-    const tun = try io_posix.TunWrapper.create(std.testing.allocator, null);
     const native_socket = socket.linkDescriptor().io;
     defer native_socket.cleanup();
-    const descriptor = try tun.tunDescriptor();
-    try std.testing.expectEqual(io_c.pp_fd_invalid(), descriptor.fd);
-    try std.testing.expect(descriptor.tunWrapper() == tun);
-    const native_tun = io_posix.POSIXInterface{ .tun = tun };
+    const tun = try source.mock.createTun(allocator);
     defer tun.destroy();
+    const descriptor = try tun.tunDescriptor();
+    try std.testing.expect(io_c.pp_fd_is_valid(descriptor.fd));
+    try std.testing.expect(descriptor.tunWrapper() == tun);
+    const native_tun = descriptor.io;
     try std.testing.expect(native_tun.tun == tun);
     try std.testing.expect(native_socket.socket == socket);
     try std.testing.expect(native_socket == .socket);
@@ -69,6 +69,12 @@ test "POSIX interface dispatches to owned sockets and tunnels" {
     for ([_]io_posix.POSIXInterface{ native_socket, native_tun }) |native| {
         try std.testing.expectError(error.InvalidOffset, native.write("", 1));
     }
+}
+
+test "TUN wrapper rejects a missing watch descriptor" {
+    const tun = try io_posix.TunWrapper.create(std.testing.allocator, null);
+    defer tun.destroy();
+    try std.testing.expectError(error.LibcFailure, tun.tunDescriptor());
 }
 
 test "TUN looper descriptor is made nonblocking by the wrapper" {
@@ -84,9 +90,7 @@ test "TUN looper descriptor is made nonblocking by the wrapper" {
     try std.testing.expect(!before.NONBLOCK);
     const tun = try io_posix.TunWrapper.create(std.testing.allocator, null);
     defer tun.destroy();
-    // Borrow the pipe solely to exercise descriptor preparation, without a native TUN.
-    tun.test_descriptor = .{ .fd = fds[0], .io = .{ .tun = tun } };
-    defer tun.test_descriptor = null;
+    tun.tun = io_c.pp_tun_wrap_fd(fds[0], false) orelse return error.OutOfMemory;
     const descriptor = try tun.tunDescriptor();
     var waiter = net.Waiter.init() orelse return error.TestUnexpectedResult;
     defer waiter.deinit();
@@ -96,7 +100,6 @@ test "TUN looper descriptor is made nonblocking by the wrapper" {
     defer mutex.unlock();
     try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "!", 1));
     try std.testing.expect(try descriptor.io.waitForReadiness(false, &waiter, &mutex));
-    tun.test_descriptor = null;
     try std.testing.expectEqual(fds[0], descriptor.fd);
     try std.testing.expect(descriptor.io.tun == tun);
     const after: std.c.O = @bitCast(@as(u32, @intCast(std.c.fcntl(fds[0], std.c.F.GETFL))));
@@ -134,39 +137,7 @@ test "socket argument errors are rejected before native I/O" {
 }
 
 test "looper owns heap TUN wrapper and closes transferred handle exactly once" {
-    if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
-    const Probe = struct {
-        closed: usize = 0,
-
-        fn read(_: *anyopaque, _: []u8) io.Error!?usize {
-            return error.WouldBlock;
-        }
-        fn write(_: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-            return data.len - offset;
-        }
-        fn cleanup(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            self.closed += 1;
-        }
-        fn lastError(_: *anyopaque) c_int {
-            return 0;
-        }
-        const vtable = io_posix.POSIXInterface.Mock.VTable{
-            .read = read,
-            .write = write,
-            .cleanup = cleanup,
-            .last_error_code = lastError,
-        };
-    };
-    const libc = struct {
-        extern "c" fn close(c_int) c_int;
-    };
-    var fds: [2]std.c.fd_t = undefined;
-    if (std.c.pipe(&fds) != 0) return error.PipeFailed;
-    defer _ = libc.close(fds[0]);
-    defer _ = libc.close(fds[1]);
-    var probe = Probe{};
-
+    var probe = source.mock.TunStats{};
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
     var loop = try Looper.init(std.testing.allocator, .{
@@ -174,16 +145,14 @@ test "looper owns heap TUN wrapper and closes transferred handle exactly once" {
     });
     defer loop.deinit();
     {
-        const tun = try io_posix.TunWrapper.create(std.testing.allocator, null);
-        tun.test_descriptor = .{ .fd = fds[0], .io = .{ .mock = .{ .ptr = &probe, .vtable = &Probe.vtable } } };
-        const descriptor = try tun.tunDescriptor();
+        const descriptor = try probe.descriptor(std.testing.allocator);
         try loop.attach(.{ .pair = .{ .tun = descriptor } });
-        try std.testing.expectEqual(@as(usize, 0), probe.closed);
+        try std.testing.expectEqual(@as(usize, 0), probe.cleanups);
     }
     try loop.detach(.tun);
-    try std.testing.expectEqual(@as(usize, 1), probe.closed);
+    try std.testing.expectEqual(@as(usize, 1), probe.cleanups);
     try loop.stop();
-    try std.testing.expectEqual(@as(usize, 1), probe.closed);
+    try std.testing.expectEqual(@as(usize, 1), probe.cleanups);
 }
 
 test "POSIX readiness wait releases the ownership lock while waiting for UDP" {

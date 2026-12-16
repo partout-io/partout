@@ -6,7 +6,7 @@ const std = @import("std");
 
 const source = @import("source");
 const io = source.net_io;
-const queue_mod = source.net_looper.testing_helpers;
+const queue_mod = source.net_looper_helpers;
 const WriteQueue = queue_mod.WriteQueue;
 
 test "write queue preserves FIFO order and partial progress" {

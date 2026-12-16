@@ -6,13 +6,11 @@
 //! Packet views expire when the read callback returns.
 
 const std = @import("std");
-const builtin = @import("builtin");
 
 const helpers = @import("looper_helpers.zig");
 const io = @import("io.zig");
 const looper_posix = @import("looper_posix.zig");
 
-pub const testing_helpers = if (builtin.is_test) helpers else void;
 pub const SubmissionError = helpers.SubmissionError;
 
 pub const Looper = struct {

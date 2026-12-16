@@ -14,7 +14,6 @@
 //! Stop before destroy; monitors must cease callbacks after setEventHandler(null).
 
 const std = @import("std");
-const builtin = @import("builtin");
 
 const ffi = @import("../c/exports.zig");
 const core = @import("../core/exports.zig");
@@ -1009,12 +1008,11 @@ const ConnectionDaemon = struct {
     // Connection finalization also runs on that thread before it exits.
 
     const Job = struct {
-        message: Message = undefined,
+        message: Message,
         owned: bool = false,
         done: bool = false,
         result: Error!void = {},
         next: ?*Job = null,
-        test_task: if (builtin.is_test) ?testing.Task else void = if (builtin.is_test) null else {},
     };
 
     const Message = union(enum) {
@@ -1026,6 +1024,11 @@ const ConnectionDaemon = struct {
         resumeGate,
         onReachability: io.ReachabilityInfo,
         onBetterPath,
+        // The caller lends its context until perform returns.
+        call: struct {
+            context: *anyopaque,
+            callback: *const fn (*ConnectionDaemon, *anyopaque) Error!void,
+        },
 
         // Accepted deferred messages own their payload until job completion.
         fn deinit(self: Message, allocator: std.mem.Allocator) void {
@@ -1075,7 +1078,7 @@ const ConnectionDaemon = struct {
                 const was_last = job == last;
 
                 // Run jobs if thread is still running.
-                const result = if (running) self.executeJob(job) else error.Closed;
+                const result = if (running) self.dispatch(job.message) else error.Closed;
                 result catch |err| {
                     switch (err) {
                         error.Closed => log.write(.debug, "Discard connection event loop job, loop closed"),
@@ -1147,13 +1150,6 @@ const ConnectionDaemon = struct {
         return job;
     }
 
-    fn executeJob(self: *ConnectionDaemon, job: *const Job) Error!void {
-        if (builtin.is_test) {
-            if (job.test_task) |task| return task.callback(self, task.context);
-        }
-        return self.dispatch(job.message);
-    }
-
     fn completeJob(self: *ConnectionDaemon, job: *Job, result: Error!void) bool {
         if (result) |_| {} else |err| {
             if (job.owned and err == error.Closed and job.message == .setupConnection) {
@@ -1178,6 +1174,7 @@ const ConnectionDaemon = struct {
     }
 
     fn schedule(self: *ConnectionDaemon, message: Message) !void {
+        std.debug.assert(message != .call);
         const job = try self.daemon.allocator.create(Job);
         errdefer self.daemon.allocator.destroy(job);
         job.* = .{ .message = message, .owned = true };
@@ -1235,6 +1232,7 @@ const ConnectionDaemon = struct {
             .resumeGate => self.handleResumeGate(),
             .onReachability => |reachability| self.handleReachability(reachability),
             .onBetterPath => self.handleBetterPath(),
+            .call => |call| try call.callback(self, call.context),
         }
     }
 
@@ -1379,13 +1377,10 @@ const ConnectionDaemon = struct {
     // Return connection-owned TUN, or a borrowed descriptor after looper attachment.
     fn createConnectionTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper) StartError!io.TunDescriptor {
         const connection = self.connection orelse @panic("createConnectionTun but no connection");
-        const tunnel = if (connection.requiresTunnelSetup())
-            self.daemon.controller.setTunnelSettings(info) catch |err| {
-                log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
-                return error.TunNotAvailable;
-            }
-        else
-            try io.TunWrapper.create(self.daemon.allocator, null);
+        const tunnel = self.daemon.controller.setTunnelSettings(info) catch |err| {
+            log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
+            return error.TunNotAvailable;
+        };
         errdefer tunnel.destroy();
         const descriptor = tunnel.tunDescriptor() catch return error.TunNotAvailable;
         if (connection.daemon_io == .looper) {
@@ -1569,16 +1564,11 @@ fn partoutCodeForLooperFailure(opt_failure: ?io.Failure) ?api.PartoutErrorCode {
 }
 
 pub const testing = struct {
-    const Task = struct {
-        context: *anyopaque,
-        callback: *const fn (*ConnectionDaemon, *anyopaque) Error!void,
-    };
     pub const perform = ConnectionDaemon.perform;
     pub const schedule = ConnectionDaemon.schedule;
     pub const isCurrentThread = ConnectionDaemon.isCurrentThread;
     pub const codeForDaemonStartError = partoutCodeForDaemonStartError;
     pub const codeForLooperFailure = partoutCodeForLooperFailure;
-    pub const createConnectionTun = ConnectionDaemon.createConnectionTun;
 
     pub fn shutdown(owner: anytype) void {
         owner.shutdown();
@@ -1605,22 +1595,8 @@ pub const testing = struct {
                 return callback(owner, request.context);
             }
         };
-        self.jobs_mutex.lock();
-        if (self.isCurrentThread()) {
-            self.jobs_mutex.unlock();
-            return callback(self, context);
-        }
-        defer self.jobs_mutex.unlock();
-        if (!self.is_running) return error.Closed;
         var request = Request{ .context = context };
-        var job = ConnectionDaemon.Job{ .test_task = .{
-            .context = &request,
-            .callback = Request.call,
-        } };
-        self.jobs.append(&job);
-        _ = io_c.pp_mux_wake(self.mux);
-        while (!job.done) self.jobs_condition.wait(&self.jobs_mutex);
-        return job.result;
+        return self.perform(.{ .call = .{ .context = &request, .callback = Request.call } });
     }
 };
 

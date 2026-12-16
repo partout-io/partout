@@ -50,27 +50,12 @@ pub const POSIXDescriptor = struct {
 pub const LinkDescriptor = POSIXDescriptor;
 pub const TunDescriptor = POSIXDescriptor;
 
-/// Native I/O for the closed set of POSIX wrappers. Each switch arm calls
-/// the concrete wrapper directly. Tests can supply a callback-backed mock;
-/// its payload is uninhabited outside test builds.
+/// Native I/O for sockets and TUN devices.
 /// Wrappers must remain at a stable address until cleanup, which destroys them.
 /// Each wrapper must be cleaned up exactly once.
 pub const POSIXInterface = union(enum) {
     socket: *SocketWrapper,
     tun: *TunWrapper,
-    mock: Mock,
-
-    pub const Mock = if (builtin.is_test) struct {
-        ptr: *anyopaque,
-        vtable: *const VTable,
-
-        pub const VTable = struct {
-            read: *const fn (*anyopaque, []u8) Error!?usize,
-            write: *const fn (*anyopaque, []const u8, usize) Error!usize,
-            cleanup: *const fn (*anyopaque) void,
-            last_error_code: *const fn (*anyopaque) c_int,
-        };
-    } else noreturn;
 
     pub fn isUnconnected(self: POSIXInterface) bool {
         return switch (self) {
@@ -87,7 +72,7 @@ pub const POSIXInterface = union(enum) {
                 try socket.receiveFrom(buf, address)
             else
                 socket.read(buf),
-            else => self.read(buf),
+            .tun => |tun| tun.read(buf),
         };
     }
 
@@ -97,7 +82,7 @@ pub const POSIXInterface = union(enum) {
                 socket.sendTo(data, address orelse return error.MissingDestination)
             else
                 socket.write(data, offset),
-            else => self.write(data, offset),
+            .tun => |tun| tun.write(data, offset),
         };
     }
 
@@ -105,7 +90,6 @@ pub const POSIXInterface = union(enum) {
     /// The lock is reacquired before returning; no wrapper access occurs while waiting.
     pub fn waitForReadiness(self: POSIXInterface, writing: bool, waiter: *io.Waiter, io_lock: *core.Mutex) Error!bool {
         const fd = switch (self) {
-            .mock => io_c.pp_fd_invalid(),
             inline else => |wrapper| wrapper.muxDescriptor() orelse return error.LibcFailure,
         };
         try self.setEventMask(!writing, writing);
@@ -124,28 +108,24 @@ pub const POSIXInterface = union(enum) {
 
     pub fn read(self: POSIXInterface, buf: []u8) Error!?usize {
         return switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.read(mock.ptr, buf) else unreachable,
             inline else => |wrapper| wrapper.read(buf),
         };
     }
 
     pub fn write(self: POSIXInterface, data: []const u8, offset: usize) Error!usize {
         return switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.write(mock.ptr, data, offset) else unreachable,
             inline else => |wrapper| wrapper.write(data, offset),
         };
     }
 
     pub fn cleanup(self: POSIXInterface) void {
         switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.cleanup(mock.ptr) else unreachable,
             inline else => |wrapper| wrapper.cleanup(),
         }
     }
 
     pub fn lastErrorCode(self: POSIXInterface) c_int {
         return switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.last_error_code(mock.ptr) else unreachable,
             inline else => |wrapper| wrapper.lastErrorCode(),
         };
     }
@@ -346,7 +326,6 @@ pub const TunWrapper = struct {
     allocator: std.mem.Allocator,
     tun: io_c.pp_tun,
     is_closed: bool = false,
-    test_descriptor: if (builtin.is_test) ?POSIXDescriptor else void = if (builtin.is_test) null else {},
 
     pub fn create(allocator: std.mem.Allocator, tun: io_c.pp_tun) std.mem.Allocator.Error!*TunWrapper {
         const self = try allocator.create(TunWrapper);
@@ -363,10 +342,6 @@ pub const TunWrapper = struct {
     fn free(self: *TunWrapper) void {
         if (self.is_closed) return;
         self.is_closed = true;
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| {
-            descriptor.cleanup();
-            return;
-        };
         io_c.pp_tun_free(self.tun);
     }
 
@@ -375,14 +350,12 @@ pub const TunWrapper = struct {
     }
 
     fn read(self: *const TunWrapper, buf: []u8) !?usize {
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| return descriptor.io.read(buf);
         const read_count = io_c.pp_tun_read(self.tun, buf.ptr, buf.len);
         return mapReadResult(.tun, read_count, false);
     }
 
     fn write(self: *const TunWrapper, data: []const u8, offset: usize) !usize {
         if (offset > data.len) return error.InvalidOffset;
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| return descriptor.io.write(data, offset);
         const written = io_c.pp_tun_write(self.tun, data.ptr + offset, data.len - offset);
         return mapWriteResult(.tun, written, true);
     }
@@ -396,17 +369,11 @@ pub const TunWrapper = struct {
     }
 
     pub fn muxDescriptor(self: TunWrapper) ?io_c.pp_fd {
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| return descriptor.fd;
         const fd = io_c.pp_tun_get_watch_fd(self.tun);
         return if (io_c.pp_fd_is_valid(fd)) fd else null;
     }
 
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
-        // The daemon creates an empty wrapper when requiresTunnelSetup() is false.
-        // Test mocks also use null TUNs, but may supply their own descriptor.
-        if (self.tun == null and (!builtin.is_test or self.test_descriptor == null)) {
-            return .{ .fd = io_c.pp_fd_invalid(), .io = self.nativeIO() };
-        }
         const fd = self.muxDescriptor() orelse return error.LibcFailure;
         if (io_c.pp_fd_set_nonblocking(fd, null) != 0) return error.LibcFailure;
         return .{

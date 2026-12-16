@@ -81,53 +81,40 @@ const Mock = struct {
     writes: usize = 0,
     cleaned: usize = 0,
 
-    fn read(raw: *anyopaque, data: []u8) io.Error!?usize {
-        const self: *Mock = @ptrCast(@alignCast(raw));
-        if (self.fail_read) return error.LibcFailure;
-        if (self.fail_read_after) |count| if (self.reads >= count) return error.LibcFailure;
+    pub fn read(self: *Mock, data: []u8) c_int {
+        if (self.fail_read) return -1;
+        if (self.fail_read_after) |count| if (self.reads >= count) return -1;
         var byte: [1]u8 = undefined;
-        if (std.c.read(self.fd, &byte, 1) != 1) return error.WouldBlock;
+        if (std.c.read(self.fd, &byte, 1) != 1) return source.ffi.io.PPIOErrorWouldBlock;
         self.reads += 1;
         self.read_capacity = data.len;
         data[0] = byte[0];
         return 1;
     }
-    fn write(raw: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-        const self: *Mock = @ptrCast(@alignCast(raw));
-        if (self.block_writes) return error.WouldBlock;
-        if (self.fail_after) |limit| if (self.writes >= limit) return error.LibcFailure;
+    pub fn write(self: *Mock, data: []const u8) c_int {
+        if (self.block_writes) return source.ffi.io.PPIOErrorWouldBlock;
+        if (self.fail_after) |limit| if (self.writes >= limit) return -1;
         if (self.backpressure_once) {
             self.backpressure_once = false;
-            return error.Backpressure;
+            return source.ffi.io.PPIOErrorNoBufs;
         }
         if (self.partial_once) {
             self.partial_once = false;
-            self.output[self.output_len] = data[offset];
+            self.output[self.output_len] = data[0];
             self.output_len += 1;
             return 1;
         }
         self.writes += 1;
-        const remaining = data[offset..];
-        @memcpy(self.output[self.output_len..][0..remaining.len], remaining);
-        self.output_len += remaining.len;
-        return remaining.len;
+        @memcpy(self.output[self.output_len..][0..data.len], data);
+        self.output_len += data.len;
+        return @intCast(data.len);
     }
-    fn cleanup(raw: *anyopaque) void {
-        const self: *Mock = @ptrCast(@alignCast(raw));
+    pub fn cleanup(self: *Mock) void {
         self.cleaned += 1;
     }
-    fn lastError(_: *anyopaque) c_int {
-        return 0;
-    }
-    const vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-        .read = read,
-        .write = write,
-        .cleanup = cleanup,
-        .last_error_code = lastError,
-    };
 
-    fn pair(self: *Mock) io.DescriptorPair {
-        return .{ .tun = .{ .fd = self.fd, .io = .{ .mock = .{ .ptr = self, .vtable = &vtable } } } };
+    fn pair(self: *Mock) !io.DescriptorPair {
+        return .{ .tun = try test_helpers.pipeDescriptor(self) };
     }
 };
 
@@ -166,7 +153,7 @@ test "owned reads bound batches and drain remaining packets" {
                 });
                 defer loop.deinit();
                 var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
-                const descriptor = mock.pair().tun;
+                const descriptor = (try mock.pair()).tun;
                 try loop.attach(probe.attach(switch (side) {
                     .link => .{ .link = descriptor },
                     .tun => .{ .tun = descriptor },
@@ -200,7 +187,7 @@ test "reads reuse owned storage without allocating between iterations" {
     defer loop.deinit();
     var mock = Mock{ .fd = fds[0] };
     var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
-    try loop.attach(probe.attach(mock.pair()));
+    try loop.attach(probe.attach(try mock.pair()));
     failing.fail_index = failing.alloc_index;
     try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
     try test_helpers.wait(&loop, &probe.calls, 1);
@@ -224,9 +211,9 @@ test "copies write payloads and descriptors across partial writes and backpressu
     });
     defer loop.deinit();
     var mock = Mock{ .fd = fds[1], .partial_once = true, .backpressure_once = true };
-    try loop.attach(.{ .pair = mock.pair() });
+    try loop.attach(.{ .pair = try mock.pair() });
     var payload = "copied".*;
-    var packets = [_]io.Packet{ &payload, "", "second" };
+    var packets = [_]io.Packet{ &payload, "-", "second" };
     try loop.write(&packets, .tun, null);
     @memset(&payload, 'x');
     packets = .{ "changed", "changed", "changed" };
@@ -238,8 +225,21 @@ test "copies write payloads and descriptors across partial writes and backpressu
         try std.testing.expect(try test_helpers.poll(&loop, 100));
     }
     try std.testing.expectEqual(@as(usize, 3), mock.writes);
-    try std.testing.expectEqualStrings("copiedsecond", mock.output[0..mock.output_len]);
+    try std.testing.expectEqualStrings("copied-second", mock.output[0..mock.output_len]);
     try loop.stop();
+}
+
+test "native TUN rejects an empty packet before invoking the write callback" {
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var loop = try Looper.init(allocator, .{ .mux = wake.handle });
+    defer loop.deinit();
+    var tun = source.mock.MockTun{};
+    try loop.attach(.{ .pair = .{ .tun = try tun.descriptor() } });
+    try loop.write(&.{ "first", "", "later" }, .tun, null);
+    const failure = (try loop.flushWrites(.tun)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(error.LibcFailure, failure.io.cause);
+    try std.testing.expectEqual(@as(usize, 1), tun.writes);
 }
 
 test "shutdown flush attempts writes without dispatching callbacks or waiting" {
@@ -256,7 +256,7 @@ test "shutdown flush attempts writes without dispatching callbacks or waiting" {
         defer loop.deinit();
         var mock = Mock{ .fd = fds[0], .block_writes = mode == .blocked, .fail_after = if (mode == .failed) 0 else null };
         var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
-        try loop.attach(probe.attach(mock.pair()));
+        try loop.attach(probe.attach(try mock.pair()));
         try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
         var timer: io.Timer = .{};
         var fired = false;
@@ -293,7 +293,7 @@ test "detach stop and destroy free pending write copies" {
         var destroyed = false;
         defer if (!destroyed) loop.deinit();
         var mock = Mock{ .fd = fds[0], .block_writes = true };
-        try loop.attach(.{ .pair = mock.pair() });
+        try loop.attach(.{ .pair = try mock.pair() });
         try loop.write(&.{ "pending", "also pending" }, .tun, null);
         try std.testing.expect(try test_helpers.poll(&loop, 0));
         switch (action) {
@@ -323,7 +323,7 @@ test "read and callback failures report the cause and detach the side" {
         defer loop.deinit();
         var mock = Mock{ .fd = fds[0], .fail_read = failure == .io, .fail_read_after = if (failure == .partial) 1 else null };
         var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId(), .fail_callback = failure == .callback };
-        try loop.attach(probe.attach(mock.pair()));
+        try loop.attach(probe.attach(try mock.pair()));
         try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
         var reported_failure: ?io.Failure = null;
         try std.testing.expect(loop.impl.loopOnce(10, &reported_failure));
@@ -348,7 +348,9 @@ test "validates attachment sizes and write destinations before taking ownership"
     var loop = try Looper.init(allocator, .{ .mux = wake.handle, .tun_buf_size = 0 });
     defer loop.deinit();
     var mock = Mock{ .fd = fds[0] };
-    try std.testing.expectError(error.InvalidBuffers, loop.attach(.{ .pair = mock.pair() }));
+    const pair = try mock.pair();
+    defer pair.tun.cleanup();
+    try std.testing.expectError(error.InvalidBuffers, loop.attach(.{ .pair = pair }));
     try std.testing.expectEqual(@as(usize, 0), mock.cleaned);
     try std.testing.expectError(error.SideNotAttached, loop.write(&.{"x"}, .tun, null));
     try loop.write(&.{}, .tun, null);
@@ -369,7 +371,9 @@ test "initialization and owned read attachment roll back allocation failures" {
             });
             defer loop.deinit();
             var mock = Mock{ .fd = fds[0] };
-            loop.attach(.{ .pair = mock.pair() }) catch |err| {
+            const pair = try mock.pair();
+            loop.attach(.{ .pair = pair }) catch |err| {
+                defer pair.tun.cleanup();
                 try std.testing.expect(!loop.isTunAttached());
                 try std.testing.expectEqual(@as(usize, 0), mock.cleaned);
                 return err;
@@ -395,7 +399,7 @@ test "failed copied batches preserve already queued writes" {
         });
         defer loop.deinit();
         var mock = Mock{ .fd = fds[1] };
-        try loop.attach(.{ .pair = mock.pair() });
+        try loop.attach(.{ .pair = try mock.pair() });
         try loop.write(&.{"head"}, .tun, null);
         failing.fail_index = failing.alloc_index + successful_allocations;
         try std.testing.expectError(error.OutOfMemory, loop.write(&.{ "one", "two" }, .tun, null));
@@ -417,7 +421,7 @@ test "read callbacks pause until resumed" {
     defer loop.deinit();
     var mock = Mock{ .fd = fds[0] };
     var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId(), .pause = true };
-    try loop.attach(probe.attach(mock.pair()));
+    try loop.attach(probe.attach(try mock.pair()));
     try std.testing.expectEqual(@as(isize, 2), std.c.write(fds[1], "xy", 2));
     try test_helpers.wait(&loop, &probe.calls, 1);
     try std.testing.expect(try test_helpers.poll(&loop, 0));
@@ -440,7 +444,7 @@ test "write failure reports the cause and discards later queued copies" {
     defer loop.deinit();
     var mock = Mock{ .fd = fds[1], .fail_after = 1 };
     var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
-    try loop.attach(probe.attach(mock.pair()));
+    try loop.attach(probe.attach(try mock.pair()));
     try loop.write(&.{ "one", "two", "later" }, .tun, null);
     var reported_failure: ?io.Failure = null;
     try std.testing.expect(loop.impl.loopOnce(0, &reported_failure));
@@ -468,7 +472,7 @@ test "owned reads honor packet and byte limits across iterations" {
         defer loop.deinit();
         var mock = Mock{ .fd = fds[0] };
         var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
-        try loop.attach(probe.attach(mock.pair()));
+        try loop.attach(probe.attach(try mock.pair()));
         try std.testing.expectEqual(@as(isize, 2), std.c.write(fds[1], "xy", 2));
         try std.testing.expect(try test_helpers.poll(&loop, 0));
         try std.testing.expectEqual(@as(usize, 1), probe.total.load(.acquire));
@@ -492,7 +496,7 @@ test "reads without an observer drain data and still report failures" {
         defer loop.deinit();
         var mock = Mock{ .fd = fds[0], .fail_read = fail_read };
         var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
-        try loop.attach(.{ .pair = mock.pair(), .on_failure = .{ .context = &probe, .callback = ReadProbe.failed } });
+        try loop.attach(.{ .pair = try mock.pair(), .on_failure = .{ .context = &probe, .callback = ReadProbe.failed } });
         try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
         var reported_failure: ?io.Failure = null;
         try std.testing.expect(loop.impl.loopOnce(10, &reported_failure));

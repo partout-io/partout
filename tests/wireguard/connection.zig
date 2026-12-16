@@ -237,33 +237,6 @@ test "WireGuard connection preserves allocator errors at the generic boundary" {
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
 }
 
-const OwnedDescriptor = struct {
-    cleanups: usize = 0,
-
-    fn descriptor(self: *@This()) io.LinkDescriptor {
-        return .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .mock = .{ .ptr = self, .vtable = &vtable } } };
-    }
-    fn cleanup(raw: *anyopaque) void {
-        const self: *@This() = @ptrCast(@alignCast(raw));
-        self.cleanups += 1;
-    }
-    fn read(_: *anyopaque, _: []u8) io.Error!?usize {
-        return error.WouldBlock;
-    }
-    fn write(_: *anyopaque, bytes: []const u8, offset: usize) io.Error!usize {
-        return bytes.len - offset;
-    }
-    fn lastError(_: *anyopaque) c_int {
-        return 0;
-    }
-    const vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-        .read = read,
-        .write = write,
-        .cleanup = cleanup,
-        .last_error_code = lastError,
-    };
-};
-
 test "WireGuard data timer runs on its owner and cancels before stop" {
     const allocator = std.testing.allocator;
 
@@ -628,25 +601,25 @@ test "WireGuard takes ownership of link and TUN descriptors" {
     defer if (!destroyed) created.destroy();
     try std.testing.expectEqual(.link, created.daemon_io);
 
-    var first_link = OwnedDescriptor{};
-    var first_tun = OwnedDescriptor{};
-    var second_link = OwnedDescriptor{};
-    var second_tun = OwnedDescriptor{};
-    try expectEstablished(try created.start(.{ .link = first_link.descriptor() }));
+    var first_link = mock.TunStats{};
+    var first_tun = mock.TunStats{};
+    var second_link = mock.TunStats{};
+    var second_tun = mock.TunStats{};
+    try expectEstablished(try created.start(.{ .link = try first_link.descriptor(allocator) }));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
-    try created.commit(first_tun.descriptor());
+    try created.commit(try first_tun.descriptor(allocator));
     try std.testing.expectEqual(@as(usize, 0), first_link.cleanups);
     try std.testing.expectEqual(@as(usize, 0), first_tun.cleanups);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
 
-    try std.testing.expect(try created.rebind(.{ .link = second_link.descriptor() }, null));
+    try std.testing.expect(try created.rebind(.{ .link = try second_link.descriptor(allocator) }, null));
     try std.testing.expectEqual(@as(usize, 1), fake_backend.send_keepalives_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 1), first_link.cleanups);
     try std.testing.expectEqual(@as(usize, 0), first_tun.cleanups);
-    var third_link = OwnedDescriptor{};
-    try std.testing.expect(try created.rebind(.{ .link = third_link.descriptor() }, second_tun.descriptor()));
+    var third_link = mock.TunStats{};
+    try std.testing.expect(try created.rebind(.{ .link = try third_link.descriptor(allocator) }, try second_tun.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), second_link.cleanups);
     try std.testing.expectEqual(@as(usize, 1), first_tun.cleanups);
 
@@ -664,10 +637,10 @@ test "WireGuard takes ownership of link and TUN descriptors" {
     try std.testing.expectEqual(@as(usize, 1), second_link.cleanups);
     try std.testing.expectEqual(@as(usize, 1), second_tun.cleanups);
 
-    var final_link = OwnedDescriptor{};
-    var final_tun = OwnedDescriptor{};
-    try expectEstablished(try created.start(.{ .link = final_link.descriptor() }));
-    try created.commit(final_tun.descriptor());
+    var final_link = mock.TunStats{};
+    var final_tun = mock.TunStats{};
+    try expectEstablished(try created.start(.{ .link = try final_link.descriptor(allocator) }));
+    try created.commit(try final_tun.descriptor(allocator));
     created.destroy();
     destroyed = true;
     try std.testing.expectEqual(@as(usize, 1), final_link.cleanups);
@@ -714,13 +687,13 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
         connection.testing.adapter(created),
         .suspend_backend_when_offline,
     );
-    var retained_tun = OwnedDescriptor{};
-    try created.commit(retained_tun.descriptor());
+    var retained_tun = mock.TunStats{};
+    try created.commit(try retained_tun.descriptor(allocator));
     created.betterPath();
     created.networkChange(.{ .reachable = false });
     // The queued rebind must succeed even if an offline event overtakes it.
-    var replacement_link = OwnedDescriptor{};
-    try std.testing.expect(try created.rebind(.{ .link = replacement_link.descriptor() }, null));
+    var replacement_link = mock.TunStats{};
+    try std.testing.expect(try created.rebind(.{ .link = try replacement_link.descriptor(allocator) }, null));
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
     created.networkChange(.{ .reachable = true });
     try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
@@ -1172,14 +1145,14 @@ test "WireGuard adapter supports active startup and both reachability policies" 
         \\{"interface":{"privateKey":"SMy9zR0KUgqYqZ0pcyL3sJmJkmNkU8PA5mnr9nh3zUs=","addresses":["10.0.0.2/24"]},"peers":[]}
     );
     defer configuration.deinit(allocator);
-    const tun = try io.TunWrapper.create(allocator, null);
+    var tun = mock.TunStats{};
     var sut = try adapter.WireGuardAdapter.init(profile.id, .{ .ptr = &fake_backend, .vtable = &vtable }, .none, mock.noopDNSResolver(), factory.interface(), &profile, &configuration, 1000);
     defer sut.deinit(allocator);
 
     sut.sendKeepalives(); // Safe before startup.
     var initial_info = (try sut.start(allocator, .{})).?;
     defer initial_info.deinit(allocator);
-    try sut.commit(allocator, .{ .fd = -1, .io = .{ .tun = tun } });
+    try sut.commit(allocator, try tun.descriptor(allocator));
     try std.testing.expect(sut.isStarted());
     try std.testing.expectEqual(@as(usize, 1), factory.configure_sockets_count);
     sut.sendKeepalives();
@@ -1199,10 +1172,10 @@ test "WireGuard adapter supports active startup and both reachability policies" 
     try std.testing.expect(result == .needs_rebind);
     var info = result.needs_rebind.?;
     defer info.deinit(allocator);
-    const replacement = try io.TunWrapper.create(allocator, null);
+    var replacement = mock.TunStats{};
     var recorder = EventRecorder{};
     sut.prepareLinkRefresh(info, recorder.events());
-    try sut.commit(allocator, .{ .fd = -1, .io = .{ .tun = replacement } });
+    try sut.commit(allocator, try replacement.descriptor(allocator));
     try std.testing.expectEqual(@as(usize, 2), fake_backend.turn_on_count);
     _ = sut.didUpdateReachable(allocator, true);
     try std.testing.expectEqual(@as(usize, 2), fake_backend.bump_sockets_count);
@@ -1276,10 +1249,8 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
     // while numeric mapping uses the current network.
     resolver.resolve_error = error.ResolutionFailure;
     resolver.mapped_address = "64:ff9b::c633:6414";
-    var owned = OwnedDescriptor{};
-    const tun = try io.TunWrapper.create(allocator, null);
-    tun.test_descriptor = owned.descriptor();
-    try created.commit(.{ .fd = -1, .io = .{ .tun = tun } });
+    var owned = mock.TunStats{};
+    try created.commit(try owned.descriptor(allocator));
     try std.testing.expectEqual(@as(usize, 4), resolver.resolve_count);
     try std.testing.expectEqual(@as(usize, 1), resolver.resolve_address_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_on_count);
@@ -1297,10 +1268,8 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
     try std.testing.expect(connection.testing.adapter(created).retryTemporaryShutdown(allocator) == .unchanged);
     try std.testing.expectEqual(@as(usize, 5), resolver.resolve_count);
     try std.testing.expectEqual(@as(usize, 1), recorder.tun_request_count);
-    var replacement_owned = OwnedDescriptor{};
-    const replacement = try io.TunWrapper.create(allocator, null);
-    replacement.test_descriptor = replacement_owned.descriptor();
-    try std.testing.expect(try created.rebind(.{}, .{ .fd = -1, .io = .{ .tun = replacement } }));
+    var replacement_owned = mock.TunStats{};
+    try std.testing.expect(try created.rebind(.{}, try replacement_owned.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 5), resolver.resolve_count);
     try std.testing.expectEqual(@as(usize, 2), fake_backend.turn_on_count);
     created.stop();
@@ -1343,10 +1312,8 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.turn_on_count);
 
-    var owned = OwnedDescriptor{};
-    const tun = try io.TunWrapper.create(allocator, null);
-    tun.test_descriptor = owned.descriptor();
-    try created.commit(.{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .tun = tun } });
+    var owned = mock.TunStats{};
+    try created.commit(try owned.descriptor(allocator));
     try std.testing.expectEqual(@as(usize, 1), factory.configure_sockets_count);
     try std.testing.expectEqual(@as(usize, 0), owned.cleanups);
     const sut = connection.testing.adapter(created);
@@ -1368,21 +1335,17 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     created.networkChange(.{ .reachable = true });
     try std.testing.expectEqual(@as(usize, 1), recorder.tun_request_count);
     // Recommit failures retain the previous TUN and release the rejected one.
-    var failed_owned = OwnedDescriptor{};
-    const failed_tun = try io.TunWrapper.create(allocator, null);
-    failed_tun.test_descriptor = failed_owned.descriptor();
+    var failed_owned = mock.TunStats{};
     factory.fail_configure_sockets = true;
-    try std.testing.expect(try created.rebind(.{}, .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .tun = failed_tun } }));
+    try std.testing.expect(try created.rebind(.{}, try failed_owned.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), failed_owned.cleanups);
     try std.testing.expectEqual(@as(usize, 0), owned.cleanups);
     factory.fail_configure_sockets = false;
     try loop_helpers.expectTimerCount(&environment.looper, &recorder.tun_request_count, 2);
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
-    var replacement_owned = OwnedDescriptor{};
-    const replacement = try io.TunWrapper.create(allocator, null);
-    replacement.test_descriptor = replacement_owned.descriptor();
-    try std.testing.expect(try created.rebind(.{}, .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .tun = replacement } }));
+    var replacement_owned = mock.TunStats{};
+    try std.testing.expect(try created.rebind(.{}, try replacement_owned.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), owned.cleanups);
     try std.testing.expectEqual(@as(usize, 3), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.rebind_count);
@@ -1394,11 +1357,9 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
 
     // Initial commit failures release the TUN and close the new backend.
     try expectEstablished(try created.start(remote));
-    var rejected = OwnedDescriptor{};
-    const rejected_tun = try io.TunWrapper.create(allocator, null);
-    rejected_tun.test_descriptor = rejected.descriptor();
+    var rejected = mock.TunStats{};
     factory.fail_configure_sockets = true;
-    try std.testing.expectError(error.UnableToStart, created.commit(.{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .tun = rejected_tun } }));
+    try std.testing.expectError(error.UnableToStart, created.commit(try rejected.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 4), fake_backend.turn_off_count);
     try std.testing.expectEqual(@as(usize, 1), rejected.cleanups);
     created.stop();
@@ -1407,10 +1368,8 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
 
     factory.fail_configure_sockets = false;
     try expectEstablished(try created.start(remote));
-    var final_owned = OwnedDescriptor{};
-    const final_tun = try io.TunWrapper.create(allocator, null);
-    final_tun.test_descriptor = final_owned.descriptor();
-    try created.commit(.{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .tun = final_tun } });
+    var final_owned = mock.TunStats{};
+    try created.commit(try final_owned.descriptor(allocator));
     created.networkChange(.{ .reachable = false });
     created.networkChange(.{ .reachable = true });
     // Destruction before recommit still owns and releases the retained TUN.
@@ -1476,45 +1435,7 @@ const TimerEnvironment = struct {
     };
 };
 
-test "WireGuard requests tunnel setup in both active and passive modes" {
-    const allocator = std.testing.allocator;
-    var profile = try api.Profile.parse(allocator,
-        \\{"version":2,"id":"00000000-0000-4000-8000-000000000000","name":"WireGuard","modules":[
-        \\{"type":"WireGuard","value":{"id":"33333333-3333-4333-8333-333333333333","configuration":{"interface":{"privateKey":"SMy9zR0KUgqYqZ0pcyL3sJmJkmNkU8PA5mnr9nh3zUs=","addresses":["10.0.0.2/24"]},"peers":[]}}}
-        \\],"activeModulesIds":["33333333-3333-4333-8333-333333333333"]}
-    );
-    defer profile.deinit(allocator);
-    const module = conn.activeConnectionModule(&profile) orelse return error.TestUnexpectedResult;
-    var environment: TimerEnvironment = undefined;
-    try environment.init(allocator);
-    defer environment.deinit();
-    var backend = FakeBackend{};
-    defer backend.deinit(allocator);
-    var recorder = EventRecorder{};
-    for ([_]conn.Connection.DaemonIO{ .none, .link }) |mode| {
-        const created = try connection.testing.createConnection(allocator, backend.backend(), mode, module, .{
-            .profile = &profile,
-            .events = recorder.events(),
-            .resolver = mock.noopDNSResolver(),
-            .factory = mock.noopSocketFactory(),
-            .writer = environment.writer(),
-        });
-        defer created.destroy();
-        try std.testing.expectEqual(mode, created.daemon_io);
-        try std.testing.expect(created.requiresTunnelSetup());
-    }
-}
-
 test "Windows defaults to callback WireGuard with controller-owned TUN settings" {
     if (builtin.os.tag != .windows) return error.SkipZigTest;
     try std.testing.expectEqual(.link, adapter.WireGuardAdapter.default_daemon_io);
-}
-
-test "WireGuard start parameters expose no descriptor for an empty TUN" {
-    const tun = try io.TunWrapper.create(std.testing.allocator, null);
-    defer tun.destroy();
-    const descriptor = try tun.tunDescriptor();
-    try std.testing.expect(descriptor.tunWrapper() == tun);
-    const start = backend_mod.StartTunnel{ .tun = tun, .ifname = "test" };
-    try std.testing.expect(start.descriptor() == null);
 }

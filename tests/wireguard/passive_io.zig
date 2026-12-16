@@ -178,58 +178,15 @@ fn waitForPendingReads(passive: *bridge.PassiveIO, side: source.net.Side, count:
     return error.TestUnexpectedResult;
 }
 
-const POSIXPacketIO = struct {
-    writes: usize = 0,
-    cleanups: usize = 0,
-    block_after: ?usize = null,
-    short_write: bool = false,
-    read_error: bool = false,
-    payload: ?[]const u8 = null,
-    delivered: bool = false,
-
-    fn read(raw: *anyopaque, buffer: []u8) io.Error!?usize {
-        const self: *POSIXPacketIO = @ptrCast(@alignCast(raw));
-        if (self.read_error) return error.LibcFailure;
-        if (!self.delivered) if (self.payload) |payload| {
-            @memcpy(buffer[0..payload.len], payload);
-            self.delivered = true;
-            return payload.len;
-        };
-        return error.WouldBlock;
-    }
-    fn write(raw: *anyopaque, data: []const u8, _: usize) io.Error!usize {
-        const self: *POSIXPacketIO = @ptrCast(@alignCast(raw));
-        if (self.short_write) return 0;
-        if (self.writes == self.block_after) return error.Backpressure;
-        self.writes += 1;
-        return data.len;
-    }
-    fn cleanup(raw: *anyopaque) void {
-        const self: *POSIXPacketIO = @ptrCast(@alignCast(raw));
-        self.cleanups += 1;
-    }
-    fn lastError(_: *anyopaque) c_int {
-        return 0;
-    }
-    fn descriptor(self: *POSIXPacketIO) io.TunDescriptor {
-        return .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .mock = .{ .ptr = self, .vtable = &.{
-            .read = read,
-            .write = write,
-            .cleanup = cleanup,
-            .last_error_code = lastError,
-        } } } };
-    }
-};
-
 test "WireGuard passive initial TUN commit fills a waiting read without packet allocations" {
     var passive = try bridge.PassiveIO.init(Completion.finish);
     defer passive.deinit();
     // Only the two descriptor adapters may allocate; input must bypass queues.
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 2 });
     passive.allocator = failing.allocator();
-    var link = POSIXPacketIO{};
-    var tun = POSIXPacketIO{ .payload = "ip packet" };
-    passive.replaceLink(link.descriptor());
+    var link = source.mock.MockTun{};
+    var tun = source.mock.MockTun{};
+    passive.replaceLink(try link.descriptor());
     var bytes: [32]u8 = undefined;
     var packet = [_]c.wg_read_packet{.{ .data = &bytes, .capacity = bytes.len }};
     var result = Completion{};
@@ -240,7 +197,8 @@ test "WireGuard passive initial TUN commit fills a waiting read without packet a
         value.join();
     };
     try waitForPendingReads(&passive, .tun, 1);
-    passive.replaceTun(tun.descriptor());
+    passive.replaceTun(try tun.descriptor());
+    try std.testing.expect(tun.send("ip packet"));
     thread.?.join();
     thread = null;
     try std.testing.expectEqual(c.WG_IO_OK, result.status);
@@ -254,8 +212,8 @@ test "WireGuard passive initial TUN commit fills a waiting read without packet a
 
 test "WireGuard callback adapter releases an incoming descriptor on allocation failure" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
-    var tun = POSIXPacketIO{};
-    try std.testing.expectError(error.OutOfMemory, source.net.CallbackTransport.create(failing.allocator(), .{ .tun = tun.descriptor() }));
+    var tun = source.mock.MockTun{};
+    try std.testing.expectError(error.OutOfMemory, source.net.CallbackTransport.create(failing.allocator(), .{ .tun = try tun.descriptor() }));
     try std.testing.expectEqual(@as(usize, 1), tun.cleanups);
 }
 
@@ -263,10 +221,10 @@ test "WireGuard passive write retries preserve the completed prefix and release 
     var passive = try bridge.PassiveIO.init(Completion.finish);
     passive.allocator = std.testing.allocator;
     defer passive.deinit();
-    var link = POSIXPacketIO{};
-    var tun = POSIXPacketIO{ .block_after = 1 };
-    passive.replaceLink(link.descriptor());
-    passive.replaceTun(tun.descriptor());
+    var link = source.mock.MockTun{};
+    var tun = source.mock.MockTun{ .block_after = 1 };
+    passive.replaceLink(try link.descriptor());
+    passive.replaceTun(try tun.descriptor());
     const transport = passive.transport(null, 51820, 1400);
     const packets = [_]c.wg_packet{ .{ .data = "one", .size = 3 }, .{ .data = "two", .size = 3 } };
     var result = Completion{};
@@ -289,10 +247,10 @@ test "WireGuard passive receive and short write failures report once" {
         defer passive.deinit();
         var failure = FailureRecorder{};
         passive.failure = .{ .ctx = &failure, .report = FailureRecorder.report };
-        var link = POSIXPacketIO{};
-        var tun = POSIXPacketIO{ .read_error = read_error, .short_write = !read_error };
-        passive.replaceLink(link.descriptor());
-        passive.replaceTun(tun.descriptor());
+        var link = source.mock.MockTun{};
+        var tun = source.mock.MockTun{ .read_error = read_error, .short_write = !read_error };
+        passive.replaceLink(try link.descriptor());
+        passive.replaceTun(try tun.descriptor());
         const transport = passive.transport(null, 51820, 1400);
         var result = Completion{};
         if (read_error) {
