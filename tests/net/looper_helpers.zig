@@ -58,16 +58,55 @@ test "write queue reuses grown storage without allocating" {
     }
 }
 
-test "write queue retains oversized buffers and resets destinations" {
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    var queue = WriteQueue.init(failing.allocator());
+test "write queue releases idle blocks during a burst drain and keeps four reusable blocks" {
+    var counting = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var queue = WriteQueue.init(counting.allocator());
+    defer queue.deinit();
+
+    try queue.append(&burst, null);
+    const warm_bytes = counting.allocated_bytes;
+    const block_bytes = warm_bytes / 4;
+    try queue.append(burst[0..7], null);
+    try queue.append(&.{ "boundary", "tail" }, null);
+    try std.testing.expectEqual(warm_bytes + 2 * block_bytes, counting.allocated_bytes);
+
+    // Reclaim the first two blocks without waiting for the queue to empty.
+    for (0..39) |i| {
+        try expectPending(&queue, "packet", 0);
+        try std.testing.expect(queue.advance("packet".len));
+        try std.testing.expectEqual(@min((i + 1) / 8, 2) * block_bytes, counting.freed_bytes);
+    }
+    try std.testing.expect(!queue.advance(3));
+    try expectPending(&queue, "boundary", 3);
+    counting.fail_index = counting.alloc_index;
+    try queue.append(&.{"later"}, null);
+    try expectPending(&queue, "boundary", 3);
+    try std.testing.expect(queue.advance(5));
+    try expectPending(&queue, "tail", 0);
+    try std.testing.expect(queue.advance(4));
+    try expectPending(&queue, "later", 0);
+    try std.testing.expect(queue.advance(5));
+    try std.testing.expectEqual(warm_bytes, counting.allocated_bytes - counting.freed_bytes);
+
+    try queue.append(&burst, null);
+    try std.testing.expectError(error.OutOfMemory, queue.append(&.{"overflow"}, null));
+}
+
+test "write queue releases oversized storage only after full consumption and resets destinations" {
+    var counting = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var queue = WriteQueue.init(counting.allocator());
     defer queue.deinit();
 
     try queue.append(&.{&oversized}, std.mem.zeroes(io.SocketAddress));
-    try std.testing.expect(queue.advance(oversized.len));
-    failing.fail_index = failing.alloc_index;
-    try queue.append(&.{oversized[0..3000]}, null);
-    try expectPending(&queue, oversized[0..3000], 0);
+    try std.testing.expect(!queue.advance(1024));
+    try expectPending(&queue, &oversized, 1024);
+    try std.testing.expectEqual(0, counting.freed_bytes);
+    try std.testing.expect(queue.advance(oversized.len - 1024));
+    try std.testing.expectEqual(oversized.len, counting.freed_bytes);
+    counting.fail_index = counting.alloc_index;
+    try std.testing.expectError(error.OutOfMemory, queue.append(&.{&oversized}, null));
+    try queue.append(&.{"small"}, null);
+    try expectPending(&queue, "small", 0);
     try std.testing.expect(queue.pending().?.address == null);
 }
 
@@ -84,7 +123,8 @@ fn checkRollback(allocator: std.mem.Allocator, partial: bool) !void {
         try std.testing.expect(!queue.advance(2));
     }
 
-    var batch = burst;
+    var batch: [49][]const u8 = @splat("packet");
+    batch[32] = &oversized;
     batch[batch.len - 1] = &oversized;
     queue.append(&batch, std.mem.zeroes(io.SocketAddress)) catch |err| {
         if (partial) {

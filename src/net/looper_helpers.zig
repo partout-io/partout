@@ -90,23 +90,27 @@ pub const PendingWrite = struct {
 const WriteNode = struct {
     address: ?io.SocketAddress = null,
     storage: [2048]u8 = undefined,
-    large: []u8 = &.{},
-    data: []u8 = undefined,
+    block: *WriteQueue.Block,
+    data: []u8 = &.{},
     next: ?*WriteNode = null,
 };
 
 /// Owned FIFO of packet buffers with partial consumption of the head packet.
 /// The queue is not thread-safe; callers must synchronize access.
 pub const WriteQueue = struct {
-    // Allocate common packet buffers in blocks on first use and as demand grows.
+    const retained_blocks = 4;
     const Block = struct {
         nodes: [8]WriteNode,
-        next: ?*Block,
+        free: ?*WriteNode,
+        used: usize,
+        link: std.DoublyLinkedList.Node,
     };
 
     allocator: std.mem.Allocator,
-    blocks: ?*Block = null,
-    available: ?*WriteNode = null,
+    block_count: usize = 0,
+    // Only blocks with free slots are linked. Full blocks are owned by their
+    // queued nodes until the first slot is recycled.
+    available: std.DoublyLinkedList = .{},
 
     // Owned FIFO and partial head progress.
     packets: core.Fifo(WriteNode) = .{},
@@ -117,9 +121,9 @@ pub const WriteQueue = struct {
     }
 
     pub fn deinit(self: *WriteQueue) void {
-        while (self.blocks) |block| {
-            self.blocks = block.next;
-            for (&block.nodes) |*node| self.allocator.free(node.large);
+        while (self.packets.take()) |node| self.recycle(node);
+        while (self.available.popFirst()) |link| {
+            const block: *Block = @fieldParentPtr("link", link);
             self.allocator.destroy(block);
         }
         self.* = init(self.allocator);
@@ -163,16 +167,10 @@ pub const WriteQueue = struct {
         for (packets) |packet| {
             const node = try self.acquire();
             errdefer self.recycle(node);
-            if (packet.len <= node.storage.len) {
-                node.data = node.storage[0..packet.len];
-            } else {
-                if (packet.len > node.large.len) {
-                    const buffer = try self.allocator.alloc(u8, packet.len);
-                    self.allocator.free(node.large);
-                    node.large = buffer;
-                }
-                node.data = node.large[0..packet.len];
-            }
+            node.data = if (packet.len <= node.storage.len)
+                node.storage[0..packet.len]
+            else
+                try self.allocator.alloc(u8, packet.len);
             @memcpy(node.data, packet);
             node.address = destination;
             batch.append(node);
@@ -211,20 +209,44 @@ pub const WriteQueue = struct {
     }
 
     fn acquire(self: *WriteQueue) std.mem.Allocator.Error!*WriteNode {
-        if (self.available) |node| {
-            self.available = node.next;
-            return node;
-        }
+        const block: *Block = if (self.available.first) |link|
+            @fieldParentPtr("link", link)
+        else
+            try self.addBlock();
+        const node = block.free orelse unreachable;
+        block.free = node.next;
+        block.used += 1;
+        if (block.free == null) self.available.remove(&block.link);
+        return node;
+    }
+
+    fn addBlock(self: *WriteQueue) std.mem.Allocator.Error!*Block {
         const block = try self.allocator.create(Block);
-        block.next = self.blocks;
-        self.blocks = block;
-        for (&block.nodes) |*node| node.* = .{};
-        for (block.nodes[1..]) |*node| self.recycle(node);
-        return &block.nodes[0];
+        block.used = 0;
+        block.free = null;
+        for (&block.nodes) |*node| {
+            node.* = .{ .block = block, .next = block.free };
+            block.free = node;
+        }
+        self.available.prepend(&block.link);
+        self.block_count += 1;
+        return block;
     }
 
     fn recycle(self: *WriteQueue, node: *WriteNode) void {
-        node.next = self.available;
-        self.available = node;
+        if (node.data.len > node.storage.len) self.allocator.free(node.data);
+        node.data = &.{};
+
+        const block = node.block;
+        block.used -= 1;
+        if (block.used == 0 and self.block_count > retained_blocks) {
+            self.available.remove(&block.link);
+            self.block_count -= 1;
+            self.allocator.destroy(block);
+            return;
+        }
+        if (block.free == null) self.available.prepend(&block.link);
+        node.next = block.free;
+        block.free = node;
     }
 };
