@@ -297,6 +297,7 @@ pub const SocketWrapper = struct {
                 io_c.WSAENETUNREACH,
                 io_c.WSAEHOSTUNREACH,
                 io_c.WSAECONNREFUSED,
+                io_c.WSAECONNRESET, // ICMP port unreachable on unconnected UDP.
                 io_c.WSAEAFNOSUPPORT,
                 => error.DatagramDropped,
                 io_c.WSAEINVAL => if (writing) error.DatagramDropped else error.LibcFailure,
@@ -574,3 +575,7 @@ pub fn CallbackTransport(comptime DescriptorType: type) type {
         }
     };
 }
+
+pub const testing = struct {
+    pub const datagramError = SocketWrapper.datagramError;
+};

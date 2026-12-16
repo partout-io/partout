@@ -22,7 +22,9 @@ static inline int pp_socket_last_error(void) {
 }
 
 static inline void local_print_error(const char *msg) {
-    pp_clog_v(PPLogLevelFault, "%s failed with error %d", msg, WSAGetLastError());
+    const int error = WSAGetLastError();
+    pp_clog_v(PPLogLevelFault, "%s failed with error %d", msg, error);
+    WSASetLastError(error);
 }
 
 static inline bool local_platform_init(void) {

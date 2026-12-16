@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 
+const builtin = @import("builtin");
 const std = @import("std");
 const source = @import("source");
 const ffi = source.ffi;
@@ -102,4 +103,18 @@ test "C dual-stack UDP normalizes IPv4 sources and replies through one socket" {
         try std.testing.expectEqualDeep(client_address, sender);
         try std.testing.expectEqualStrings("ok", buf[0..2]);
     }
+}
+
+test "Winsock UDP port unreachable drops one datagram without failing the shared link" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const Native = struct {
+        extern "ws2_32" fn WSASetLastError(code: c_int) callconv(.winapi) void;
+    };
+    const classify = source.net_io_posix.testing.datagramError;
+    const previous = io_c.pp_socket_last_error_binding();
+    defer Native.WSASetLastError(previous);
+    Native.WSASetLastError(io_c.WSAECONNRESET);
+    try std.testing.expect(classify(false) == error.DatagramDropped);
+    Native.WSASetLastError(io_c.WSAENOTSOCK);
+    try std.testing.expect(classify(false) == error.LibcFailure);
 }
