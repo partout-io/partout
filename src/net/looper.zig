@@ -226,7 +226,8 @@ pub const Looper = struct {
 
     /// Writes to an idle TUN or link socket immediately. Only queued packets need owned copies.
     /// If queue allocation fails, a prefix may already have been delivered.
-    /// Allocation failure leaves the queue unchanged. Unconnected UDP requires a destination.
+    /// Losing a partially sent packet to allocation failure also fails the attachment.
+    /// Unconnected UDP requires a destination.
     pub fn write(self: *Looper, packets: io.Packets, side: io.Side, destination: ?io.SocketAddress) WriteError!void {
         if (packets.len == 0) return;
         if (self.stopped) return error.LooperUnavailable;
@@ -237,7 +238,7 @@ pub const Looper = struct {
             .tun => attachment.native_io == .tun,
             .link => attachment.native_io == .socket,
         };
-        if (!direct or attachment.write_retry != null or attachment.write_queue.pending() != null) {
+        if (!direct or attachment.writing_direct or attachment.write_retry != null or attachment.write_queue.pending() != null) {
             try attachment.write_queue.append(packets, destination);
             if (attachment.write_retry == null) attachment.write_ready = true;
             return;
@@ -246,26 +247,30 @@ pub const Looper = struct {
         const was_busy = self.busy;
         self.busy = true;
         defer self.busy = was_busy;
+        attachment.writing_direct = true;
+        defer attachment.writing_direct = false;
         for (packets, 0..) |packet, i| {
             const written = attachment.native_io.writePacket(packet, 0, destination) catch |err| {
                 switch (err) {
                     error.DatagramDropped => continue,
-                    error.WouldBlock => try attachment.write_queue.append(packets[i..], destination),
-                    error.Backpressure => {
-                        try attachment.write_queue.append(packets[i..], destination);
-                        self.deferWrite(attachment);
+                    error.WouldBlock, error.Backpressure => {
+                        try attachment.write_queue.prependRemainder(packets[i..], destination, 0);
+                        attachment.write_ready = false;
+                        if (err == error.Backpressure) self.deferWrite(attachment);
                     },
                     else => {
                         // Report the original error outside the submitting callback.
-                        attachment.write_failure = attachment.ioFailure(err);
-                        attachment.write_ready = true;
+                        attachment.failWrite(err);
                     },
                 }
                 return;
             };
             if (written == packet.len) continue;
-            try attachment.write_queue.append(packets[i..], destination);
-            _ = attachment.write_queue.advance(written);
+            attachment.write_queue.prependRemainder(packets[i..], destination, written) catch |err| {
+                // A later packet must never follow a truncated stream frame.
+                if (written > 0) attachment.failWrite(err);
+                return err;
+            };
             attachment.write_ready = true;
             return;
         }
@@ -423,6 +428,7 @@ pub const Looper = struct {
         reading: bool = true,
         read_ready: bool = false,
         write_ready: bool = false,
+        writing_direct: bool = false,
         write_failure: ?io.Failure = null,
         read_retry: ?u64 = null,
         write_retry: ?u64 = null,
@@ -479,6 +485,11 @@ pub const Looper = struct {
                 if (size >= max_size) break;
             }
             return result;
+        }
+
+        fn failWrite(self: *Attachment, cause: io.Error) void {
+            self.write_failure = self.ioFailure(cause);
+            self.write_ready = true;
         }
 
         fn ioFailure(self: *const Attachment, cause: io.Error) io.Failure {

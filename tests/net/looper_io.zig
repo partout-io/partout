@@ -77,6 +77,7 @@ const Mock = struct {
     reads: usize = 0,
     read_capacity: usize = 0,
     partial_once: bool = false,
+    nested_write: ?*Looper = null,
     fail_after: ?usize = null,
     writes: usize = 0,
     cleaned: usize = 0,
@@ -92,6 +93,10 @@ const Mock = struct {
         return 1;
     }
     pub fn write(self: *Mock, data: []const u8) c_int {
+        if (self.nested_write) |loop| {
+            self.nested_write = null;
+            loop.write(&.{"C"}, .tun, null) catch return -1;
+        }
         if (self.block_writes) return source.ffi.io.PPIOErrorWouldBlock;
         if (self.fail_after) |limit| if (self.writes >= limit) return -1;
         if (self.backpressure_once) {
@@ -663,4 +668,60 @@ test "TCP resumes a blocked batch in order from owned bytes" {
     } else return error.Timeout;
     for (received[0..payload.len], 0..) |byte, i| try std.testing.expectEqual(@as(u8, @intCast(i % 251)), byte);
     try std.testing.expectEqualStrings("taillater", received[payload.len..]);
+}
+
+test "nested TUN writes follow the entire direct batch even after a short write or backpressure" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const Mode = enum { full, partial, blocked, backpressure };
+    for (std.enums.values(Mode)) |mode| {
+        const fds = try pipe();
+        defer closePipe(fds);
+        const wake = try test_helpers.Mux.init();
+        defer wake.deinit();
+        const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+        defer loop.destroy();
+        var mock = Mock{
+            .fd = fds[1],
+            .nested_write = loop,
+            .partial_once = mode == .partial,
+            .block_writes = mode == .blocked,
+            .backpressure_once = mode == .backpressure,
+        };
+        try loop.attach(.{ .pair = try mock.pair() });
+        try loop.write(&.{ "A1", "B" }, .tun, null);
+        mock.block_writes = false;
+        try loop.write(&.{"D"}, .tun, null);
+        try std.testing.expectEqual(null, try loop.flushWrites(.tun));
+        try std.testing.expectEqualStrings("A1BCD", mock.output[0..mock.output_len]);
+    }
+}
+
+test "TCP allocation failure after a partial send prevents later writes and fails the link" {
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var failing = std.testing.FailingAllocator.init(allocator, .{});
+    const loop = try Looper.create(failing.allocator(), .{ .mux = wake.handle });
+    defer loop.destroy();
+    const peer = try attachTcp(loop);
+    defer peer.close(std.testing.io);
+
+    const payload = try allocator.alloc(u8, 1024 * 1024);
+    defer allocator.free(payload);
+    @memset(payload, 'X');
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectError(error.OutOfMemory, loop.write(&.{payload}, .link, null));
+    failing.fail_index = std.math.maxInt(usize);
+    try loop.write(&.{"later"}, .link, null);
+    const failure = (try loop.flushWrites(.link)) orelse return error.MissingWriteFailure;
+    try std.testing.expectEqual(error.OutOfMemory, failure.io.cause);
+    var reported: ?io.Failure = null;
+    try std.testing.expect(loop.loopOnce(0, &reported));
+    try std.testing.expectEqual(error.OutOfMemory, reported.?.io.cause);
+    try std.testing.expectEqual(io.Side.link, reported.?.io.side);
+    try std.testing.expect(!loop.isAttached(.link));
+
+    var reader = peer.reader(std.testing.io, &.{});
+    const count = try reader.interface.readSliceShort(payload);
+    try std.testing.expect(count > 0 and count < payload.len);
+    try std.testing.expect(std.mem.allEqual(u8, payload[0..count], 'X'));
 }

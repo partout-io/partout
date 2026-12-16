@@ -131,6 +131,30 @@ pub const WriteQueue = struct {
         packets: io.Packets,
         destination: ?io.SocketAddress,
     ) std.mem.Allocator.Error!void {
+        var batch = try self.copyBatch(packets, destination);
+        self.packets.appendQueue(&batch);
+    }
+
+    /// A direct write started with an empty queue. Any packets now queued
+    /// came from nested submissions and must follow its unsent remainder.
+    pub fn prependRemainder(
+        self: *WriteQueue,
+        packets: io.Packets,
+        destination: ?io.SocketAddress,
+        offset: usize,
+    ) std.mem.Allocator.Error!void {
+        std.debug.assert(self.offset == 0 and packets.len > 0 and offset <= packets[0].len);
+        var batch = try self.copyBatch(packets, destination);
+        batch.appendQueue(&self.packets);
+        self.packets = batch;
+        self.offset = offset;
+    }
+
+    fn copyBatch(
+        self: *WriteQueue,
+        packets: io.Packets,
+        destination: ?io.SocketAddress,
+    ) std.mem.Allocator.Error!core.Fifo(WriteNode) {
         var batch = core.Fifo(WriteNode){};
         errdefer {
             while (batch.take()) |node| self.recycle(node);
@@ -153,7 +177,7 @@ pub const WriteQueue = struct {
             node.address = destination;
             batch.append(node);
         }
-        self.packets.appendQueue(&batch);
+        return batch;
     }
 
     /// Returns a borrowed view of the head packet and its current offset.
