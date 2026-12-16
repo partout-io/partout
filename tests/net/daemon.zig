@@ -66,7 +66,6 @@ test "daemon follows the connection tunnel setup requirement" {
     });
     defer sut.destroy();
     for ([_]bool{ true, false }) |required| {
-        if (!required and !source.wintun_enabled) continue;
         var probe = Probe{ .required = required };
         const before = controller.set_tunnel_settings_count;
         try daemon.testing.onLoop(sut.implementation.connection, &probe, Probe.run);

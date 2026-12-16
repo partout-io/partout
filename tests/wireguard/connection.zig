@@ -1476,7 +1476,7 @@ const TimerEnvironment = struct {
     };
 };
 
-test "WireGuard requests tunnel setup except for active Wintun" {
+test "WireGuard requests tunnel setup in both active and passive modes" {
     const allocator = std.testing.allocator;
     var profile = try api.Profile.parse(allocator,
         \\{"version":2,"id":"00000000-0000-4000-8000-000000000000","name":"WireGuard","modules":[
@@ -1501,7 +1501,7 @@ test "WireGuard requests tunnel setup except for active Wintun" {
         });
         defer created.destroy();
         try std.testing.expectEqual(mode, created.daemon_io);
-        try std.testing.expectEqual(mode == .link or !source.wintun_enabled, created.requiresTunnelSetup());
+        try std.testing.expect(created.requiresTunnelSetup());
     }
 }
 
@@ -1510,8 +1510,7 @@ test "Windows defaults to callback WireGuard with controller-owned TUN settings"
     try std.testing.expectEqual(.link, adapter.WireGuardAdapter.default_daemon_io);
 }
 
-test "Explicit active WireGuard startup can use a dummy native TUN" {
-    if (!source.wintun_enabled) return error.SkipZigTest;
+test "WireGuard start parameters expose no descriptor for an empty TUN" {
     const tun = try io.TunWrapper.create(std.testing.allocator, null);
     defer tun.destroy();
     const descriptor = try tun.tunDescriptor();

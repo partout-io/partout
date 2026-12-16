@@ -44,7 +44,7 @@ and `Partout::Platform` (POSIX, Wintun, or WinRT). WinRT exposes its C++ API
 through `<partout/winrt/VpnChannelRuntime.h>`. For POSIX or Wintun bindings, link
 `Partout::Platform` and include `<partout/platform.h>` to call
 `partout_daemon_bindings_set_platform()` outside the shared core.
-WinRT and Wintun still require their matching core build configuration.
+WinRT and Wintun use the same Windows core build.
 Android combines the Zig core and JNI runtime in `libpartout.so`.
 `PP_BUILD_LIBRARY=OFF` exposes only `Partout::Headers`.
 

@@ -90,9 +90,6 @@ if(PARTOUT_ZIG_TARGET)
     list(APPEND PARTOUT_ZIG_ARGS "-Dtarget=${PARTOUT_ZIG_TARGET}")
 endif()
 
-if(PP_BUILD_WINTUN)
-    list(APPEND PARTOUT_ZIG_ARGS -Dwintun=true)
-endif()
 # Zig compiles the static core; CMake owns the final shared library.
 find_program(PARTOUT_ZIG_EXECUTABLE zig REQUIRED)
 set(PARTOUT_ZIG_LIBRARY "${PARTOUT_ZIG_PREFIX}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}partout${CMAKE_STATIC_LIBRARY_SUFFIX}")

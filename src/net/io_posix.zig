@@ -402,8 +402,7 @@ pub const TunWrapper = struct {
     }
 
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
-        // The daemon creates an empty wrapper when requiresTunnelSetup() is false:
-        // currently active WireGuard on Wintun, where the backend owns the device.
+        // The daemon creates an empty wrapper when requiresTunnelSetup() is false.
         // Test mocks also use null TUNs, but may supply their own descriptor.
         if (self.tun == null and (!builtin.is_test or self.test_descriptor == null)) {
             return .{ .fd = io_c.pp_fd_invalid(), .io = self.nativeIO() };

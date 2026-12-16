@@ -158,15 +158,9 @@ pub fn build(b: *std.Build) void {
     else
         null;
 
-    const use_wintun = b.option(bool, "wintun", "Use Winsock/Wintun with the readiness looper on Windows.") orelse false;
-
-    if (use_wintun and target.result.os.tag != .windows)
-        std.debug.panic("Wintun requires a Windows target", .{});
-
     const build_options = b.addOptions();
     build_options.addOption(bool, "openvpn", use_openvpn);
     build_options.addOption(bool, "wireguard", use_wireguard);
-    build_options.addOption(bool, "wintun", use_wintun);
 
     const libc_file = pathOption(b, "libc-file", "Path to the target libc installation file.", false);
     const config = BuildConfig{
