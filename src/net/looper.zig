@@ -334,7 +334,7 @@ pub const Looper = struct {
                 action = callback.call(attachment.read_packets[0..result.count], addresses) catch |err| return .{ .user = err };
             }
         }
-        if (result.failure) |err| return attachment.ioFailure(err);
+        if (result.failure) |failure| return failure;
         if (action == .pause) attachment.reading = false;
         return null;
     }
@@ -461,7 +461,7 @@ pub const Looper = struct {
 
         const ReadResult = struct {
             count: usize = 0,
-            failure: ?io.Error = null,
+            failure: ?io.Failure = null,
         };
 
         fn readPackets(self: *Attachment, max_size: usize) ReadResult {
@@ -474,7 +474,8 @@ pub const Looper = struct {
                 var address: io.SocketAddress = undefined;
                 const count = self.native_io.readPacket(buffer, &address) catch |err| {
                     if (err == error.DatagramDropped) continue;
-                    if (err != error.WouldBlock) result.failure = err;
+                    // The read callback may perform I/O and overwrite the native error.
+                    if (err != error.WouldBlock) result.failure = self.ioFailure(err);
                     break;
                 } orelse break;
 

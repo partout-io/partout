@@ -391,6 +391,61 @@ test "read and callback failures report the cause and detach the side" {
     }
 }
 
+test "a direct write in the read callback preserves the native error from a partial read batch" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const Probe = struct {
+        fd: std.c.fd_t,
+        loop: *Looper,
+        read_one: bool = false,
+        attempted_write: bool = false,
+
+        pub fn read(self: *@This(), out: []u8) c_int {
+            if (self.read_one) {
+                std.c._errno().* = @backingInt(std.c.E.IO);
+                return -1;
+            }
+            self.read_one = true;
+            return @intCast(std.c.read(self.fd, out.ptr, 1));
+        }
+
+        pub fn write(self: *@This(), _: []const u8) c_int {
+            self.attempted_write = true;
+            std.c._errno().* = @backingInt(std.c.E.AGAIN);
+            return source.ffi.io.PPIOErrorWouldBlock;
+        }
+
+        pub fn cleanup(_: *@This()) void {}
+
+        fn echo(raw: ?*anyopaque, packets: io.Packets, _: ?[]const io.SocketAddress) anyerror!io.ReadAction {
+            const self: *@This() = @ptrCast(@alignCast(raw.?));
+            try self.loop.write(packets, .tun, null);
+            return .keep;
+        }
+    };
+
+    const fds = try pipe();
+    defer closePipe(fds);
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+    defer loop.destroy();
+    var probe = Probe{ .fd = fds[0], .loop = loop };
+    var observer = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
+    try loop.attach(.{
+        .pair = .{ .tun = try test_helpers.pipeDescriptor(&probe) },
+        .on_read = .{ .context = &probe, .callback = Probe.echo },
+        .on_failure = .{ .context = &observer, .callback = ReadProbe.failed },
+    });
+    try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
+    var reported: ?io.Failure = null;
+    try std.testing.expect(loop.loopOnce(10, &reported));
+    try std.testing.expect(probe.attempted_write);
+    try std.testing.expectEqual(error.LibcFailure, reported.?.io.cause);
+    const expected: c_int = @backingInt(std.c.E.IO);
+    try std.testing.expectEqual(expected, reported.?.io.code);
+    try std.testing.expectEqual(expected, observer.failure.?.io.code);
+}
+
 test "validates attachment sizes and write destinations before taking ownership" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const fds = try pipe();
