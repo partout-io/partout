@@ -64,31 +64,25 @@ const Mock = struct {
     backpressure: bool = false,
     block: bool = false,
     writes: usize = 0,
-    fn read(raw: *anyopaque, data: []u8) io.Error!?usize {
-        const self: *Mock = @ptrCast(@alignCast(raw));
-        if (self.has_read) return error.WouldBlock;
+    pub fn read(self: *Mock, data: []u8) c_int {
+        if (self.has_read) return io_c.PPIOErrorWouldBlock;
         self.has_read = true;
         const n = std.c.read(self.fd, data.ptr, data.len);
-        if (n < 0) return error.LibcFailure;
+        if (n < 0) return -1;
         return @intCast(n);
     }
-    fn write(raw: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-        const self: *Mock = @ptrCast(@alignCast(raw));
+    pub fn write(self: *Mock, data: []const u8) c_int {
         self.writes += 1;
-        if (self.block) return error.WouldBlock;
+        if (self.block) return io_c.PPIOErrorWouldBlock;
         if (self.backpressure) {
             self.backpressure = false;
-            return error.Backpressure;
+            return io_c.PPIOErrorNoBufs;
         }
         self.successful_writes += 1;
-        return data.len - offset;
+        return @intCast(data.len);
     }
-    fn cleanup(raw: *anyopaque) void {
-        const self: *Mock = @ptrCast(@alignCast(raw));
+    pub fn cleanup(self: *Mock) void {
         self.cleanups += 1;
-    }
-    fn code(_: *anyopaque) c_int {
-        return 0;
     }
     fn onRead(raw: ?*anyopaque, packets: io.Packets, _: ?[]const io.SocketAddress) anyerror!io.ReadAction {
         const self: *Mock = @ptrCast(@alignCast(raw.?));
@@ -97,15 +91,6 @@ const Mock = struct {
         try std.testing.expectError(error.ReentrantCall, self.loop.detach(.tun));
         try std.testing.expectError(error.ReentrantCall, self.loop.stop());
         return .pause;
-    }
-    fn descriptor(self: *Mock) source.net_io_posix.POSIXDescriptor {
-        const vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-            .read = read,
-            .write = write,
-            .cleanup = cleanup,
-            .last_error_code = code,
-        };
-        return .{ .fd = self.fd, .io = .{ .mock = .{ .ptr = self, .vtable = &vtable } } };
     }
 };
 
@@ -123,7 +108,7 @@ test "looper inline reads writes retries and synchronous detach" {
     var mock = Mock{ .fd = fds[0], .loop = loop };
 
     const args = helpers.AttachArguments{
-        .pair = .{ .tun = mock.descriptor() },
+        .pair = .{ .tun = try test_helpers.pipeDescriptor(&mock) },
         .on_read = .{ .context = &mock, .callback = Mock.onRead },
     };
     try loop.attach(args);
@@ -216,11 +201,11 @@ test "write backpressure preserves an explicitly paused opposite side" {
     defer loop.destroy();
 
     try loop.attach(.{
-        .pair = .{ .link = link.descriptor() },
+        .pair = .{ .link = try test_helpers.pipeDescriptor(&link) },
         .on_read = .{ .context = &link, .callback = Mock.onRead },
     });
     try loop.attach(.{
-        .pair = .{ .tun = tun.descriptor() },
+        .pair = .{ .tun = try test_helpers.pipeDescriptor(&tun) },
     });
     try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
     try std.testing.expect(try test_helpers.poll(&loop, 0));

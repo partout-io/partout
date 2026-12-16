@@ -10,7 +10,6 @@ const allocator = std.testing.allocator;
 const Atomic = std.atomic.Value(usize);
 const libc = struct {
     extern "c" fn usleep(c_uint) c_int;
-    extern "c" fn close(std.c.fd_t) c_int;
 };
 
 fn configured(raw: ?*anyopaque, _: io.SocketDescriptor, _: ?*const io.ReachabilityInfo) callconv(.c) bool {
@@ -91,42 +90,8 @@ const Echo = struct {
     }
 };
 
-const TunProbe = struct {
-    payload: ?[]const u8 = null,
-    cleaned: Atomic = .init(0),
-    fn read(raw: *anyopaque, buf: []u8) io.Error!?usize {
-        const self: *TunProbe = @ptrCast(@alignCast(raw));
-        const payload = self.payload orelse return error.WouldBlock;
-        @memcpy(buf[0..payload.len], payload);
-        self.payload = null;
-        return payload.len;
-    }
-    fn write(_: *anyopaque, bytes: []const u8, offset: usize) io.Error!usize {
-        return bytes.len - offset;
-    }
-    fn cleanup(raw: *anyopaque) void {
-        const self: *TunProbe = @ptrCast(@alignCast(raw));
-        _ = self.cleaned.fetchAdd(1, .release);
-    }
-    fn lastError(_: *anyopaque) c_int {
-        return 0;
-    }
-    const vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-        .read = read,
-        .write = write,
-        .cleanup = cleanup,
-        .last_error_code = lastError,
-    };
-};
-
 test "one UDP link echoes several peers across both address families" {
-    var fds: [2]std.c.fd_t = undefined;
-    if (std.c.pipe(&fds) != 0) return error.PipeFailed;
-    defer {
-        _ = libc.close(fds[0]);
-        _ = libc.close(fds[1]);
-    }
-    var tun = TunProbe{};
+    var tun = source.mock.MockTun{};
 
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
@@ -135,7 +100,7 @@ test "one UDP link echoes several peers across both address families" {
     });
     defer loop.deinit();
 
-    try loop.attach(.{ .pair = .{ .tun = .{ .fd = fds[0], .io = .{ .mock = .{ .ptr = &tun, .vtable = &TunProbe.vtable } } } } });
+    try loop.attach(.{ .pair = .{ .tun = try tun.descriptor() } });
     var configure_count: usize = 0;
     const server = (try io.SocketWrapper.create(allocator, null, .{ .configure = configured, .configure_ctx = &configure_count })) orelse return error.SocketFailed;
     try std.testing.expectEqual(@as(usize, 1), configure_count);
@@ -181,7 +146,7 @@ test "one UDP link echoes several peers across both address families" {
     try std.testing.expect(loop.isTunAttached());
     try loop.write(&.{"tun still usable"}, .tun, null);
     try loop.stop();
-    try std.testing.expectEqual(@as(usize, 1), tun.cleaned.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 1), tun.cleanups);
     try std.testing.expectEqual(@as(usize, 3), echo.count.load(.acquire));
     try std.testing.expectEqual(@as(usize, 2), echo.ipv4.load(.acquire));
     try std.testing.expectEqual(@as(usize, 1), echo.ipv6.load(.acquire));
@@ -278,13 +243,7 @@ test "unified read callback has no addresses for connected UDP and TUN" {
         }
     };
     {
-        var fds: [2]std.c.fd_t = undefined;
-        if (std.c.pipe(&fds) != 0) return error.PipeFailed;
-        defer {
-            _ = libc.close(fds[0]);
-            _ = libc.close(fds[1]);
-        }
-        var tun = TunProbe{ .payload = "plain" };
+        var tun = source.mock.MockTun{};
         var probe = Probe{};
 
         const wake = try test_helpers.Mux.init();
@@ -296,10 +255,10 @@ test "unified read callback has no addresses for connected UDP and TUN" {
         const caller = &loop;
 
         try loop.attach(.{
-            .pair = .{ .tun = .{ .fd = fds[0], .io = .{ .mock = .{ .ptr = &tun, .vtable = &TunProbe.vtable } } } },
+            .pair = .{ .tun = try tun.descriptor() },
             .on_read = .{ .context = &probe, .callback = Probe.read },
         });
-        if (std.c.write(fds[1], "x", 1) != 1) return error.PipeWriteFailed;
+        try std.testing.expect(tun.send("plain"));
         try wait(caller, &probe.count, 1);
 
         const server = (try io.SocketWrapper.create(allocator, null, .{ .ipv6 = false })) orelse return error.SocketFailed;

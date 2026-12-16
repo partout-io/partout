@@ -15,6 +15,7 @@ const ConnectionWorker = source.net_connection_worker.ConnectionWorker;
 const net = source.net;
 const Looper = source.net_looper.Looper;
 const mock_mod = source.mock;
+const test_helpers = @import("looper_test_helpers.zig");
 
 const api = core.api;
 
@@ -1388,31 +1389,24 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
         fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             std.debug.assert(!daemon.testing.isCurrentThread(self.daemon.implementation.connection));
-            return .{ .fd = self.fd, .io = .{ .mock = .{ .ptr = self, .vtable = &io_vtable } } };
+            return test_helpers.pipeDescriptor(self);
         }
-        fn read(raw: *anyopaque, data: []u8) io.Error!?usize {
-            const self: *@This() = @ptrCast(@alignCast(raw));
+        pub fn read(self: *@This(), data: []u8) c_int {
             self.onActor();
             const count = std.c.read(self.fd, data.ptr, data.len);
-            if (count < 0) return error.WouldBlock;
+            if (count < 0) return source.ffi.io.PPIOErrorWouldBlock;
             return @intCast(count);
         }
-        fn write(raw: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-            const self: *@This() = @ptrCast(@alignCast(raw));
+        pub fn write(self: *@This(), data: []const u8) c_int {
             self.onActor();
-            const remaining = data[offset..];
-            @memcpy(self.output[self.output_len..][0..remaining.len], remaining);
-            self.output_len += remaining.len;
+            @memcpy(self.output[self.output_len..][0..data.len], data);
+            self.output_len += data.len;
             _ = self.writes.fetchAdd(1, .release);
-            return remaining.len;
+            return @intCast(data.len);
         }
-        fn cleanup(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
+        pub fn cleanup(self: *@This()) void {
             self.onActor();
             self.cleaned += 1;
-        }
-        fn code(_: *anyopaque) c_int {
-            return 0;
         }
         fn wait(value: *const Atomic, expected: usize) !void {
             const deadline = core.monotonicNs() + 5 * std.time.ns_per_s;
@@ -1421,12 +1415,6 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
                 core.sleepMs(1);
             }
         }
-        const io_vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-            .read = read,
-            .write = write,
-            .cleanup = cleanup,
-            .last_error_code = code,
-        };
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
             table.endpoints = endpoints;
@@ -1851,8 +1839,8 @@ test "worker preserves loop progress and rejects stale preparation results" {
         daemon: *Daemon = undefined,
         allocator: std.mem.Allocator = undefined,
         source_endpoints: ?[]api.ExtendedEndpoint = null,
-        tun_fd: io.FileDescriptor,
-        link_fd: io.FileDescriptor,
+        tun: mock_mod.MockTun = .{},
+        fd: io.FileDescriptor,
         entered: std.atomic.Value(bool) = .init(false),
         released: std.atomic.Value(bool) = .init(false),
         dns_calls: std.atomic.Value(usize) = .init(0),
@@ -1883,7 +1871,7 @@ test "worker preserves loop progress and rejects stale preparation results" {
             const first = self.socket_calls.fetchAdd(1, .acq_rel) == 0;
             if (first and self.stage == .socket) self.block();
             if (first and self.fail_first) return error.LinkNotActive;
-            return .{ .fd = self.link_fd, .io = .{ .mock = .{ .ptr = self, .vtable = &link_io } } };
+            return test_helpers.pipeDescriptor(self);
         }
         fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -1917,43 +1905,20 @@ test "worker preserves loop progress and rejects stale preparation results" {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             _ = self.ticks.fetchAdd(1, .release);
         }
-        fn read(raw: *anyopaque, data: []u8) io.Error!?usize {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            const count = std.c.read(self.tun_fd, data.ptr, data.len);
-            if (count < 0) return error.WouldBlock;
-            return @intCast(count);
-        }
         fn readPackets(raw: ?*anyopaque, packets: io.Packets, _: ?[]const io.SocketAddress) anyerror!io.ReadAction {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             _ = self.reads.fetchAdd(packets.len, .release);
             return .pause;
         }
-        fn cleanup(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
+        pub fn cleanup(self: *@This()) void {
             _ = self.cleaned.fetchAdd(1, .release);
         }
-        fn noCleanup(_: *anyopaque) void {}
-        fn noRead(_: *anyopaque, _: []u8) io.Error!?usize {
-            return error.WouldBlock;
+        pub fn read(_: *@This(), _: []u8) c_int {
+            return source.ffi.io.PPIOErrorWouldBlock;
         }
-        fn write(_: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-            return data.len - offset;
+        pub fn write(_: *@This(), data: []const u8) c_int {
+            return @intCast(data.len);
         }
-        fn code(_: *anyopaque) c_int {
-            return 0;
-        }
-        const tun_io = source.net_io_posix.POSIXInterface.Mock.VTable{
-            .read = read,
-            .write = write,
-            .cleanup = noCleanup,
-            .last_error_code = code,
-        };
-        const link_io = blk: {
-            var table = tun_io;
-            table.read = noRead;
-            table.cleanup = cleanup;
-            break :blk table;
-        };
         const connection_vtable = blk: {
             var table = FailingStartConnection.vtable;
             table.endpoints = endpoints;
@@ -1974,17 +1939,11 @@ test "worker preserves loop progress and rejects stale preparation results" {
     };
     for ([_]Stage{ .dns, .socket }) |stage| {
         for ([_]Ending{ .stop, .shutdown, .replace, .replace_failed, .queued_stop, .preparation_failed, .network_changed, .better_path }) |ending| {
-            var tun_fds: [2]std.c.fd_t = undefined;
             var link_fds: [2]std.c.fd_t = undefined;
-            try std.testing.expectEqual(0, std.c.pipe(&tun_fds));
-            defer _ = std.c.close(tun_fds[0]);
-            defer _ = std.c.close(tun_fds[1]);
             try std.testing.expectEqual(0, std.c.pipe(&link_fds));
             defer _ = std.c.close(link_fds[0]);
             defer _ = std.c.close(link_fds[1]);
-            const flags = std.c.fcntl(tun_fds[0], std.c.F.GETFL, @as(c_int, 0));
-            try std.testing.expect(std.c.fcntl(tun_fds[0], std.c.F.SETFL, flags | @as(c_int, @bitCast(std.c.O{ .NONBLOCK = true }))) >= 0);
-            var probe = Probe{ .stage = stage, .fail_first = ending == .replace_failed or ending == .preparation_failed, .tun_fd = tun_fds[0], .link_fd = link_fds[0] };
+            var probe = Probe{ .stage = stage, .fail_first = ending == .replace_failed or ending == .preparation_failed, .fd = link_fds[0] };
             const allocator = std.testing.allocator;
             var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
             defer registry.deinit(allocator);
@@ -2024,14 +1983,14 @@ test "worker preserves loop progress and rejects stale preparation results" {
                     state.preparation_status = state.daemon.snapshot_publisher.environment.connection_status;
                     std.debug.assert(!loop.looper.isLinkAttached());
                     loop.looper.attach(.{
-                        .pair = .{ .tun = .{ .fd = state.tun_fd, .io = .{ .mock = .{ .ptr = state, .vtable = &Probe.tun_io } } } },
+                        .pair = .{ .tun = state.tun.descriptor() catch return error.LooperFailure },
                         .on_read = .{ .context = state, .callback = Probe.readPackets },
                     }) catch return error.LooperFailure;
                     loop.looper.scheduleTimer(&state.timer, 1, .{ .context = state, .callback = Probe.tick }) catch return error.LooperFailure;
                 }
             }.run);
             try std.testing.expectEqual(api.ConnectionStatus.connecting, probe.preparation_status);
-            try std.testing.expectEqual(@as(isize, 1), std.c.write(tun_fds[1], "x", 1));
+            try std.testing.expect(probe.tun.send("x"));
             while (probe.ticks.load(.acquire) == 0 or probe.reads.load(.acquire) == 0) {
                 if (core.monotonicNs() >= deadline) return error.Timeout;
                 core.sleepMs(1);

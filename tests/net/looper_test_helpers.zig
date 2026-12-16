@@ -60,3 +60,33 @@ pub fn poll(loop: anytype, max_wait_ms: ?u32) !bool {
     try std.testing.expect(failure == null);
     return alive;
 }
+
+/// Borrow the probe's pipe for readiness and route scripted I/O through the native TUN ABI.
+pub fn pipeDescriptor(probe: anytype) error{ OutOfMemory, InvalidArgs }!source.net_io.TunDescriptor {
+    const Callbacks = struct {
+        fn from(raw: ?*anyopaque) @TypeOf(probe) {
+            return @ptrCast(@alignCast(raw.?));
+        }
+        fn watch(raw: ?*anyopaque) callconv(.c) isize {
+            return from(raw).fd;
+        }
+        fn read(raw: ?*anyopaque, bytes: [*c]u8, capacity: usize) callconv(.c) c_int {
+            return from(raw).read(bytes[0..capacity]);
+        }
+        fn write(raw: ?*anyopaque, bytes: [*c]const u8, size: usize) callconv(.c) c_int {
+            return from(raw).write(bytes[0..size]);
+        }
+        fn close(raw: ?*anyopaque) callconv(.c) void {
+            from(raw).cleanup();
+        }
+    };
+    const wrapper = try source.net_io.TunWrapper.create(std.testing.allocator, null);
+    errdefer wrapper.destroy();
+    wrapper.tun = io_c.pp_tun_wrap_callbacks(probe, &.{
+        .watch = Callbacks.watch,
+        .read = Callbacks.read,
+        .write = Callbacks.write,
+        .close = Callbacks.close,
+    }) orelse return error.InvalidArgs;
+    return wrapper.tunDescriptor() catch return error.InvalidArgs;
+}

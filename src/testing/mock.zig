@@ -278,9 +278,20 @@ pub const MockTun = struct {
     mutex: core.Mutex = .{},
     owned: bool = false,
     stats: ?*TunStats = null,
+    cleanups: usize = 0,
+    writes: usize = 0,
+    block_after: ?usize = null,
+    short_write: bool = false,
+    read_error: bool = false,
     packets: [4]Packet = @splat(.{}),
     head: usize = 0,
     size: usize = 0,
+
+    pub fn descriptor(self: *MockTun) !net.TunDescriptor {
+        const tun = try self.wrap(std.testing.allocator);
+        errdefer tun.destroy();
+        return try tun.tunDescriptor();
+    }
 
     pub fn wrap(self: *MockTun, allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
         self.signal = c.pp_mux_create(1) orelse return error.OutOfMemory;
@@ -304,6 +315,7 @@ pub const MockTun = struct {
         const self = from(raw);
         c.pp_mux_free(self.signal);
         self.mutex.deinit();
+        self.cleanups += 1;
         if (self.stats) |stats| stats.cleanups += 1;
         if (self.owned) std.testing.allocator.destroy(self);
     }
@@ -328,6 +340,7 @@ pub const MockTun = struct {
         const self = from(raw);
         self.mutex.lock();
         defer self.mutex.unlock();
+        if (self.read_error) return -1;
         if (self.size == 0) return c.PartoutIOWouldBlock;
         const packet = &self.packets[self.head];
         if (packet.length > capacity) return -1;
@@ -338,7 +351,11 @@ pub const MockTun = struct {
         return @intCast(packet.length);
     }
 
-    fn write(_: ?*anyopaque, _: [*c]const u8, size: usize) callconv(.c) c_int {
+    fn write(raw: ?*anyopaque, _: [*c]const u8, size: usize) callconv(.c) c_int {
+        const self = from(raw);
+        if (self.short_write) return 0;
+        if (self.writes == self.block_after) return c.PPIOErrorNoBufs;
+        self.writes += 1;
         return @intCast(size);
     }
 };

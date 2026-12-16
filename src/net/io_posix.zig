@@ -50,27 +50,12 @@ pub const POSIXDescriptor = struct {
 pub const LinkDescriptor = POSIXDescriptor;
 pub const TunDescriptor = POSIXDescriptor;
 
-/// Native I/O for the closed set of POSIX wrappers. Each switch arm calls
-/// the concrete wrapper directly. Tests can supply a callback-backed mock;
-/// its payload is uninhabited outside test builds.
+/// Native I/O for sockets and TUN devices.
 /// Wrappers must remain at a stable address until cleanup, which destroys them.
 /// Each wrapper must be cleaned up exactly once.
 pub const POSIXInterface = union(enum) {
     socket: *SocketWrapper,
     tun: *TunWrapper,
-    mock: Mock,
-
-    pub const Mock = if (builtin.is_test) struct {
-        ptr: *anyopaque,
-        vtable: *const VTable,
-
-        pub const VTable = struct {
-            read: *const fn (*anyopaque, []u8) Error!?usize,
-            write: *const fn (*anyopaque, []const u8, usize) Error!usize,
-            cleanup: *const fn (*anyopaque) void,
-            last_error_code: *const fn (*anyopaque) c_int,
-        };
-    } else noreturn;
 
     pub fn isUnconnected(self: POSIXInterface) bool {
         return switch (self) {
@@ -87,7 +72,7 @@ pub const POSIXInterface = union(enum) {
                 try socket.receiveFrom(buf, address)
             else
                 socket.read(buf),
-            else => self.read(buf),
+            .tun => |tun| tun.read(buf),
         };
     }
 
@@ -97,7 +82,7 @@ pub const POSIXInterface = union(enum) {
                 socket.sendTo(data, address orelse return error.MissingDestination)
             else
                 socket.write(data, offset),
-            else => self.write(data, offset),
+            .tun => |tun| tun.write(data, offset),
         };
     }
 
@@ -105,7 +90,6 @@ pub const POSIXInterface = union(enum) {
     /// The lock is reacquired before returning; no wrapper access occurs while waiting.
     pub fn waitForReadiness(self: POSIXInterface, writing: bool, waiter: *io.Waiter, io_lock: *core.Mutex) Error!bool {
         const fd = switch (self) {
-            .mock => io_c.pp_fd_invalid(),
             inline else => |wrapper| wrapper.muxDescriptor() orelse return error.LibcFailure,
         };
         try self.setEventMask(!writing, writing);
@@ -124,28 +108,24 @@ pub const POSIXInterface = union(enum) {
 
     pub fn read(self: POSIXInterface, buf: []u8) Error!?usize {
         return switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.read(mock.ptr, buf) else unreachable,
             inline else => |wrapper| wrapper.read(buf),
         };
     }
 
     pub fn write(self: POSIXInterface, data: []const u8, offset: usize) Error!usize {
         return switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.write(mock.ptr, data, offset) else unreachable,
             inline else => |wrapper| wrapper.write(data, offset),
         };
     }
 
     pub fn cleanup(self: POSIXInterface) void {
         switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.cleanup(mock.ptr) else unreachable,
             inline else => |wrapper| wrapper.cleanup(),
         }
     }
 
     pub fn lastErrorCode(self: POSIXInterface) c_int {
         return switch (self) {
-            .mock => |mock| if (builtin.is_test) mock.vtable.last_error_code(mock.ptr) else unreachable,
             inline else => |wrapper| wrapper.lastErrorCode(),
         };
     }

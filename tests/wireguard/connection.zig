@@ -237,33 +237,6 @@ test "WireGuard connection preserves allocator errors at the generic boundary" {
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
 }
 
-const OwnedDescriptor = struct {
-    cleanups: usize = 0,
-
-    fn descriptor(self: *@This()) io.LinkDescriptor {
-        return .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .mock = .{ .ptr = self, .vtable = &vtable } } };
-    }
-    fn cleanup(raw: *anyopaque) void {
-        const self: *@This() = @ptrCast(@alignCast(raw));
-        self.cleanups += 1;
-    }
-    fn read(_: *anyopaque, _: []u8) io.Error!?usize {
-        return error.WouldBlock;
-    }
-    fn write(_: *anyopaque, bytes: []const u8, offset: usize) io.Error!usize {
-        return bytes.len - offset;
-    }
-    fn lastError(_: *anyopaque) c_int {
-        return 0;
-    }
-    const vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-        .read = read,
-        .write = write,
-        .cleanup = cleanup,
-        .last_error_code = lastError,
-    };
-};
-
 test "WireGuard data timer runs on its owner and cancels before stop" {
     const allocator = std.testing.allocator;
 
@@ -628,25 +601,25 @@ test "WireGuard takes ownership of link and TUN descriptors" {
     defer if (!destroyed) created.destroy();
     try std.testing.expectEqual(.link, created.daemon_io);
 
-    var first_link = OwnedDescriptor{};
-    var first_tun = OwnedDescriptor{};
-    var second_link = OwnedDescriptor{};
-    var second_tun = OwnedDescriptor{};
-    try expectEstablished(try created.start(.{ .link = first_link.descriptor() }));
+    var first_link = mock.TunStats{};
+    var first_tun = mock.TunStats{};
+    var second_link = mock.TunStats{};
+    var second_tun = mock.TunStats{};
+    try expectEstablished(try created.start(.{ .link = try first_link.descriptor(allocator) }));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
-    try created.commit(first_tun.descriptor());
+    try created.commit(try first_tun.descriptor(allocator));
     try std.testing.expectEqual(@as(usize, 0), first_link.cleanups);
     try std.testing.expectEqual(@as(usize, 0), first_tun.cleanups);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
 
-    try std.testing.expect(try created.rebind(.{ .link = second_link.descriptor() }, null));
+    try std.testing.expect(try created.rebind(.{ .link = try second_link.descriptor(allocator) }, null));
     try std.testing.expectEqual(@as(usize, 1), fake_backend.send_keepalives_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 1), first_link.cleanups);
     try std.testing.expectEqual(@as(usize, 0), first_tun.cleanups);
-    var third_link = OwnedDescriptor{};
-    try std.testing.expect(try created.rebind(.{ .link = third_link.descriptor() }, second_tun.descriptor()));
+    var third_link = mock.TunStats{};
+    try std.testing.expect(try created.rebind(.{ .link = try third_link.descriptor(allocator) }, try second_tun.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), second_link.cleanups);
     try std.testing.expectEqual(@as(usize, 1), first_tun.cleanups);
 
@@ -664,10 +637,10 @@ test "WireGuard takes ownership of link and TUN descriptors" {
     try std.testing.expectEqual(@as(usize, 1), second_link.cleanups);
     try std.testing.expectEqual(@as(usize, 1), second_tun.cleanups);
 
-    var final_link = OwnedDescriptor{};
-    var final_tun = OwnedDescriptor{};
-    try expectEstablished(try created.start(.{ .link = final_link.descriptor() }));
-    try created.commit(final_tun.descriptor());
+    var final_link = mock.TunStats{};
+    var final_tun = mock.TunStats{};
+    try expectEstablished(try created.start(.{ .link = try final_link.descriptor(allocator) }));
+    try created.commit(try final_tun.descriptor(allocator));
     created.destroy();
     destroyed = true;
     try std.testing.expectEqual(@as(usize, 1), final_link.cleanups);
@@ -714,13 +687,13 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
         connection.testing.adapter(created),
         .suspend_backend_when_offline,
     );
-    var retained_tun = OwnedDescriptor{};
-    try created.commit(retained_tun.descriptor());
+    var retained_tun = mock.TunStats{};
+    try created.commit(try retained_tun.descriptor(allocator));
     created.betterPath();
     created.networkChange(.{ .reachable = false });
     // The queued rebind must succeed even if an offline event overtakes it.
-    var replacement_link = OwnedDescriptor{};
-    try std.testing.expect(try created.rebind(.{ .link = replacement_link.descriptor() }, null));
+    var replacement_link = mock.TunStats{};
+    try std.testing.expect(try created.rebind(.{ .link = try replacement_link.descriptor(allocator) }, null));
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
     created.networkChange(.{ .reachable = true });
     try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
