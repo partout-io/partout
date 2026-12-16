@@ -7,7 +7,7 @@ const builtin = @import("builtin");
 
 const ffi = @import("../c/exports.zig");
 const core = @import("../core/exports.zig");
-const io = @import("io.zig");
+const io = @import("io_posix.zig");
 const sandbox = @import("sandbox.zig");
 const api = core.api;
 const io_c = ffi.io;

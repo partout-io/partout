@@ -22,12 +22,9 @@ const test_core_uuid = @import("core/uuid.zig");
 const test_net_connection = @import("net/connection.zig");
 const test_net_daemon = @import("net/daemon.zig");
 const test_net_loop_worker = @import("net/loop_worker.zig");
-const test_net_io = @import("net/io.zig");
-const test_net_io_common = @import("net/io_common.zig");
-const test_net_io_posix = @import("net/io_posix.zig");
+const test_net_io = @import("net/io_posix.zig");
 const test_net_socket_datagram = @import("net/socket_datagram.zig");
-const test_net_looper_posix = @import("net/looper_posix.zig");
-const test_net_looper = @import("net/looper.zig");
+const test_net_looper = @import("net/looper_posix.zig");
 const test_net_looper_io = @import("net/looper_io.zig");
 const test_net_looper_helpers = @import("net/looper_helpers.zig");
 const test_net_mux = @import("net/mux.zig");
@@ -89,10 +86,7 @@ comptime {
     _ = test_net_daemon;
     _ = test_net_loop_worker;
     _ = test_net_io;
-    _ = test_net_io_common;
-    _ = test_net_io_posix;
     if (builtin.os.tag != .windows) {
-        _ = test_net_looper_posix;
         _ = test_net_socket_datagram;
     }
     _ = test_net_looper;

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-//! Caller-driven POSIX I/O. Ready to use after create(); loopOnce() advances
+//! Caller-driven readiness I/O on POSIX and Windows. Ready to use after create(); loopOnce() advances
 //! timers and nonblocking packet I/O on the calling thread. Serialize all access.
 //! Callbacks may submit writes, resume reads, and manage timers. They must not
 //! attach, detach, stop, destroy, or recursively call loopOnce().
@@ -15,12 +15,19 @@ const std = @import("std");
 const ffi = @import("../c/exports.zig");
 const core = @import("../core/exports.zig");
 const helpers = @import("looper_helpers.zig");
-const io = @import("io.zig");
-const io_posix = @import("io_posix.zig");
+const io = @import("io_posix.zig");
 const io_c = ffi.io;
 const log = core.logging;
 
-pub const POSIXLooper = struct {
+pub const SubmissionError = helpers.SubmissionError;
+
+pub const Looper = struct {
+    pub const Options = helpers.Options;
+    pub const AttachArguments = helpers.AttachArguments;
+    pub const AttachError = helpers.AttachError;
+    pub const DetachError = helpers.DetachError;
+    pub const WriteError = helpers.WriteError;
+
     const retry_delay_ms = 10;
     const Scheduled = struct {
         id: u64,
@@ -38,7 +45,7 @@ pub const POSIXLooper = struct {
     };
 
     allocator: std.mem.Allocator,
-    options: helpers.Options,
+    options: Options,
     stopped: bool = false,
     // Protects active stack frames from callback-driven destruction, not threads.
     busy: bool = false,
@@ -50,17 +57,17 @@ pub const POSIXLooper = struct {
     /// to this looper until destroy(); the caller retains the mux and wake source.
     pub fn create(
         allocator: std.mem.Allocator,
-        options: helpers.Options,
-    ) helpers.InitError!*POSIXLooper {
+        options: Options,
+    ) helpers.InitError!*Looper {
         const mux = options.mux orelse return error.MuxFailure;
-        const self = try allocator.create(POSIXLooper);
+        const self = try allocator.create(Looper);
         self.* = .{ .allocator = allocator, .options = options };
         io_c.pp_mux_set_on_readable(mux, onReadable, self);
         io_c.pp_mux_set_on_writable(mux, onWritable, self);
         return self;
     }
 
-    pub fn destroy(self: *POSIXLooper) void {
+    pub fn destroy(self: *Looper) void {
         if (self.busy) @panic("Looper.destroy() must run outside callbacks");
         self.busy = true;
         self.clear();
@@ -74,7 +81,7 @@ pub const POSIXLooper = struct {
     /// Wake readiness returns control to the caller; pp_mux_wait consumes the
     /// mux wake signal. The caller must keep the borrowed mux valid.
     /// Tasks scheduled by callbacks become eligible on the next iteration.
-    pub fn loopOnce(self: *POSIXLooper, max_wait_ms: ?u32, failure: *?io.Failure) bool {
+    pub fn loopOnce(self: *Looper, max_wait_ms: ?u32, failure: *?io.Failure) bool {
         if (self.busy) @panic("Looper.loopOnce() must not be reentrant");
         if (self.stopped) return false;
         self.busy = true;
@@ -131,7 +138,7 @@ pub const POSIXLooper = struct {
     }
 
     /// Cancels pending work and cleans up attachments.
-    pub fn stop(self: *POSIXLooper) error{ReentrantCall}!void {
+    pub fn stop(self: *Looper) error{ReentrantCall}!void {
         if (self.busy) return error.ReentrantCall;
         if (self.stopped) return;
         self.busy = true;
@@ -140,7 +147,7 @@ pub const POSIXLooper = struct {
     }
 
     /// Failed replacement preserves the old task. The token's address is not retained.
-    pub fn scheduleTimer(self: *POSIXLooper, timer: *io.Timer, delay_ms: u64, task: io.TimedTask) helpers.SubmissionError!void {
+    pub fn scheduleTimer(self: *Looper, timer: *io.Timer, delay_ms: u64, task: io.TimedTask) SubmissionError!void {
         if (self.stopped) return error.LooperUnavailable;
         const node = try self.allocator.create(Scheduled);
         node.* = .{ .id = self.next_timer_id, .deadline_ns = deadlineAfter(delay_ms), .task = task };
@@ -151,14 +158,15 @@ pub const POSIXLooper = struct {
         timer.id = node.id;
     }
 
-    pub fn cancelTimer(self: *POSIXLooper, timer: *io.Timer) void {
+    /// Cancellation is synchronous. An expired token is harmless.
+    pub fn cancelTimer(self: *Looper, timer: *io.Timer) void {
         const id = timer.id orelse return;
         if (self.timers.removeWhere(id, Scheduled.hasId)) |node| self.allocator.destroy(node);
         timer.id = null;
     }
 
     /// Native I/O ownership transfers only after successful attachment.
-    pub fn attach(self: *POSIXLooper, arguments: helpers.AttachArguments) helpers.AttachError!void {
+    pub fn attach(self: *Looper, arguments: AttachArguments) AttachError!void {
         if (self.busy) return error.ReentrantCall;
         if (self.stopped) return error.LooperUnavailable;
         const side = std.meta.activeTag(arguments.pair);
@@ -169,36 +177,34 @@ pub const POSIXLooper = struct {
         if (buffer_size == 0 or self.options.max_read_count == 0 or self.options.max_read_size == 0) return error.InvalidBuffers;
         const slot = &self.attachments[@backingInt(side)];
         if (slot.* != null) return error.SideAlreadyAttached;
-        const descriptor = switch (arguments.pair) {
-            inline else => |value| value,
-        };
+        const descriptor = arguments.pair.unwrap();
         if (!io_c.pp_fd_is_valid(descriptor.fd)) {
-            log.write(.err, "POSIXLooper.attach: Invalid descriptor");
+            log.write(.err, "Looper.attach: Invalid descriptor");
             return error.MuxFailure;
         }
         if (descriptor.fd == io_c.pp_mux_wake_descriptor(self.options.mux)) {
-            log.write(.err, "POSIXLooper.attach: Descriptor conflicts with mux wake source");
+            log.write(.err, "Looper.attach: Descriptor conflicts with mux wake source");
             return error.MuxFailure;
         }
         if (descriptor.io.isUnconnected() and side != .link) {
-            log.write(.err, "POSIXLooper.attach: Unconnected socket requires the link side");
+            log.write(.err, "Looper.attach: Unconnected socket requires the link side");
             return error.MuxFailure;
         }
         for (self.attachments) |other| {
             if (other) |attachment| if (attachment.fd == descriptor.fd) {
-                log.write(.err, "POSIXLooper.attach: Descriptor already attached");
+                log.write(.err, "Looper.attach: Descriptor already attached");
                 return error.MuxFailure;
             };
         }
         if (!io_c.pp_mux_add(self.options.mux, descriptor.fd)) {
-            log.write(.err, "POSIXLooper.attach: Failed to add descriptor to mux");
+            log.write(.err, "Looper.attach: Failed to add descriptor to mux");
             return error.MuxFailure;
         }
         errdefer _ = io_c.pp_mux_delete(self.options.mux, descriptor.fd);
         slot.* = try Attachment.create(self.allocator, side, descriptor, arguments, self.options.max_read_count, buffer_size);
     }
 
-    pub fn detach(self: *POSIXLooper, side: io.Side) helpers.DetachError!void {
+    pub fn detach(self: *Looper, side: io.Side) DetachError!void {
         if (self.busy) return error.ReentrantCall;
         if (self.stopped) return error.LooperUnavailable;
         self.busy = true;
@@ -206,11 +212,11 @@ pub const POSIXLooper = struct {
         self.removeAttachment(side, null);
     }
 
-    pub fn isAttached(self: *const POSIXLooper, side: io.Side) bool {
+    pub fn isAttached(self: *const Looper, side: io.Side) bool {
         return self.attachments[@backingInt(side)] != null;
     }
 
-    pub fn resumeReading(self: *POSIXLooper, side: io.Side) error{LooperUnavailable}!void {
+    pub fn resumeReading(self: *Looper, side: io.Side) error{LooperUnavailable}!void {
         if (self.stopped) return error.LooperUnavailable;
         if (self.attachments[@backingInt(side)]) |attachment| {
             attachment.reading = true;
@@ -218,8 +224,9 @@ pub const POSIXLooper = struct {
         }
     }
 
-    /// Copies the complete batch, or leaves the queue unchanged on allocation failure.
-    pub fn write(self: *POSIXLooper, packets: io.Packets, side: io.Side, destination: ?io.SocketAddress) helpers.WriteError!void {
+    /// Copies the batch and destination for FIFO delivery by loopOnce() or flushWrites().
+    /// Allocation failure leaves the queue unchanged. Unconnected UDP requires a destination.
+    pub fn write(self: *Looper, packets: io.Packets, side: io.Side, destination: ?io.SocketAddress) WriteError!void {
         if (packets.len == 0) return;
         if (self.stopped) return error.LooperUnavailable;
         const attachment = self.attachments[@backingInt(side)] orelse return error.SideNotAttached;
@@ -230,7 +237,7 @@ pub const POSIXLooper = struct {
 
     /// Makes one nonblocking drain attempt without invoking read, timer or failure callbacks.
     /// The caller may detach afterwards even if writes fail or remain blocked.
-    pub fn flushWrites(self: *POSIXLooper, side: io.Side) helpers.DetachError!?io.Failure {
+    pub fn flushWrites(self: *Looper, side: io.Side) DetachError!?io.Failure {
         if (self.busy) return error.ReentrantCall;
         if (self.stopped) return error.LooperUnavailable;
         self.busy = true;
@@ -239,7 +246,7 @@ pub const POSIXLooper = struct {
         return self.processWrite(attachment);
     }
 
-    fn processWrite(self: *POSIXLooper, attachment: *Attachment) ?io.Failure {
+    fn processWrite(self: *Looper, attachment: *Attachment) ?io.Failure {
         defer attachment.write_ready = false;
         while (attachment.write_queue.pending()) |pending| {
             const written = attachment.native_io.writePacket(pending.data, pending.offset, pending.address) catch |err| {
@@ -271,7 +278,7 @@ pub const POSIXLooper = struct {
         return null;
     }
 
-    fn processRead(self: *POSIXLooper, attachment: *Attachment) ?io.Failure {
+    fn processRead(self: *Looper, attachment: *Attachment) ?io.Failure {
         const result = attachment.readPackets(self.options.max_read_size);
         defer @memset(attachment.read_packets[0..result.count], &.{});
         var action: io.ReadAction = .keep;
@@ -290,7 +297,7 @@ pub const POSIXLooper = struct {
         return core.monotonicNs() +| (delay_ms *| std.time.ns_per_ms);
     }
 
-    fn waitReady(self: *POSIXLooper, max_wait_ms: ?u32) ?c_int {
+    fn waitReady(self: *Looper, max_wait_ms: ?u32) ?c_int {
         const now_ns = core.monotonicNs();
         var deadline_ns: u64 = if (max_wait_ms) |ms| now_ns +| (@as(u64, ms) * std.time.ns_per_ms) else std.math.maxInt(u64);
         var timer = self.timers.head;
@@ -322,7 +329,7 @@ pub const POSIXLooper = struct {
     }
 
     fn onReadable(context: ?*anyopaque, fd: io.FileDescriptor) callconv(.c) void {
-        const self: *POSIXLooper = @ptrCast(@alignCast(context.?));
+        const self: *Looper = @ptrCast(@alignCast(context.?));
         for (self.attachments) |maybe_attachment| {
             if (maybe_attachment) |attachment| if (attachment.fd == fd) {
                 attachment.read_ready = true;
@@ -331,7 +338,7 @@ pub const POSIXLooper = struct {
     }
 
     fn onWritable(context: ?*anyopaque, fd: io.FileDescriptor) callconv(.c) void {
-        const self: *POSIXLooper = @ptrCast(@alignCast(context.?));
+        const self: *Looper = @ptrCast(@alignCast(context.?));
         for (self.attachments) |maybe_attachment| {
             if (maybe_attachment) |attachment| if (attachment.fd == fd) {
                 attachment.write_ready = true;
@@ -340,7 +347,7 @@ pub const POSIXLooper = struct {
     }
 
     // All callers hold the reentrancy guard, including while cancelling writes.
-    fn removeAttachment(self: *POSIXLooper, side: io.Side, failure: ?io.Failure) void {
+    fn removeAttachment(self: *Looper, side: io.Side, failure: ?io.Failure) void {
         const slot = &self.attachments[@backingInt(side)];
         const attachment = slot.* orelse return;
         slot.* = null;
@@ -354,7 +361,7 @@ pub const POSIXLooper = struct {
         self.allocator.destroy(attachment);
     }
 
-    fn clear(self: *POSIXLooper) void {
+    fn clear(self: *Looper) void {
         self.stopped = true;
         while (self.timers.take()) |node| self.allocator.destroy(node);
         self.removeAttachment(.link, null);
@@ -364,7 +371,7 @@ pub const POSIXLooper = struct {
     const Attachment = struct {
         side: io.Side,
         fd: io.FileDescriptor,
-        native_io: io_posix.POSIXInterface,
+        native_io: io.NativeInterface,
         on_read: ?helpers.OnRead,
         on_failure: ?helpers.OnFailure,
         read_bytes: []u8,
@@ -378,7 +385,7 @@ pub const POSIXLooper = struct {
         read_retry: ?u64 = null,
         write_retry: ?u64 = null,
 
-        fn create(allocator: std.mem.Allocator, side: io.Side, descriptor: io_posix.POSIXDescriptor, arguments: helpers.AttachArguments, max_read_count: usize, buffer_size: usize) std.mem.Allocator.Error!*Attachment {
+        fn create(allocator: std.mem.Allocator, side: io.Side, descriptor: io.NativeDescriptor, arguments: AttachArguments, max_read_count: usize, buffer_size: usize) std.mem.Allocator.Error!*Attachment {
             // Keep each side's pool within 1 MiB, with at least one full-size packet.
             const count = @min(max_read_count, @max(1, 1024 * 1024 / buffer_size));
             const size = std.math.mul(usize, count, buffer_size) catch return error.OutOfMemory;

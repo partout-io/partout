@@ -8,7 +8,7 @@
 const std = @import("std");
 
 const core = @import("../core/exports.zig");
-const io = @import("io.zig");
+const io = @import("io_posix.zig");
 const events_mod = @import("connection_events.zig");
 const platform = @import("sandbox.zig");
 const api = core.api;

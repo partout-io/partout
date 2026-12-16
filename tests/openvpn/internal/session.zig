@@ -37,16 +37,16 @@ test "Session uses externally supplied I/O callbacks" {
     const allocator = std.testing.allocator;
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var looper = try Looper.init(allocator, .{
+    const looper = try Looper.create(allocator, .{
         .mux = wake.handle,
     });
-    defer looper.deinit();
+    defer looper.destroy();
     defer looper.stop() catch {};
 
     var auth_token = AuthToken{};
     defer auth_token.deinit();
     const session = try Session.create(allocator, .{
-        .writer = net.ConnectionWriter.init(&looper, &writer_vtable),
+        .writer = net.ConnectionWriter.init(looper, &writer_vtable),
         .remote_endpoint = try source.net.SocketEndpoint.init(source.core.api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?),
         .events = .{
             .established = Callbacks.established,
@@ -63,12 +63,12 @@ test "Session uses externally supplied I/O callbacks" {
     });
     var session_destroyed = false;
     defer if (!session_destroyed) session.destroy();
-    try std.testing.expect(session.writer.ptr == @as(*anyopaque, &looper));
+    try std.testing.expect(session.writer.ptr == @as(*anyopaque, looper));
 
     session.destroy();
     session_destroyed = true;
     var failure: ?io.Failure = null;
-    try std.testing.expect(looper.impl.loopOnce(0, &failure));
+    try std.testing.expect(looper.loopOnce(0, &failure));
     try std.testing.expect(failure == null);
     try looper.stop();
 }
@@ -99,10 +99,10 @@ test "Session reports protocol failures without owning shutdown policy" {
     var event_state = RecordingEvents.State{};
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var looper = try Looper.init(allocator, .{
+    const looper = try Looper.create(allocator, .{
         .mux = wake.handle,
     });
-    defer looper.deinit();
+    defer looper.destroy();
     defer looper.stop() catch {};
 
     var auth_token = AuthToken{};
@@ -114,7 +114,7 @@ test "Session reports protocol failures without owning shutdown policy" {
             .failed = RecordingEvents.failed,
             .data_count = RecordingEvents.dataCount,
         },
-        .writer = net.ConnectionWriter.init(&looper, &writer_vtable),
+        .writer = net.ConnectionWriter.init(looper, &writer_vtable),
         .remote_endpoint = try source.net.SocketEndpoint.init(source.core.api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?),
         .configuration = .{},
         .credentials = null,

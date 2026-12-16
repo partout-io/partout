@@ -5,7 +5,7 @@
 const std = @import("std");
 const core = @import("../core/exports.zig");
 const connection = @import("connection.zig");
-const io = @import("io.zig");
+const io = @import("io_posix.zig");
 const resolver_mod = @import("resolver.zig");
 const sandbox = @import("sandbox.zig");
 

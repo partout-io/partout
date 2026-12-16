@@ -110,7 +110,7 @@ test "Winsock UDP port unreachable drops one datagram without failing the shared
     const Native = struct {
         extern "ws2_32" fn WSASetLastError(code: c_int) callconv(.winapi) void;
     };
-    const classify = source.net_io_posix.testing.datagramError;
+    const classify = source.net_io.testing.datagramError;
     const previous = io_c.pp_socket_last_error_binding();
     defer Native.WSASetLastError(previous);
     Native.WSASetLastError(io_c.WSAECONNRESET);
