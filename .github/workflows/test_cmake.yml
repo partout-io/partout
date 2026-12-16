@@ -77,7 +77,7 @@ jobs:
       - name: Verify output
         shell: pwsh
         run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
-      - name: Run Windows Zig tests
+      - name: Run Zig tests
         shell: pwsh
         run: zig build test -Dopenvpn=true -Dwireguard=true
 
