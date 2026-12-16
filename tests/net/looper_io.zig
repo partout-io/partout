@@ -229,6 +229,53 @@ test "copies write payloads and descriptors across partial writes and backpressu
     try loop.stop();
 }
 
+test "idle TUN writes the entire batch without polling or allocating" {
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var failing = std.testing.FailingAllocator.init(allocator, .{});
+    var tun = source.mock.MockTun{};
+    const loop = try Looper.create(failing.allocator(), .{ .mux = wake.handle });
+    defer loop.destroy();
+    try loop.attach(.{ .pair = .{ .tun = try tun.descriptor() } });
+    failing.fail_index = failing.alloc_index;
+    try loop.write(&.{ "first", "second" }, .tun, null);
+    try std.testing.expectEqual(2, tun.writes);
+    try std.testing.expect(try test_helpers.poll(loop, 0));
+    try std.testing.expectEqual(2, tun.writes);
+}
+
+test "TUN backpressure queues only the remaining packets and preserves later submissions" {
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var tun = source.mock.MockTun{ .block_after = 1 };
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+    defer loop.destroy();
+    try loop.attach(.{ .pair = .{ .tun = try tun.descriptor() } });
+    try loop.write(&.{ "first", "second", "third" }, .tun, null);
+    try std.testing.expectEqual(1, tun.writes);
+    tun.block_after = null;
+    try loop.write(&.{"fourth"}, .tun, null);
+    try std.testing.expectEqual(1, tun.writes);
+    for (0..10) |_| {
+        if (tun.writes == 4) break;
+        try std.testing.expect(try test_helpers.poll(loop, 100));
+    }
+    try std.testing.expectEqual(4, tun.writes);
+}
+
+test "TUN short write queues the batch until a later drain" {
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var tun = source.mock.MockTun{ .short_write = true };
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+    defer loop.destroy();
+    try loop.attach(.{ .pair = .{ .tun = try tun.descriptor() } });
+    try loop.write(&.{ "first", "second" }, .tun, null);
+    tun.short_write = false;
+    try std.testing.expectEqual(null, try loop.flushWrites(.tun));
+    try std.testing.expectEqual(2, tun.writes);
+}
+
 test "native TUN rejects an empty packet before invoking the write callback" {
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
@@ -398,9 +445,10 @@ test "failed copied batches preserve already queued writes" {
             .mux = wake.handle,
         });
         defer loop.destroy();
-        var mock = Mock{ .fd = fds[1] };
+        var mock = Mock{ .fd = fds[1], .block_writes = true };
         try loop.attach(.{ .pair = try mock.pair() });
         try loop.write(&.{"head"}, .tun, null);
+        mock.block_writes = false;
         failing.fail_index = failing.alloc_index + successful_allocations;
         try std.testing.expectError(error.OutOfMemory, loop.write(&.{ "one", "two" }, .tun, null));
         failing.fail_index = std.math.maxInt(usize);

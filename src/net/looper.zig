@@ -6,7 +6,7 @@
 //! timers and nonblocking packet I/O on the calling thread. Serialize all access.
 //! Callbacks may submit writes, resume reads, and manage timers. They must not
 //! attach, detach, stop, destroy, or recursively call loopOnce().
-//! Owns read storage and copies outgoing packets; detach/stop/destroy discard
+//! Owns read storage and copies queued packets; detach/stop/destroy discard
 //! pending writes. Read packet views are valid only during on_read.
 //! Borrows its caller's mux, including its built-in wake source. The caller owns
 //! the mux until after looper destruction and serializes access to both.
@@ -224,13 +224,43 @@ pub const Looper = struct {
         }
     }
 
-    /// Copies the batch and destination for FIFO delivery by loopOnce() or flushWrites().
+    /// Writes to an idle TUN immediately. Only queued packets need owned copies.
+    /// If queue allocation fails, a prefix may already have been delivered.
     /// Allocation failure leaves the queue unchanged. Unconnected UDP requires a destination.
     pub fn write(self: *Looper, packets: io.Packets, side: io.Side, destination: ?io.SocketAddress) WriteError!void {
         if (packets.len == 0) return;
         if (self.stopped) return error.LooperUnavailable;
         const attachment = self.attachments[@backingInt(side)] orelse return error.SideNotAttached;
         if (attachment.native_io.isUnconnected() and destination == null) return error.MissingDestination;
+        if (attachment.write_failure != null) return;
+        if (side == .tun and attachment.native_io == .tun and attachment.write_retry == null and attachment.write_queue.pending() == null) {
+            const was_busy = self.busy;
+            self.busy = true;
+            defer self.busy = was_busy;
+            for (packets, 0..) |packet, i| {
+                const written = attachment.native_io.writePacket(packet, 0, destination) catch |err| {
+                    switch (err) {
+                        error.WouldBlock => try attachment.write_queue.append(packets[i..], destination),
+                        error.Backpressure => {
+                            try attachment.write_queue.append(packets[i..], destination);
+                            self.deferWrite(attachment);
+                        },
+                        else => {
+                            // Report the original error outside the submitting callback.
+                            attachment.write_failure = attachment.ioFailure(err);
+                            attachment.write_ready = true;
+                        },
+                    }
+                    return;
+                };
+                if (written == packet.len) continue;
+                try attachment.write_queue.append(packets[i..], destination);
+                _ = attachment.write_queue.advance(written);
+                attachment.write_ready = true;
+                return;
+            }
+            return;
+        }
         try attachment.write_queue.append(packets, destination);
         if (attachment.write_retry == null) attachment.write_ready = true;
     }
@@ -246,19 +276,24 @@ pub const Looper = struct {
         return self.processWrite(attachment);
     }
 
+    fn deferWrite(self: *Looper, attachment: *Attachment) void {
+        const deadline = deadlineAfter(retry_delay_ms);
+        attachment.write_retry = deadline;
+        const opposite: io.Side = if (attachment.side == .link) .tun else .link;
+        if (self.attachments[@backingInt(opposite)]) |other| {
+            if (other.reading and other.read_retry == null) other.read_retry = deadline;
+        }
+    }
+
     fn processWrite(self: *Looper, attachment: *Attachment) ?io.Failure {
+        if (attachment.write_failure) |failure| return failure;
         defer attachment.write_ready = false;
         while (attachment.write_queue.pending()) |pending| {
             const written = attachment.native_io.writePacket(pending.data, pending.offset, pending.address) catch |err| {
                 switch (err) {
                     error.WouldBlock => return null,
                     error.Backpressure => {
-                        const deadline = deadlineAfter(retry_delay_ms);
-                        attachment.write_retry = deadline;
-                        const opposite: io.Side = if (attachment.side == .link) .tun else .link;
-                        if (self.attachments[@backingInt(opposite)]) |other| {
-                            if (other.reading and other.read_retry == null) other.read_retry = deadline;
-                        }
+                        self.deferWrite(attachment);
                         return null;
                     },
                     else => {
@@ -382,6 +417,7 @@ pub const Looper = struct {
         reading: bool = true,
         read_ready: bool = false,
         write_ready: bool = false,
+        write_failure: ?io.Failure = null,
         read_retry: ?u64 = null,
         write_retry: ?u64 = null,
 

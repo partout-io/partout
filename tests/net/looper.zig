@@ -90,10 +90,10 @@ test "looper inline reads writes retries and synchronous detach" {
     try std.testing.expectEqual(0, mock.successful_writes);
     try std.testing.expect(try test_helpers.poll(loop, null));
     try std.testing.expectEqual(1, mock.successful_writes);
-    const writes_before_queue = mock.writes;
+    const writes_before = mock.writes;
     try loop.write(packets, .tun, null);
-    try std.testing.expectEqual(writes_before_queue, mock.writes);
-    try std.testing.expectEqual(1, mock.successful_writes);
+    try std.testing.expectEqual(writes_before + 1, mock.writes);
+    try std.testing.expectEqual(2, mock.successful_writes);
     try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(2, mock.successful_writes);
     mock.block = true;
