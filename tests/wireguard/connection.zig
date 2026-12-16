@@ -1327,8 +1327,8 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     var environment: TimerEnvironment = undefined;
     try environment.init(allocator);
     defer environment.deinit();
-    var context = ConnectionContext.init(.{ .ptr = &fake_backend, .vtable = &vtable });
-    const created = try connection.createConnection(&context, allocator, conn.activeConnectionModule(&profile).?, .{
+    const backend = backend_mod.Backend{ .ptr = &fake_backend, .vtable = &vtable };
+    const created = try connection.testing.createConnection(allocator, backend, .none, conn.activeConnectionModule(&profile).?, .{
         .profile = &profile,
         .events = recorder.events(),
         .resolver = mock.noopDNSResolver(),

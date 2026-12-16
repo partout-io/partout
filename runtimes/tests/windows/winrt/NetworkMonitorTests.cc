@@ -7,6 +7,7 @@
 #include "backend/Platform.h"
 #include <cassert>
 #include <array>
+#include <cstdio>
 
 namespace {
 void CheckSocketAdapter(int family) {
@@ -32,11 +33,26 @@ void CheckSocketAdapter(int family) {
     }
     assert(configured == (profile && GetIpInterfaceEntry(&row) == NO_ERROR && row.Connected));
     if (configured) {
-        DWORD index = 0;
-        int length = sizeof(index);
-        assert(getsockopt(fd, ipv4 ? IPPROTO_IP : IPPROTO_IPV6, ipv4 ? IP_UNICAST_IF : IPV6_UNICAST_IF,
-                          reinterpret_cast<char *>(&index), &length) == 0);
-        assert((ipv4 ? ntohl(index) : index) == row.InterfaceIndex);
+        const int level = ipv4 ? IPPROTO_IP : IPPROTO_IPV6;
+        const int option = ipv4 ? IP_UNICAST_IF : IPV6_UNICAST_IF;
+        const auto read_index = [&] {
+            DWORD index = 0;
+            int length = sizeof(index);
+            assert(getsockopt(fd, level, option, reinterpret_cast<char *>(&index), &length) == 0);
+            assert(length == sizeof(index));
+            return index;
+        };
+        // Compare two native readbacks. The IPv4 byte-order rule applies to the setter.
+        const DWORD actual = read_index();
+        NET_IFINDEX index = 0;
+        assert(ConvertInterfaceLuidToIndex(&row.InterfaceLuid, &index) == NO_ERROR);
+        const DWORD value = ipv4 ? htonl(index) : index;
+        assert(setsockopt(fd, level, option, reinterpret_cast<const char *>(&value), sizeof(value)) == 0);
+        const DWORD expected = read_index();
+        if (!actual || actual != expected) {
+            std::fprintf(stderr, "family=%d adapter=%lu readback=%lu expected=%lu\n", family, index, actual, expected);
+        }
+        assert(actual && actual == expected);
     }
     closesocket(fd);
 }
