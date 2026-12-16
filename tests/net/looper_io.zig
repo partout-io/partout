@@ -83,7 +83,10 @@ const Mock = struct {
 
     pub fn read(self: *Mock, data: []u8) c_int {
         if (self.fail_read) return -1;
-        if (self.fail_read_after) |count| if (self.reads >= count) return -1;
+        if (self.fail_read_after) |count| if (self.reads >= count) {
+            std.c._errno().* = @backingInt(std.c.E.IO);
+            return -1;
+        };
         var byte: [1]u8 = undefined;
         if (std.c.read(self.fd, &byte, 1) != 1) return source.ffi.io.PPIOErrorWouldBlock;
         self.reads += 1;
@@ -337,6 +340,38 @@ test "read and callback failures report the cause and detach the side" {
             .callback => try std.testing.expectEqual(error.ReadCallbackFailed, probe.failure.?.user),
         }
     }
+}
+
+test "partial read batch preserves the native error when the callback changes errno" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const Callback = struct {
+        fn read(raw: ?*anyopaque, packets: io.Packets, addresses: ?[]const io.SocketAddress) anyerror!io.ReadAction {
+            const action = try ReadProbe.read(raw, packets, addresses);
+            std.c._errno().* = @backingInt(std.c.E.AGAIN);
+            return action;
+        }
+    };
+
+    const fds = try pipe();
+    defer closePipe(fds);
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+    defer loop.destroy();
+    var mock = Mock{ .fd = fds[0], .fail_read_after = 1 };
+    var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
+    var args = probe.attach(try mock.pair());
+    args.on_read = .{ .context = &probe, .callback = Callback.read };
+    try loop.attach(args);
+
+    try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
+    var reported: ?io.Failure = null;
+    try std.testing.expect(loop.loopOnce(10, &reported));
+    try std.testing.expectEqualStrings("x", probe.last[0..probe.last_size]);
+    try std.testing.expectEqual(error.LibcFailure, reported.?.io.cause);
+    const expected: c_int = @backingInt(std.c.E.IO);
+    try std.testing.expectEqual(expected, reported.?.io.code);
+    try std.testing.expectEqual(expected, probe.failure.?.io.code);
 }
 
 test "validates attachment sizes and write destinations before taking ownership" {
