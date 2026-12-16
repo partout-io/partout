@@ -363,10 +363,9 @@ pub const TunWrapper = struct {
     fn free(self: *TunWrapper) void {
         if (self.is_closed) return;
         self.is_closed = true;
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| {
-            descriptor.cleanup();
-            return;
-        };
+        if (builtin.is_test) {
+            if (self.test_descriptor) |descriptor| descriptor.cleanup();
+        }
         io_c.pp_tun_free(self.tun);
     }
 
@@ -402,10 +401,6 @@ pub const TunWrapper = struct {
     }
 
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
-        // Test controllers can supply a placeholder without native I/O.
-        if (builtin.is_test and self.tun == null and self.test_descriptor == null) {
-            return .{ .fd = io_c.pp_fd_invalid(), .io = self.nativeIO() };
-        }
         const fd = self.muxDescriptor() orelse return error.LibcFailure;
         if (io_c.pp_fd_set_nonblocking(fd, null) != 0) return error.LibcFailure;
         return .{

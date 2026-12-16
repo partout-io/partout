@@ -2256,10 +2256,9 @@ test "daemon yields to timers between mailbox batches on every platform" {
     try std.testing.expect(probe.calls_at_timer.? < probe.calls);
 }
 
-test "Windows input reaches the actor in owned batches without per-packet allocations" {
-    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
+test "TUN input reaches the actor in owned batches without per-packet allocations" {
     const Probe = struct {
-        producer: source.mock.WindowsTun = .{},
+        producer: mock_mod.MockTun = .{},
         actor: std.Thread.Id = 0,
         reads: usize = 0,
         failures: usize = 0,

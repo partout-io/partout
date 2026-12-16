@@ -53,14 +53,14 @@ test "POSIX interface dispatches to owned sockets and tunnels" {
         .remote_endpoint = try io.SocketEndpoint.init(.{ .address = "127.0.0.1", .proto = .init(.udp, 1194) }),
         .closes_on_empty_read = false,
     };
-    const tun = try io_posix.TunWrapper.create(std.testing.allocator, null);
     const native_socket = socket.linkDescriptor().io;
     defer native_socket.cleanup();
-    const descriptor = try tun.tunDescriptor();
-    try std.testing.expectEqual(io_c.pp_fd_invalid(), descriptor.fd);
-    try std.testing.expect(descriptor.tunWrapper() == tun);
-    const native_tun = io_posix.POSIXInterface{ .tun = tun };
+    const tun = try source.mock.createTun(allocator);
     defer tun.destroy();
+    const descriptor = try tun.tunDescriptor();
+    try std.testing.expect(io_c.pp_fd_is_valid(descriptor.fd));
+    try std.testing.expect(descriptor.tunWrapper() == tun);
+    const native_tun = descriptor.io;
     try std.testing.expect(native_tun.tun == tun);
     try std.testing.expect(native_socket.socket == socket);
     try std.testing.expect(native_socket == .socket);
@@ -69,6 +69,12 @@ test "POSIX interface dispatches to owned sockets and tunnels" {
     for ([_]io_posix.POSIXInterface{ native_socket, native_tun }) |native| {
         try std.testing.expectError(error.InvalidOffset, native.write("", 1));
     }
+}
+
+test "TUN wrapper rejects a missing watch descriptor" {
+    const tun = try io_posix.TunWrapper.create(std.testing.allocator, null);
+    defer tun.destroy();
+    try std.testing.expectError(error.LibcFailure, tun.tunDescriptor());
 }
 
 test "TUN looper descriptor is made nonblocking by the wrapper" {

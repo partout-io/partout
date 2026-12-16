@@ -255,8 +255,8 @@ fn mockSetTunnelSettings(ptr: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) ne
     return createTun(std.testing.allocator);
 }
 
-/// Callback TUN with a Windows event for actor and looper tests.
-pub const WindowsTun = struct {
+/// Callback TUN backed by the platform mux wake descriptor.
+pub const MockTun = struct {
     const c = ffi.io;
     const Packet = struct {
         bytes: [128]u8 = undefined,
@@ -269,7 +269,7 @@ pub const WindowsTun = struct {
     head: usize = 0,
     size: usize = 0,
 
-    pub fn wrap(self: *WindowsTun, allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
+    pub fn wrap(self: *MockTun, allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
         self.signal = c.pp_mux_create(1) orelse return error.OutOfMemory;
         errdefer c.pp_mux_free(self.signal);
         const wrapper = try net.TunWrapper.create(allocator, null);
@@ -283,7 +283,7 @@ pub const WindowsTun = struct {
         return wrapper;
     }
 
-    fn from(raw: ?*anyopaque) *WindowsTun {
+    fn from(raw: ?*anyopaque) *MockTun {
         return @ptrCast(@alignCast(raw.?));
     }
 
@@ -295,10 +295,11 @@ pub const WindowsTun = struct {
     }
 
     fn watch(raw: ?*anyopaque) callconv(.c) isize {
-        return @bitCast(@intFromPtr(c.pp_mux_wake_descriptor(from(raw).signal)));
+        const fd = c.pp_mux_wake_descriptor(from(raw).signal);
+        return if (builtin.os.tag == .windows) @bitCast(@intFromPtr(fd)) else fd;
     }
 
-    pub fn send(self: *WindowsTun, bytes: []const u8) bool {
+    pub fn send(self: *MockTun, bytes: []const u8) bool {
         self.mutex.lock();
         defer self.mutex.unlock();
         if (self.size == self.packets.len) return false;
@@ -329,8 +330,7 @@ pub const WindowsTun = struct {
 };
 
 pub fn createTun(allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
-    if (builtin.os.tag != .windows) return net.TunWrapper.create(allocator, null);
-    const tun = try std.testing.allocator.create(WindowsTun);
+    const tun = try std.testing.allocator.create(MockTun);
     errdefer std.testing.allocator.destroy(tun);
     tun.* = .{ .owned = true };
     return tun.wrap(allocator);
