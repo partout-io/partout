@@ -700,14 +700,12 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         controller: mock_mod.MockTunnelController = .{},
         link_attached: bool = false,
         link_port: u16 = 0,
-        tun_fd: io.FileDescriptor = undefined,
         socket_connected: ?bool = null,
         remote: ?net.RemoteDescriptor = null,
         start_count: usize = 0,
         startup_count_reports: usize = 0,
         commit_count: usize = 0,
         commit_error: ?net.ConnectionStartError = null,
-        tun_cleanup_count: usize = 0,
         rebind_count: usize = 0,
         recreate_tun: bool = false,
         fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
@@ -816,33 +814,6 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             const wrapper = try io.SocketWrapper.create(allocator, null, .{ .port = port }) orelse return error.LinkNotActive;
             return wrapper.linkDescriptor();
         }
-        fn setTunnel(raw: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) net.TunnelController.Error!*io.TunWrapper {
-            const controller: *mock_mod.MockTunnelController = @ptrCast(@alignCast(raw.?));
-            const self: *@This() = @fieldParentPtr("controller", controller);
-            const tun = try controller.interface().setTunnelSettings(info);
-            // Borrow the link fd when present; a handed-off mock TUN needs no native fd.
-            tun.test_descriptor = .{ .fd = self.tun_fd, .io = .{ .mock = .{ .ptr = self, .vtable = &tun_vtable } } };
-            return tun;
-        }
-        fn read(_: *anyopaque, _: []u8) io.Error!?usize {
-            return error.WouldBlock;
-        }
-        fn write(_: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-            return data.len - offset;
-        }
-        fn cleanup(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            self.tun_cleanup_count += 1;
-        }
-        fn lastError(_: *anyopaque) c_int {
-            return 0;
-        }
-        const tun_vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-            .read = read,
-            .write = write,
-            .cleanup = cleanup,
-            .last_error_code = lastError,
-        };
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
             table.endpoints = endpoints;
@@ -881,22 +852,15 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             const commit_error = scenario.err;
             for ([_]bool{ true, false }) |connect_udp| {
                 var probe = Probe{ .recreate_tun = scenario.recreate_tun, .daemon_io = daemon_io, .sync_establish = scenario.sync_establish, .commit_error = commit_error, .endpoint = api.ExtendedEndpoint.init(if (proto == .udp6 or proto == .tcp6) "::1" else "127.0.0.1", .init(proto, 1194)).? };
-                var tun_pipe: [2]std.c.fd_t = undefined;
-                if (std.c.pipe(&tun_pipe) != 0) return error.PipeFailed;
-                defer _ = std.c.close(tun_pipe[0]);
-                defer _ = std.c.close(tun_pipe[1]);
-                probe.tun_fd = tun_pipe[0];
                 var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
                 defer registry.deinit(allocator);
                 var profile = try api.Profile.parse(allocator, mock_mod.connectionProfileJson());
                 defer profile.deinit(allocator);
-                var controller_table = probe.controller.interface().vtable.*;
-                controller_table.set_tunnel_settings = Probe.setTunnel;
                 var monitor = mock_mod.MockNetworkMonitor{};
                 var factory_table = mock_mod.noopSocketFactory().vtable.*;
                 factory_table.create = Probe.socket;
                 const sut = try Daemon.create(allocator, &profile, .{
-                    .objects = .{ .registry = &registry, .controller = .{ .ptr = &probe.controller, .vtable = &controller_table }, .resolver = mock_mod.noopDNSResolver(), .factory = .{ .ptr = &probe, .vtable = &factory_table }, .monitor = monitor.interface() },
+                    .objects = .{ .registry = &registry, .controller = probe.controller.interface(), .resolver = mock_mod.noopDNSResolver(), .factory = .{ .ptr = &probe, .vtable = &factory_table }, .monitor = monitor.interface() },
                     .options = .{ .connection_options = .{ .connect_udp = connect_udp }, .reconnection_delay_ms = 60_000, .events = .{ .ctx = &probe, .status = Probe.status, .last_error = Probe.lastErrorEvent, .data_count = Probe.reportDataCount, .remove_key = Probe.remove } },
                 });
                 defer sut.destroy();
@@ -914,7 +878,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 if (commit_error) |err| {
                     try std.testing.expectEqual(@as(u64, 0), sut.snapshot_publisher.environment.data_count.received);
                     try std.testing.expectEqual(@as(usize, 1), probe.commit_count);
-                    try std.testing.expectEqual(@as(usize, 1), probe.tun_cleanup_count);
+                    try std.testing.expectEqual(@as(usize, 1), probe.controller.tun.cleanups);
                     try std.testing.expect(probe.established_tun == null);
                     try std.testing.expect(probe.remote == null);
                     try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);
@@ -969,7 +933,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                     try std.testing.expectEqual(@as(usize, 1), probe.start_count);
                     try std.testing.expectEqual(@as(usize, 1), probe.commit_count);
                     try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.set_tunnel_settings_count);
-                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 2 else 0), probe.tun_cleanup_count);
+                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 2 else 0), probe.controller.tun.cleanups);
                     try std.testing.expectEqual(tun.fd, probe.established_tun.?.fd);
                     try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
                     if (scenario.recreate_tun) {
@@ -992,7 +956,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                         }
                         try std.testing.expectEqual(@as(usize, 4), probe.controller.set_tunnel_settings_count);
                         try std.testing.expectEqual(@as(usize, 2), probe.rebind_count);
-                        try std.testing.expectEqual(@as(usize, 3), probe.tun_cleanup_count);
+                        try std.testing.expectEqual(@as(usize, 3), probe.controller.tun.cleanups);
                         try std.testing.expect(probe.established_tun == null);
                         try std.testing.expect(probe.remote == null);
                         try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);
@@ -1002,7 +966,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 sut.stop();
                 try std.testing.expect(probe.established_tun == null);
                 if (daemon_io != .looper) {
-                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.tun_cleanup_count);
+                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.tun.cleanups);
                 }
             }
         }
@@ -1016,11 +980,9 @@ test "looper owns TUN across startup and optional rebind replacement" {
         daemon: *Daemon = undefined,
         profile: *const api.Profile = undefined,
         allocator: std.mem.Allocator = undefined,
-        tun_fd: io.FileDescriptor,
         controller: mock_mod.MockTunnelController = .{},
         recreate_tun: bool = false,
         rebind_count: usize = 0,
-        tun_cleanup_count: usize = 0,
 
         fn create(raw: ?*anyopaque, allocator: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
@@ -1043,9 +1005,9 @@ test "looper owns TUN across startup and optional rebind replacement" {
             std.debug.assert(looper.isLinkAttached() and looper.isTunAttached());
             std.debug.assert(remote.link != null);
             std.debug.assert((tun != null) == self.recreate_tun);
-            if (tun) |descriptor| std.debug.assert(descriptor.fd == self.tun_fd);
+            if (tun) |descriptor| std.debug.assert(descriptor.fd == self.controller.tun.last_fd.?);
             // Replacing TUN releases its predecessor before borrowing the new one.
-            std.debug.assert(self.tun_cleanup_count == @intFromBool(self.recreate_tun));
+            std.debug.assert(self.controller.tun.cleanups == @intFromBool(self.recreate_tun));
             self.rebind_count += 1;
             return true;
         }
@@ -1058,32 +1020,6 @@ test "looper owns TUN across startup and optional rebind replacement" {
             const wrapper = try io.SocketWrapper.create(allocator, null, .{ .port = port }) orelse return error.LinkNotActive;
             return wrapper.linkDescriptor();
         }
-        fn setTunnel(raw: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) net.TunnelController.Error!*io.TunWrapper {
-            const controller: *mock_mod.MockTunnelController = @ptrCast(@alignCast(raw.?));
-            const self: *@This() = @fieldParentPtr("controller", controller);
-            const tun = try controller.interface().setTunnelSettings(info);
-            tun.test_descriptor = .{ .fd = self.tun_fd, .io = .{ .mock = .{ .ptr = self, .vtable = &tun_vtable } } };
-            return tun;
-        }
-        fn read(_: *anyopaque, _: []u8) io.Error!?usize {
-            return error.WouldBlock;
-        }
-        fn write(_: *anyopaque, data: []const u8, offset: usize) io.Error!usize {
-            return data.len - offset;
-        }
-        fn cleanup(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            self.tun_cleanup_count += 1;
-        }
-        fn lastError(_: *anyopaque) c_int {
-            return 0;
-        }
-        const tun_vtable = source.net_io_posix.POSIXInterface.Mock.VTable{
-            .read = read,
-            .write = write,
-            .cleanup = cleanup,
-            .last_error_code = lastError,
-        };
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
             table.start = start;
@@ -1098,24 +1034,18 @@ test "looper owns TUN across startup and optional rebind replacement" {
         };
     };
     const allocator = std.testing.allocator;
-    var tun_pipe: [2]std.c.fd_t = undefined;
-    if (std.c.pipe(&tun_pipe) != 0) return error.PipeFailed;
-    defer _ = std.c.close(tun_pipe[0]);
-    defer _ = std.c.close(tun_pipe[1]);
-    var probe = Probe{ .tun_fd = tun_pipe[0] };
+    var probe = Probe{};
     var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
     defer registry.deinit(allocator);
     var profile = try api.Profile.parse(allocator, mock_mod.connectionProfileJson());
     defer profile.deinit(allocator);
-    var controller_table = probe.controller.interface().vtable.*;
-    controller_table.set_tunnel_settings = Probe.setTunnel;
     var factory_table = mock_mod.noopSocketFactory().vtable.*;
     factory_table.create = Probe.socket;
     var monitor = mock_mod.MockNetworkMonitor{};
     const sut = try Daemon.create(allocator, &profile, .{
         .objects = .{
             .registry = &registry,
-            .controller = .{ .ptr = &probe.controller, .vtable = &controller_table },
+            .controller = probe.controller.interface(),
             .resolver = mock_mod.noopDNSResolver(),
             .factory = .{ .vtable = &factory_table },
             .monitor = monitor.interface(),
@@ -1140,11 +1070,11 @@ test "looper owns TUN across startup and optional rebind replacement" {
         try daemon.testing.perform(owner, .onBetterPath);
         try waitForRebind(owner, &probe, expected);
         try std.testing.expectEqual(@as(usize, 1) + @intFromBool(recreate), probe.controller.set_tunnel_settings_count);
-        try std.testing.expectEqual(@as(usize, @intFromBool(recreate)), probe.tun_cleanup_count);
+        try std.testing.expectEqual(@as(usize, @intFromBool(recreate)), probe.controller.tun.cleanups);
         try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
     }
     sut.stop();
-    try std.testing.expectEqual(@as(usize, 2), probe.tun_cleanup_count);
+    try std.testing.expectEqual(@as(usize, 2), probe.controller.tun.cleanups);
     try std.testing.expect(!owner.looper.isLinkAttached() and !owner.looper.isTunAttached());
 }
 

@@ -221,6 +221,7 @@ pub const MockTunnelController = struct {
     set_environment_value_count: usize = 0,
     remove_environment_value_count: usize = 0,
     snapshot_block: ?*SnapshotBlock = null,
+    tun: TunStats = .{},
     last_settings_info: ?api.TunnelRemoteInfoWrapper = null,
     last_settings: ?LastTunnelSettings = null,
     reasserting: bool = false,
@@ -252,8 +253,19 @@ fn mockSetTunnelSettings(ptr: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) ne
     self.last_settings_info = info;
     self.last_settings = snapshotTunnelSettings(info);
     if (self.set_tunnel_settings_error) |err| return err;
-    return createTun(std.testing.allocator);
+    return createTrackedTun(std.testing.allocator, &self.tun);
 }
+
+pub const TunStats = struct {
+    last_fd: ?net.FileDescriptor = null,
+    cleanups: usize = 0,
+
+    pub fn descriptor(self: *TunStats, allocator: std.mem.Allocator) !net.TunDescriptor {
+        const tun = try createTrackedTun(allocator, self);
+        errdefer tun.destroy();
+        return try tun.tunDescriptor();
+    }
+};
 
 /// Callback TUN backed by the platform mux wake descriptor.
 pub const MockTun = struct {
@@ -265,6 +277,7 @@ pub const MockTun = struct {
     signal: c.pp_mux = null,
     mutex: core.Mutex = .{},
     owned: bool = false,
+    stats: ?*TunStats = null,
     packets: [4]Packet = @splat(.{}),
     head: usize = 0,
     size: usize = 0,
@@ -291,6 +304,7 @@ pub const MockTun = struct {
         const self = from(raw);
         c.pp_mux_free(self.signal);
         self.mutex.deinit();
+        if (self.stats) |stats| stats.cleanups += 1;
         if (self.owned) std.testing.allocator.destroy(self);
     }
 
@@ -330,10 +344,16 @@ pub const MockTun = struct {
 };
 
 pub fn createTun(allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
+    return createTrackedTun(allocator, null);
+}
+
+fn createTrackedTun(allocator: std.mem.Allocator, stats: ?*TunStats) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
     const tun = try std.testing.allocator.create(MockTun);
     errdefer std.testing.allocator.destroy(tun);
-    tun.* = .{ .owned = true };
-    return tun.wrap(allocator);
+    tun.* = .{ .owned = true, .stats = stats };
+    const wrapper = try tun.wrap(allocator);
+    if (stats) |tracker| tracker.last_fd = wrapper.muxDescriptor();
+    return wrapper;
 }
 
 fn mockReportSnapshot(ptr: ?*anyopaque, snapshot: api.TunnelSnapshot) void {

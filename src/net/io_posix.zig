@@ -346,7 +346,6 @@ pub const TunWrapper = struct {
     allocator: std.mem.Allocator,
     tun: io_c.pp_tun,
     is_closed: bool = false,
-    test_descriptor: if (builtin.is_test) ?POSIXDescriptor else void = if (builtin.is_test) null else {},
 
     pub fn create(allocator: std.mem.Allocator, tun: io_c.pp_tun) std.mem.Allocator.Error!*TunWrapper {
         const self = try allocator.create(TunWrapper);
@@ -363,9 +362,6 @@ pub const TunWrapper = struct {
     fn free(self: *TunWrapper) void {
         if (self.is_closed) return;
         self.is_closed = true;
-        if (builtin.is_test) {
-            if (self.test_descriptor) |descriptor| descriptor.cleanup();
-        }
         io_c.pp_tun_free(self.tun);
     }
 
@@ -374,14 +370,12 @@ pub const TunWrapper = struct {
     }
 
     fn read(self: *const TunWrapper, buf: []u8) !?usize {
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| return descriptor.io.read(buf);
         const read_count = io_c.pp_tun_read(self.tun, buf.ptr, buf.len);
         return mapReadResult(.tun, read_count, false);
     }
 
     fn write(self: *const TunWrapper, data: []const u8, offset: usize) !usize {
         if (offset > data.len) return error.InvalidOffset;
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| return descriptor.io.write(data, offset);
         const written = io_c.pp_tun_write(self.tun, data.ptr + offset, data.len - offset);
         return mapWriteResult(.tun, written, true);
     }
@@ -395,7 +389,6 @@ pub const TunWrapper = struct {
     }
 
     pub fn muxDescriptor(self: TunWrapper) ?io_c.pp_fd {
-        if (builtin.is_test) if (self.test_descriptor) |descriptor| return descriptor.fd;
         const fd = io_c.pp_tun_get_watch_fd(self.tun);
         return if (io_c.pp_fd_is_valid(fd)) fd else null;
     }
