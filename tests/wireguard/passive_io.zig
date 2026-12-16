@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
-const builtin = @import("builtin");
 const source = @import("source");
 const bridge = source.wireguard_internal.passive_io;
 const c = bridge.testing.abi;
@@ -49,75 +47,11 @@ const ClearingAllocator = struct {
     }
 };
 
-// In-memory ABI peers exercise the Windows adapter without native sockets.
-// POSIX continues to use real UDP sockets in the same routing test.
-const CallbackPeer = struct {
-    const abi = source.ffi.io;
-    peers: []CallbackPeer = &.{},
-    capability: abi.partout_transport = undefined,
-    port: u16 = 0,
-    callback: abi.partout_transport_receive = null,
-    context: ?*anyopaque = null,
-
-    fn socket(self: *CallbackPeer) !*io.SocketWrapper {
-        if (comptime !source.net.uses_winrt) {
-            return (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })) orelse error.SocketFailed;
-        }
-        self.capability = .{
-            .context = self,
-            .release = release,
-            .subscribe = subscribe,
-            .@"resume" = resumeReads,
-            .stop = stop,
-            .write = write,
-            .local_address = address,
-            .unconnected = true,
-        };
-        return try io.SocketWrapper.wrap(std.testing.allocator, &self.capability);
-    }
-    fn release(raw: ?*anyopaque) callconv(.c) void {
-        _ = subscribe(raw, null, null);
-    }
-    fn subscribe(raw: ?*anyopaque, callback: abi.partout_transport_receive, context: ?*anyopaque) callconv(.c) bool {
-        const self: *CallbackPeer = @ptrCast(@alignCast(raw.?));
-        if (callback != null and self.callback != null) return false;
-        self.callback = callback;
-        self.context = context;
-        return true;
-    }
-    fn resumeReads(_: ?*anyopaque) callconv(.c) bool {
-        return true;
-    }
-    fn stop(_: ?*anyopaque) callconv(.c) void {}
-    fn address(raw: ?*anyopaque, out: [*c]abi.partout_socket_address) callconv(.c) bool {
-        const self: *CallbackPeer = @ptrCast(@alignCast(raw.?));
-        out.* = std.mem.zeroes(abi.partout_socket_address);
-        out.*.family = 4;
-        out.*.address[0] = 127;
-        out.*.address[3] = 1;
-        out.*.port = self.port;
-        return true;
-    }
-    fn write(raw: ?*anyopaque, bytes: [*c]const u8, size: usize, destination: [*c]const abi.partout_socket_address) callconv(.c) i32 {
-        const self: *CallbackPeer = @ptrCast(@alignCast(raw.?));
-        if (destination == null) return -1;
-        var from: abi.partout_socket_address = undefined;
-        _ = address(raw, &from);
-        for (self.peers) |*peer| {
-            if (peer.port != destination.*.port) continue;
-            const callback = peer.callback orelse return -1;
-            _ = callback(peer.context, bytes, size, &from, 0);
-            return 0;
-        }
-        return -1;
-    }
-};
+fn peerSocket() !*io.SocketWrapper {
+    return (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })) orelse error.SocketFailed;
+}
 
 test "WireGuard passive UDP preserves multiple peer sources and reply destinations" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
-    var native_peers: [3]CallbackPeer = .{ .{ .port = 12000 }, .{}, .{} };
-    for (&native_peers) |*peer| peer.peers = &native_peers;
-    var next_port: u16 = 12001;
     var clearing = ClearingAllocator{ .arena = .init(std.testing.allocator) };
     defer clearing.arena.deinit();
     var receiver = try bridge.PassiveIO.init(Completion.finish);
@@ -125,7 +59,7 @@ test "WireGuard passive UDP preserves multiple peer sources and reply destinatio
     defer receiver.deinit();
     var peers: [2]bridge.PassiveIO = .{ try .init(Completion.finish), try .init(Completion.finish) };
     defer for (&peers) |*peer| peer.deinit();
-    const socket = try native_peers[0].socket();
+    const socket = try peerSocket();
     receiver.replaceLink(socket.linkDescriptor());
     var endpoint = std.mem.zeroes(c.wg_endpoint);
     endpoint.family = 4;
@@ -139,9 +73,7 @@ test "WireGuard passive UDP preserves multiple peer sources and reply destinatio
     for ([_]usize{ 0, 1, 0 }) |index| {
         const peer = &peers[index];
         peer.allocator = std.testing.allocator;
-        native_peers[index + 1].port = next_port;
-        next_port += 1;
-        const peer_socket = try native_peers[index + 1].socket();
+        const peer_socket = try peerSocket();
         const new_port = (try peer_socket.linkDescriptor().localAddress()).port;
         if (index == 0) {
             try std.testing.expect(new_port != previous_port);
@@ -212,16 +144,13 @@ const FailureRecorder = struct {
 };
 
 test "WireGuard passive initial transport allocation failure stays closed and reports once" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     var passive = try bridge.PassiveIO.init(Completion.finish);
     defer passive.deinit();
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
     passive.allocator = failing.allocator();
     var failure = FailureRecorder{};
     passive.failure = .{ .ctx = &failure, .report = FailureRecorder.report };
-    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false, .winrt = source.mock.winrtCallbacks() })).?;
+    const socket = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })).?;
     passive.replaceLink(socket.linkDescriptor());
     try std.testing.expect(!passive.hasIO());
     try std.testing.expectEqual(@as(usize, 1), failure.calls);
@@ -235,7 +164,7 @@ test "WireGuard passive initial transport allocation failure stays closed and re
     try std.testing.expectEqual(@as(usize, 1), failure.calls);
     // Replacing the failed link is an explicit recovery, unlike activation.
     passive.allocator = std.testing.allocator;
-    const replacement = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false, .winrt = source.mock.winrtCallbacks() })).?;
+    const replacement = (try io.SocketWrapper.create(std.testing.allocator, null, .{ .ipv4 = true, .ipv6 = false })).?;
     passive.replaceLink(replacement.linkDescriptor());
     try std.testing.expect(passive.hasIO());
     try std.testing.expect(!passive.closed);
@@ -249,7 +178,7 @@ fn waitForPendingReads(passive: *bridge.PassiveIO, side: source.net.Side, count:
     return error.TestUnexpectedResult;
 }
 
-const PosixPacketIO = struct {
+const POSIXPacketIO = struct {
     writes: usize = 0,
     cleanups: usize = 0,
     block_after: ?usize = null,
@@ -259,7 +188,7 @@ const PosixPacketIO = struct {
     delivered: bool = false,
 
     fn read(raw: *anyopaque, buffer: []u8) io.Error!?usize {
-        const self: *PosixPacketIO = @ptrCast(@alignCast(raw));
+        const self: *POSIXPacketIO = @ptrCast(@alignCast(raw));
         if (self.read_error) return error.LibcFailure;
         if (!self.delivered) if (self.payload) |payload| {
             @memcpy(buffer[0..payload.len], payload);
@@ -269,21 +198,21 @@ const PosixPacketIO = struct {
         return error.WouldBlock;
     }
     fn write(raw: *anyopaque, data: []const u8, _: usize) io.Error!usize {
-        const self: *PosixPacketIO = @ptrCast(@alignCast(raw));
+        const self: *POSIXPacketIO = @ptrCast(@alignCast(raw));
         if (self.short_write) return 0;
         if (self.writes == self.block_after) return error.Backpressure;
         self.writes += 1;
         return data.len;
     }
     fn cleanup(raw: *anyopaque) void {
-        const self: *PosixPacketIO = @ptrCast(@alignCast(raw));
+        const self: *POSIXPacketIO = @ptrCast(@alignCast(raw));
         self.cleanups += 1;
     }
     fn lastError(_: *anyopaque) c_int {
         return 0;
     }
-    fn descriptor(self: *PosixPacketIO) io.TunDescriptor {
-        return .{ .fd = -1, .io = .{ .mock = .{ .ptr = self, .vtable = &.{
+    fn descriptor(self: *POSIXPacketIO) io.TunDescriptor {
+        return .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .mock = .{ .ptr = self, .vtable = &.{
             .read = read,
             .write = write,
             .cleanup = cleanup,
@@ -292,15 +221,14 @@ const PosixPacketIO = struct {
     }
 };
 
-test "POSIX passive initial TUN commit fills a waiting read without packet allocations" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard passive initial TUN commit fills a waiting read without packet allocations" {
     var passive = try bridge.PassiveIO.init(Completion.finish);
     defer passive.deinit();
     // Only the two descriptor adapters may allocate; input must bypass queues.
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 2 });
     passive.allocator = failing.allocator();
-    var link = PosixPacketIO{};
-    var tun = PosixPacketIO{ .payload = "ip packet" };
+    var link = POSIXPacketIO{};
+    var tun = POSIXPacketIO{ .payload = "ip packet" };
     passive.replaceLink(link.descriptor());
     var bytes: [32]u8 = undefined;
     var packet = [_]c.wg_read_packet{.{ .data = &bytes, .capacity = bytes.len }};
@@ -324,21 +252,19 @@ test "POSIX passive initial TUN commit fills a waiting read without packet alloc
     try std.testing.expectEqual(@as(usize, 1), link.cleanups);
 }
 
-test "POSIX callback adapter releases an incoming descriptor on allocation failure" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard callback adapter releases an incoming descriptor on allocation failure" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
-    var tun = PosixPacketIO{};
+    var tun = POSIXPacketIO{};
     try std.testing.expectError(error.OutOfMemory, source.net.CallbackTransport.create(failing.allocator(), .{ .tun = tun.descriptor() }));
     try std.testing.expectEqual(@as(usize, 1), tun.cleanups);
 }
 
-test "POSIX passive write retries preserve the completed prefix and release readers" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard passive write retries preserve the completed prefix and release readers" {
     var passive = try bridge.PassiveIO.init(Completion.finish);
     passive.allocator = std.testing.allocator;
     defer passive.deinit();
-    var link = PosixPacketIO{};
-    var tun = PosixPacketIO{ .block_after = 1 };
+    var link = POSIXPacketIO{};
+    var tun = POSIXPacketIO{ .block_after = 1 };
     passive.replaceLink(link.descriptor());
     passive.replaceTun(tun.descriptor());
     const transport = passive.transport(null, 51820, 1400);
@@ -356,16 +282,15 @@ test "POSIX passive write retries preserve the completed prefix and release read
     try std.testing.expectEqual(@as(usize, 1), link.cleanups);
 }
 
-test "POSIX passive receive and short write failures report once" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard passive receive and short write failures report once" {
     for ([_]bool{ false, true }) |read_error| {
         var passive = try bridge.PassiveIO.init(Completion.finish);
         passive.allocator = std.testing.allocator;
         defer passive.deinit();
         var failure = FailureRecorder{};
         passive.failure = .{ .ctx = &failure, .report = FailureRecorder.report };
-        var link = PosixPacketIO{};
-        var tun = PosixPacketIO{ .read_error = read_error, .short_write = !read_error };
+        var link = POSIXPacketIO{};
+        var tun = POSIXPacketIO{ .read_error = read_error, .short_write = !read_error };
         passive.replaceLink(link.descriptor());
         passive.replaceTun(tun.descriptor());
         const transport = passive.transport(null, 51820, 1400);
@@ -391,7 +316,6 @@ test "POSIX passive receive and short write failures report once" {
 }
 
 test "WireGuard passive waiting reads receive without packet allocations" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     for ([_]source.net.Side{ .link, .tun }) |side| {
         var passive = try bridge.PassiveIO.init(Completion.finish);
         defer passive.deinit();
@@ -443,7 +367,6 @@ test "WireGuard passive waiting reads receive without packet allocations" {
 }
 
 test "WireGuard passive queued reads preserve batching and discard oversized packets" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     var clearing = ClearingAllocator{ .arena = .init(std.testing.allocator) };
     defer clearing.arena.deinit();
     var passive = try bridge.PassiveIO.init(Completion.finish);
@@ -467,7 +390,6 @@ test "WireGuard passive queued reads preserve batching and discard oversized pac
 }
 
 test "WireGuard passive pending buffers are unregistered on timeout cancellation detach and failure" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Scenario = enum { timeout, cancel, detach, failure, oversized };
     for (std.enums.values(Scenario)) |scenario| {
         var passive = try bridge.PassiveIO.init(Completion.finish);

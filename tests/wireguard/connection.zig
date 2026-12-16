@@ -6,7 +6,6 @@ const std = @import("std");
 const loop_helpers = @import("../net/looper_test_helpers.zig");
 
 const source = @import("source");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 const mock = source.mock;
 const builtin = @import("builtin");
 
@@ -26,8 +25,6 @@ const AtomicBool = std.atomic.Value(bool);
 
 const ConnectionContext = connection.ConnectionContext;
 test "WireGuard connection builds UAPI configuration" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var configuration = try api.WireGuardConfiguration.parse(allocator,
         \\{"interface":{"privateKey":"SMy9zR0KUgqYqZ0pcyL3sJmJkmNkU8PA5mnr9nh3zUs=","addresses":["10.0.0.2/24"],"listenPort":51820},
@@ -52,8 +49,6 @@ test "WireGuard connection builds UAPI configuration" {
 }
 
 test "WireGuard connection builds tunnel info with IP and DNS modules" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var profile = try api.Profile.parse(allocator,
         \\{"version":2,"id":"00000000-0000-4000-8000-000000000000","name":"WireGuard","modules":[
@@ -119,8 +114,6 @@ test "WireGuard connection builds tunnel info with IP and DNS modules" {
 }
 
 test "WireGuard connection folds active IP and VPN DNS routes into every peer" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var profile = try api.Profile.parse(allocator,
         \\{"version":2,"id":"00000000-0000-4000-8000-000000000000","name":"WireGuard","modules":[
@@ -170,8 +163,6 @@ test "WireGuard connection folds active IP and VPN DNS routes into every peer" {
 }
 
 test "WireGuard connection parses runtime data count" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const data_count = uapi.parseRuntimeDataCount(
         \\public_key=abc
         \\rx_bytes=1234
@@ -182,9 +173,6 @@ test "WireGuard connection parses runtime data count" {
 }
 
 test "WireGuard connection erases backend activation errors at the generic boundary" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{ .fail_turn_on_number = 1 };
@@ -218,9 +206,6 @@ test "WireGuard connection erases backend activation errors at the generic bound
 }
 
 test "WireGuard connection preserves allocator errors at the generic boundary" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{ .out_of_memory_turn_on_number = 1 };
@@ -280,9 +265,6 @@ const OwnedDescriptor = struct {
 };
 
 test "WireGuard data timer runs on its owner and cancels before stop" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{};
@@ -318,15 +300,14 @@ test "WireGuard data timer runs on its owner and cancels before stop" {
     try std.testing.expectEqual(@as(u64, 10), recorder.data_count.received);
     try std.testing.expectEqual(@as(u64, 20), recorder.data_count.sent);
     const initial_reports = recorder.data_count_reports;
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 20));
-    try std.testing.expectEqual(initial_reports + 1, recorder.data_count_reports);
+    try loop_helpers.expectTimerCount(&environment.looper, &recorder.data_count_reports, initial_reports + 1);
     try std.testing.expectEqual(std.Thread.getCurrentId(), recorder.data_count_thread.?);
     // A fired timer schedules the next report on the same loop.
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 20));
-    try std.testing.expectEqual(initial_reports + 2, recorder.data_count_reports);
+    try loop_helpers.expectTimerCount(&environment.looper, &recorder.data_count_reports, initial_reports + 2);
     created.stop();
     const stopped_reports = recorder.data_count_reports;
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 5));
+    core.sleepMs(5);
+    try std.testing.expect(try loop_helpers.poll(&environment.looper, 0));
     try std.testing.expectEqual(stopped_reports, recorder.data_count_reports);
 
     try std.testing.expectEqual(@as(usize, 0), factory.configure_sockets_count);
@@ -341,9 +322,6 @@ test "WireGuard data timer runs on its owner and cancels before stop" {
 }
 
 test "WireGuard connection resolves hostname endpoints through sandbox resolver" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{};
@@ -396,8 +374,6 @@ test "WireGuard connection resolves hostname endpoints through sandbox resolver"
 }
 
 test "WireGuard DNS resolution stably prioritizes IPv4" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var resolver = FakeResolver{ .records = &.{
         .{ .address = "fd00::1", .is_ipv6 = true },
@@ -426,8 +402,6 @@ test "WireGuard DNS resolution stably prioritizes IPv4" {
 }
 
 test "WireGuard DNS resolution bypasses the resolver for numeric endpoints" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var resolver = FakeResolver{ .records = &.{
         .{ .address = "64:ff9b::c000:201", .is_ipv6 = true },
@@ -453,8 +427,6 @@ test "WireGuard DNS resolution bypasses the resolver for numeric endpoints" {
 }
 
 test "WireGuard DNS resolution accepts peers without endpoints" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var resolver = FakeResolver{ .records = &.{} };
     var configuration = try api.WireGuardConfiguration.parse(allocator,
@@ -478,8 +450,6 @@ test "WireGuard DNS resolution accepts peers without endpoints" {
 }
 
 test "WireGuard resolves every peer hostname" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var resolver = FakeResolver{ .records = &.{
         .{ .address = "198.51.100.10", .is_ipv6 = false },
@@ -507,8 +477,6 @@ test "WireGuard resolves every peer hostname" {
 }
 
 test "WireGuard delegates current-network address mapping to DNSResolver" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var resolver = FakeResolver{
         .records = &.{},
@@ -538,9 +506,6 @@ test "WireGuard delegates current-network address mapping to DNSResolver" {
 }
 
 test "WireGuard connection handles network monitor events" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{};
@@ -632,8 +597,6 @@ test "WireGuard connection handles network monitor events" {
 }
 
 test "WireGuard takes ownership of link and TUN descriptors" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
@@ -713,8 +676,6 @@ test "WireGuard takes ownership of link and TUN descriptors" {
 }
 
 test "WireGuard connection retries temporary shutdown resume and re-resolves peers" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
@@ -762,7 +723,7 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
     try std.testing.expect(try created.rebind(.{ .link = replacement_link.descriptor() }, null));
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
     created.networkChange(.{ .reachable = true });
-    try waitForRetry(&environment, &fake_backend, 3);
+    try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
 
     try std.testing.expectEqual(@as(usize, 3), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_off_count);
@@ -781,8 +742,6 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
 }
 
 test "WireGuard connection retries passive backend failure without terminal events" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
@@ -825,7 +784,7 @@ test "WireGuard connection retries passive backend failure without terminal even
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
 
-    try waitForRetry(&environment, &fake_backend, 3);
+    try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
 
     try std.testing.expect(!connection.testing.adapter(created).isStopped());
 
@@ -835,8 +794,6 @@ test "WireGuard connection retries passive backend failure without terminal even
 }
 
 test "WireGuard connection cancels when a temporary shutdown retry cannot be scheduled" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
@@ -1138,7 +1095,7 @@ fn startConnection(created: conn.Connection) !bool {
     const link = socket.linkDescriptor();
     return (try consumeStartResult(try created.start(.{
         .link = link,
-        .local_port = if (builtin.os.tag == .windows) 51820 else (try link.localAddress()).port,
+        .local_port = (try link.localAddress()).port,
     }))) == .established;
 }
 
@@ -1159,9 +1116,6 @@ fn expectEstablished(result: conn.Connection.StartResult) !void {
 }
 
 test "WireGuard backend dispatches the passive startup payload separately" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         fn turnOn(raw: ?*anyopaque, _: std.mem.Allocator, settings: [:0]const u8, tunnel: backend_mod.StartTunnelPassive) backend_mod.Error!i32 {
             const called: *bool = @ptrCast(@alignCast(raw.?));
@@ -1193,8 +1147,6 @@ test "WireGuard backend dispatches the passive startup payload separately" {
 }
 
 test "WireGuard adapter supports active startup and both reachability policies" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     const Probe = struct {
@@ -1261,8 +1213,6 @@ test "WireGuard adapter supports active startup and both reachability policies" 
 }
 
 test "WireGuard none mode resolves hostnames before establishment and resets uncommitted starts" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var fake_backend = FakeBackend{};
@@ -1359,9 +1309,6 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
 }
 
 test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var fake_backend = FakeBackend{};
     defer fake_backend.deinit(allocator);
@@ -1379,8 +1326,8 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     var environment: TimerEnvironment = undefined;
     try environment.init(allocator);
     defer environment.deinit();
-    var context = ConnectionContext.init(.{ .ptr = &fake_backend, .vtable = &vtable });
-    const created = try connection.createConnection(&context, allocator, conn.activeConnectionModule(&profile).?, .{
+    const backend = backend_mod.Backend{ .ptr = &fake_backend, .vtable = &vtable };
+    const created = try connection.testing.createConnection(allocator, backend, .none, conn.activeConnectionModule(&profile).?, .{
         .profile = &profile,
         .events = recorder.events(),
         .resolver = mock.noopDNSResolver(),
@@ -1429,8 +1376,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 1), failed_owned.cleanups);
     try std.testing.expectEqual(@as(usize, 0), owned.cleanups);
     factory.fail_configure_sockets = false;
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 20));
-    try std.testing.expectEqual(@as(usize, 2), recorder.tun_request_count);
+    try loop_helpers.expectTimerCount(&environment.looper, &recorder.tun_request_count, 2);
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
     var replacement_owned = OwnedDescriptor{};
@@ -1530,17 +1476,7 @@ const TimerEnvironment = struct {
     };
 };
 
-fn waitForRetry(environment: *TimerEnvironment, backend: *FakeBackend, expected: usize) !void {
-    const deadline = core.monotonicNs() + 2 * std.time.ns_per_s;
-    while (backend.turn_on_count < expected) {
-        if (core.monotonicNs() >= deadline) return error.Timeout;
-        try std.testing.expect(try loop_helpers.poll(&environment.looper, 10));
-    }
-}
-
-test "WireGuard requests tunnel setup except for active Wintun" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
+test "WireGuard requests tunnel setup in both active and passive modes" {
     const allocator = std.testing.allocator;
     var profile = try api.Profile.parse(allocator,
         \\{"version":2,"id":"00000000-0000-4000-8000-000000000000","name":"WireGuard","modules":[
@@ -1565,17 +1501,16 @@ test "WireGuard requests tunnel setup except for active Wintun" {
         });
         defer created.destroy();
         try std.testing.expectEqual(mode, created.daemon_io);
-        try std.testing.expectEqual(mode == .link or !source.wintun_enabled, created.requiresTunnelSetup());
+        try std.testing.expect(created.requiresTunnelSetup());
     }
 }
 
-test "Wintun defaults to callback WireGuard with controller-owned TUN settings" {
-    if (!source.wintun_enabled) return error.SkipZigTest;
+test "Windows defaults to callback WireGuard with controller-owned TUN settings" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     try std.testing.expectEqual(.link, adapter.WireGuardAdapter.default_daemon_io);
 }
 
-test "Explicit active WireGuard startup can use a dummy native TUN" {
-    if (!source.wintun_enabled) return error.SkipZigTest;
+test "WireGuard start parameters expose no descriptor for an empty TUN" {
     const tun = try io.TunWrapper.create(std.testing.allocator, null);
     defer tun.destroy();
     const descriptor = try tun.tunDescriptor();

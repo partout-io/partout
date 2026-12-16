@@ -22,7 +22,9 @@ static inline int pp_socket_last_error(void) {
 }
 
 static inline void local_print_error(const char *msg) {
-    pp_clog_v(PPLogLevelFault, "%s failed with error %d", msg, WSAGetLastError());
+    const int error = WSAGetLastError();
+    pp_clog_v(PPLogLevelFault, "%s failed with error %d", msg, error);
+    WSASetLastError(error);
 }
 
 static inline bool local_platform_init(void) {
@@ -72,7 +74,11 @@ static inline bool local_is_connect_pending(void) {
 }
 
 static inline int local_close_fd(pp_socket_fd fd) {
-    return closesocket(fd);
+    /* Preserve connect errors for the caller of pp_socket_open. */
+    const int error = WSAGetLastError();
+    const int result = closesocket(fd);
+    if (!result) WSASetLastError(error);
+    return result;
 }
 
 static inline int local_recv_fd(pp_socket_fd fd, void *dst, size_t dst_len) {
@@ -81,11 +87,6 @@ static inline int local_recv_fd(pp_socket_fd fd, void *dst, size_t dst_len) {
 
 static inline int local_send_fd(pp_socket_fd fd, const void *src, size_t src_len) {
     return (int)send(fd, src, (int)src_len, 0);
-}
-
-static inline int local_select_nfds(pp_socket_fd fd) {
-    (void)fd;
-    return 0;
 }
 
 static inline bool local_init_socket(pp_socket sock) {

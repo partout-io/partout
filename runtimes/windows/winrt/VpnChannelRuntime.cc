@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <windows.h>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -16,10 +17,8 @@
 #include <partout.h>
 #include <partout/Log.h>
 #include "backend/Errors.h"
-#include "backend/ABI.h"
 #include "backend/Platform.h"
 #include "backend/TunnelController.h"
-#include "backend/RuntimeLoop.h"
 
 #include <partout/models/ConnectionStatus.h>
 
@@ -42,7 +41,6 @@ struct VpnChannelRuntime::Impl {
     Models::TunnelControllerOptions controller_options;
     std::atomic_bool canceled{false};
     bool daemon_started = false;
-    std::unique_ptr<RuntimeLoop> loop;
 
     // Packet callbacks borrow the controller only while holding this gate.
     // Stop waits for those borrows before destroying native state.
@@ -106,10 +104,10 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
                                     VpnPacketBufferList const &decapsulated_packets,
                                     VpnPacketBufferList const &control_packets) try {
     impl_->CheckChannel(channel);
+    // The associated UDP transport is idle. Independent sockets deliver LINK.
+    (void)packet;
     (void)decapsulated_packets;
     (void)control_packets;
-    std::lock_guard lock(impl_->controller_mutex);
-    if (impl_->controller) impl_->controller->Decapsulate(packet);
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -220,29 +218,13 @@ void VpnChannelRuntime::Impl::Start() {
         } catch (...) {
             throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
         }
-        loop = std::make_unique<RuntimeLoop>();
         partout_daemon_start_args args{};
         args.profile = connection_profile.c_str();
         args.options = c_daemon_options;
-        partout_winrt_callbacks callbacks{};
-        callbacks.context = loop.get();
-        callbacks.connect = [](
-            void *context, const char *host, partout_socket_proto proto, uint16_t port,
-            const partout_socket_open_options *options
-        ) noexcept {
-            return ABI::ConnectOnLoop(static_cast<RuntimeLoop *>(context), host, proto, port, options);
-        };
-        callbacks.submit = [](void *context, void (*execute)(void *), void *task) noexcept {
-            return ABI::SubmitLoop(static_cast<RuntimeLoop *>(context), execute, task);
-        };
-        callbacks.drain = [](void *context) noexcept {
-            ABI::DrainLoop(static_cast<RuntimeLoop *>(context));
-        };
         partout_daemon_bindings bindings{};
-        bindings.winrt = &callbacks;
         {
             std::lock_guard lock(controller_mutex);
-            controller = std::make_unique<TunnelController>(*loop, channel, controller_options);
+            controller = std::make_unique<TunnelController>(channel, controller_options);
             bindings.controller = controller.get();
             bindings.controller_functions = ControllerFunctions();
         }
@@ -254,7 +236,7 @@ void VpnChannelRuntime::Impl::Start() {
             static_cast<Impl *>(ctx)->OnConnectionStatus(*parsed);
         };
         bindings.release = [](partout_daemon_bindings *owned) noexcept {
-            // Runtime owns the controller and loop through daemon destruction.
+            // Runtime owns the controller through daemon destruction.
             owned->controller = nullptr;
         };
         args.bindings = &bindings;
@@ -286,22 +268,13 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
         partout_daemon_stop();
         daemon_started = false;
     }
-    if (loop) {
-        std::unique_ptr<TunnelController> closing;
-        {
-            // Wait for current plugin callbacks and reject later ones.
-            std::lock_guard lock(controller_mutex);
-            closing = std::move(controller);
-        }
-        // Do not hold the callback gate while calling VpnChannel.Stop.
-        // Destroy after all accepted commands, including transport release:
-        // TUN handles and socket writers borrow the controller's TUN state.
-        loop->Perform([&closing] {
-            closing.reset();
-        });
-        loop->Drain();
-        loop.reset(); // Drains remaining commands, joins, then uninitializes MTA.
+    std::unique_ptr<TunnelController> closing;
+    {
+        std::lock_guard lock(controller_mutex);
+        closing = std::move(controller);
     }
+    // VpnChannel.Stop can reenter the plugin. Never hold the callback gate.
+    closing.reset();
     try {
         Partout::Log::Flush();
     } catch (...) {}

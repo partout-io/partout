@@ -5,7 +5,6 @@
 const std = @import("std");
 
 const source = @import("source");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 const builtin = @import("builtin");
 const io = source.net_io;
 
@@ -23,8 +22,6 @@ const Daemon = daemon.Daemon;
 const ConnectionGate = daemon_helpers.ConnectionGate;
 
 test "daemon follows the connection tunnel setup requirement" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const Probe = struct {
         required: bool,
         created: bool = false,
@@ -69,7 +66,6 @@ test "daemon follows the connection tunnel setup requirement" {
     });
     defer sut.destroy();
     for ([_]bool{ true, false }) |required| {
-        if (!required and !source.wintun_enabled) continue;
         var probe = Probe{ .required = required };
         const before = controller.set_tunnel_settings_count;
         try daemon.testing.onLoop(sut.implementation.connection, &probe, Probe.run);
@@ -80,10 +76,6 @@ test "daemon follows the connection tunnel setup requirement" {
 }
 
 test "daemon terminates and cancels after terminal looper failure" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    // Windows I/O polling is not implemented yet.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Factory = struct {
         const endpoint_list = [_]api.ExtendedEndpoint{
             api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?,
@@ -181,8 +173,6 @@ test "daemon terminates and cancels after terminal looper failure" {
 }
 
 test "daemon dispatches controls to actor and owns queued establishment metadata" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Probe = struct {
         events: net.Connection.Events = undefined,
@@ -352,9 +342,6 @@ test "daemon dispatches controls to actor and owns queued establishment metadata
 }
 
 test "daemon preserves settings-only failure and hold behavior" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Recorder = struct {
         caller_thread: std.Thread.Id,
         callbacks_on_caller: bool = true,
@@ -429,8 +416,6 @@ test "daemon preserves settings-only failure and hold behavior" {
 }
 
 test "settings daemon creation rolls back allocation failures" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const Fixture = struct {
         fn create(allocator: std.mem.Allocator, profile: *const api.Profile, registry: *const net.ConnectionRegistry) !void {
             var controller = mock_mod.MockTunnelController{};
@@ -458,8 +443,6 @@ test "settings daemon creation rolls back allocation failures" {
 }
 
 test "daemon owns the profile and rolls back connection startup allocations" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Factory = struct {
         create_count: usize = 0,
@@ -618,8 +601,6 @@ fn mockIsReachable(ptr: ?*const anyopaque) bool {
 }
 
 test "daemon defers reporting with owned payloads and permits reentrant stop" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Factory = struct {
         events: net.Connection.Events = undefined,
@@ -758,8 +739,6 @@ test "daemon defers reporting with owned payloads and permits reentrant stop" {
 }
 
 test "I/O modes control socket creation, attachment, and descriptor handoff" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Probe = struct {
         endpoint: api.ExtendedEndpoint,
@@ -971,7 +950,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 var factory_table = mock_mod.noopSocketFactory().vtable.*;
                 factory_table.create = Probe.socket;
                 const sut = try Daemon.create(allocator, &profile, .{
-                    .objects = .{ .registry = &registry, .controller = .{ .ptr = &probe.controller, .vtable = &controller_table }, .resolver = mock_mod.noopDNSResolver(), .factory = .{ .ptr = &probe, .vtable = &factory_table, .winrt = mock_mod.winrtCallbacks() }, .monitor = monitor.interface() },
+                    .objects = .{ .registry = &registry, .controller = .{ .ptr = &probe.controller, .vtable = &controller_table }, .resolver = mock_mod.noopDNSResolver(), .factory = .{ .ptr = &probe, .vtable = &factory_table }, .monitor = monitor.interface() },
                     .options = .{ .connection_options = .{ .connect_udp = connect_udp }, .reconnection_delay_ms = 60_000, .events = .{ .ctx = &probe, .status = Probe.status, .last_error = Probe.lastErrorEvent, .data_count = Probe.reportDataCount, .remove_key = Probe.remove } },
                 });
                 defer sut.destroy();
@@ -1085,8 +1064,6 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
 }
 
 test "looper owns TUN across startup and optional rebind replacement" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Probe = struct {
         events: net.Connection.Events = undefined,
@@ -1194,7 +1171,7 @@ test "looper owns TUN across startup and optional rebind replacement" {
             .registry = &registry,
             .controller = .{ .ptr = &probe.controller, .vtable = &controller_table },
             .resolver = mock_mod.noopDNSResolver(),
-            .factory = .{ .vtable = &factory_table, .winrt = mock_mod.winrtCallbacks() },
+            .factory = .{ .vtable = &factory_table },
             .monitor = monitor.interface(),
         },
         .options = .{ .reconnection_delay_ms = 60_000 },
@@ -1226,8 +1203,6 @@ test "looper owns TUN across startup and optional rebind replacement" {
 }
 
 test "needs_rebind restarts sessions without reporting a failure" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Probe = struct {
         events: net.Connection.Events = undefined,
@@ -1326,8 +1301,6 @@ test "needs_rebind restarts sessions without reporting a failure" {
 }
 
 test "daemon-created link is released on failed start or rebind" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Scenario = enum { start_false, start_error, rebind_false, rebind_error };
     const Probe = struct {
@@ -1421,7 +1394,7 @@ test "daemon-created link is released on failed start or rebind" {
         var factory_table = mock_mod.noopSocketFactory().vtable.*;
         factory_table.create = Probe.socket;
         const sut = try Daemon.create(allocator, &profile, .{
-            .objects = .{ .registry = &registry, .controller = controller.interface(), .resolver = mock_mod.noopDNSResolver(), .factory = .{ .ptr = &probe, .vtable = &factory_table, .winrt = mock_mod.winrtCallbacks() }, .monitor = monitor.interface() },
+            .objects = .{ .registry = &registry, .controller = controller.interface(), .resolver = mock_mod.noopDNSResolver(), .factory = .{ .ptr = &probe, .vtable = &factory_table }, .monitor = monitor.interface() },
             .options = .{ .reconnection_delay_ms = 60_000 },
         });
         defer sut.destroy();
@@ -1448,8 +1421,6 @@ test "daemon-created link is released on failed start or rebind" {
 }
 
 test "event loop flushes graceful shutdown and finalizes terminal failure on its thread" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Atomic = std.atomic.Value(usize);
     const Probe = struct {
@@ -1621,7 +1592,7 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
                 .registry = &registry,
                 .controller = controller.interface(),
                 .resolver = mock_mod.noopDNSResolver(),
-                .factory = .{ .ptr = &probe, .vtable = &factory_table, .winrt = mock_mod.winrtCallbacks() },
+                .factory = .{ .ptr = &probe, .vtable = &factory_table },
                 .monitor = monitor.interface(),
             },
             .options = .{ .starts_immediately = true, .reconnection_delay_ms = 1, .connection_options = .{ .connect_udp = true } },
@@ -1739,10 +1710,7 @@ fn waitForExit(owner: anytype) !void {
     return error.Timeout;
 }
 
-test "stop waits for terminal submission failure before immediate destruction" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
+test "stop waits for actor shutdown before immediate destruction" {
     const Probe = struct {
         entered: std.atomic.Value(bool) = .init(false),
         released: std.atomic.Value(bool) = .init(false),
@@ -1827,7 +1795,7 @@ test "stop waits for terminal submission failure before immediate destruction" {
                 core.sleepMs(1);
             }
         }
-        daemon.testing.onReceivePacketsFailed(owner);
+        daemon.testing.shutdown(owner);
         if (!stop_already_queued) stopper = try std.Thread.spawn(.{}, Probe.stopper, .{ sut, &probe });
         while (!probe.stop_entered.load(.acquire)) {
             if (core.monotonicNs() >= deadline) return error.Timeout;
@@ -1844,7 +1812,7 @@ test "stop waits for terminal submission failure before immediate destruction" {
         try std.testing.expect(!probe.returned_before_exit);
         try std.testing.expect(probe.reentrant_stop_returned);
         try std.testing.expect(sut.state == .stopped);
-        try std.testing.expectEqual(@as(usize, 1), controller.cancel_count);
+        try std.testing.expectEqual(@as(usize, 0), controller.cancel_count);
         // Match partout_daemon_stop(): destroy immediately, without waitForExit.
         sut.destroy();
         destroyed = true;
@@ -1852,8 +1820,6 @@ test "stop waits for terminal submission failure before immediate destruction" {
 }
 
 test "event loop completes pending performs and releases discarded payloads on shutdown" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var connection = FailingStartConnection{};
@@ -1956,8 +1922,6 @@ test "event loop completes pending performs and releases discarded payloads on s
 }
 
 test "terminal protocol failure pauses retries and honors cancellation policy" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     for ([_]bool{ false, true }) |cancels| {
@@ -2002,8 +1966,6 @@ test "terminal protocol failure pauses retries and honors cancellation policy" {
 }
 
 test "worker preserves loop progress and rejects stale preparation results" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Stage = enum { dns, socket };
     const Ending = enum { stop, shutdown, replace, replace_failed, queued_stop, preparation_failed, network_changed, better_path };
@@ -2160,7 +2122,7 @@ test "worker preserves loop progress and rejects stale preparation results" {
             resolver.ptr = &probe;
             resolver.resolve_address_block = Probe.map;
             const sut = try Daemon.create(allocator, &profile, .{
-                .objects = .{ .registry = &registry, .controller = controller.interface(), .resolver = resolver, .factory = .{ .ptr = &probe, .vtable = &factory_table, .winrt = mock_mod.winrtCallbacks() }, .monitor = monitor.interface() },
+                .objects = .{ .registry = &registry, .controller = controller.interface(), .resolver = resolver, .factory = .{ .ptr = &probe, .vtable = &factory_table }, .monitor = monitor.interface() },
                 .options = .{ .reconnection_delay_ms = 60_000, .connection_options = .{ .connect_udp = true } },
             });
             defer sut.destroy();
@@ -2243,8 +2205,6 @@ test "worker preserves loop progress and rejects stale preparation results" {
 }
 
 test "connection worker rolls back endpoint and thread allocations" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const Fixture = struct {
         const endpoints = [_]api.ExtendedEndpoint{
             api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?,
@@ -2279,9 +2239,6 @@ test "connection worker rolls back endpoint and thread allocations" {
 }
 
 test "daemon yields to timers between mailbox batches on every platform" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         connection: FailingStartConnection = .{},
         writer: net.ConnectionWriter = undefined,
@@ -2353,48 +2310,17 @@ test "daemon yields to timers between mailbox batches on every platform" {
     try std.testing.expect(probe.calls_at_timer.? < probe.calls);
 }
 
-test "Windows native input preserves mailbox behavior and submission OOM terminates the actor" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
-    const c = source.ffi.io;
+test "Windows input reaches the actor in owned batches without per-packet allocations" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
-        callback: c.partout_transport_receive = null,
-        callback_context: ?*anyopaque = null,
-        capability: c.partout_transport = undefined,
+        producer: source.mock.WindowsTun = .{},
         actor: std.Thread.Id = 0,
         reads: usize = 0,
         failures: usize = 0,
-        code: ?i32 = null,
         bytes: [16]u8 = undefined,
         length: usize = 0,
         on_actor: bool = true,
-        pause_next: bool = false,
-        looper: *Looper = undefined,
-        measure_timer: bool = false,
-        reads_at_timer: ?usize = null,
-
-        fn subscribe(raw: ?*anyopaque, callback: c.partout_transport_receive, context: ?*anyopaque) callconv(.c) bool {
-            const self: *@This() = @ptrCast(@alignCast(raw.?));
-            self.callback = callback;
-            self.callback_context = context;
-            return true;
-        }
-        fn release(raw: ?*anyopaque) callconv(.c) void {
-            const self: *@This() = @ptrCast(@alignCast(raw.?));
-            self.callback = null;
-            self.callback_context = null;
-        }
-        fn resumeReads(_: ?*anyopaque) callconv(.c) bool {
-            return true;
-        }
-        fn stop(_: ?*anyopaque) callconv(.c) void {}
-        fn write(_: ?*anyopaque, _: [*c]const u8, _: usize, _: [*c]const c.partout_socket_address) callconv(.c) i32 {
-            return 0;
-        }
-        fn address(_: ?*anyopaque, _: [*c]c.partout_socket_address) callconv(.c) bool {
-            return false;
-        }
+        batch_size: usize = 0,
 
         fn read(raw: ?*anyopaque, packets: io.Packets, _: ?[]const io.SocketAddress) anyerror!io.ReadAction {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
@@ -2402,31 +2328,22 @@ test "Windows native input preserves mailbox behavior and submission OOM termina
             self.length = packets[0].len;
             @memcpy(self.bytes[0..self.length], packets[0]);
             self.reads += 1;
-            if (self.measure_timer) {
-                self.measure_timer = false;
-                var timer: io.Timer = .{};
-                try self.looper.scheduleTimer(&timer, 0, .{ .context = self, .callback = timerFired });
-            }
-            if (self.pause_next) {
-                self.pause_next = false;
-                return .pause;
-            }
+            self.batch_size = packets.len;
             return if (self.reads == 1) .pause else .keep;
         }
-        fn failed(raw: ?*anyopaque, failure: io.Failure) void {
+        fn failed(raw: ?*anyopaque, _: io.Failure) void {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.on_actor = self.on_actor and std.Thread.getCurrentId() == self.actor;
             self.failures += 1;
-            self.code = failure.io.code;
         }
         fn attach(owner: anytype, self: *@This()) daemon.Error!void {
             self.actor = std.Thread.getCurrentId();
-            self.looper = owner.looper;
             if (owner.looper.isTunAttached()) owner.looper.detach(.tun) catch return error.LooperFailure;
-            const wrapper = try io.TunWrapper.create(std.testing.allocator, @ptrCast(&self.capability));
+            self.producer = .{};
+            const wrapper = try self.producer.wrap(std.testing.allocator);
             errdefer wrapper.destroy();
             owner.looper.attach(.{
-                .pair = .{ .tun = wrapper },
+                .pair = .{ .tun = wrapper.tunDescriptor() catch return error.LooperFailure },
                 .on_read = .{ .context = self, .callback = read },
                 .on_failure = .{ .context = self, .callback = failed },
             }) catch return error.LooperFailure;
@@ -2436,142 +2353,62 @@ test "Windows native input preserves mailbox behavior and submission OOM termina
             owner.looper.resumeReading(.tun) catch return error.LooperFailure;
         }
 
-        // Simulate receipts already admitted before a pause or replacement.
-        fn queue(owner: anytype, receipt: Looper.PacketReceipt) daemon.Error!void {
-            var owned = receipt;
-            owned.bytes = try owner.daemon.allocator.dupe(u8, receipt.bytes);
-            errdefer owner.daemon.allocator.free(owned.bytes);
-            try daemon.testing.schedule(owner, .{ .onPacketsReceived = owned });
+        fn burst(_: anytype, self: *@This()) daemon.Error!void {
+            var bytes = "first".*;
+            _ = self.producer.send(&bytes);
+            @memset(&bytes, 'x');
+            _ = self.producer.send("second");
         }
 
-        fn burst(owner: anytype, self: *@This()) daemon.Error!void {
-            self.pause_next = true;
-            const generation = owner.looper.impl.attachments[@backingInt(io.Side.tun)].generation;
-            for ([_][]const u8{ "first", "second", "third" }) |bytes| {
-                try queue(owner, .{ .side = .tun, .generation = generation, .bytes = bytes });
-            }
-        }
-
-        fn timerFired(raw: ?*anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw.?));
-            self.reads_at_timer = self.reads;
-        }
-
-        fn flood(owner: anytype, self: *@This()) daemon.Error!void {
-            self.measure_timer = true;
-            const generation = owner.looper.impl.attachments[@backingInt(io.Side.tun)].generation;
-            for (0..owner.looper.impl.max_read_count + 1) |_| {
-                try queue(owner, .{ .side = .tun, .generation = generation, .bytes = "load" });
-            }
+        fn replace(owner: anytype, self: *@This()) daemon.Error!void {
+            _ = self.producer.send("stale");
+            try attach(owner, self);
         }
     };
-    for ([_]?usize{ null, 0, 1 }) |oom_offset| {
-        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-        const allocator = failing.allocator();
-        var profile = try api.Profile.parse(std.testing.allocator, mock_mod.connectionProfileJson());
-        defer profile.deinit(std.testing.allocator);
-        var connection = FailingStartConnection{};
-        var registry = try net.ConnectionRegistry.init(std.testing.allocator, &.{connection.implementation()});
-        defer registry.deinit(std.testing.allocator);
-        var controller = mock_mod.MockTunnelController{};
-        var monitor = mock_mod.MockNetworkMonitor{ .reachable = false };
-        var probe = Probe{};
-        probe.capability = .{
-            .context = &probe,
-            .release = Probe.release,
-            .subscribe = Probe.subscribe,
-            .@"resume" = Probe.resumeReads,
-            .stop = Probe.stop,
-            .write = Probe.write,
-            .local_address = Probe.address,
-            .unconnected = false,
-        };
-        const sut = try Daemon.create(allocator, &profile, .{
-            .objects = .{
-                .registry = &registry,
-                .controller = controller.interface(),
-                .resolver = mock_mod.noopDNSResolver(),
-                .factory = mock_mod.noopSocketFactory(),
-                .monitor = monitor.interface(),
-            },
-            .options = .{ .starts_immediately = false, .cancels_unrecoverable = false },
-        });
-        defer sut.destroy();
-        const owner = sut.implementation.connection;
-        try sut.start();
-        defer sut.stop();
-        try cancelGateTimer(owner);
-        try daemon.testing.onLoop(owner, &probe, Probe.attach);
-        var packet = "original".*;
-        try std.testing.expect(probe.callback.?(probe.callback_context, &packet, packet.len, null, 0));
-        @memset(&packet, 'x');
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqualStrings("original", probe.bytes[0..probe.length]);
-        try std.testing.expectEqual(@as(usize, 1), probe.reads);
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const allocator = failing.allocator();
+    var profile = try api.Profile.parse(std.testing.allocator, mock_mod.connectionProfileJson());
+    defer profile.deinit(std.testing.allocator);
+    var connection = FailingStartConnection{};
+    var registry = try net.ConnectionRegistry.init(std.testing.allocator, &.{connection.implementation()});
+    defer registry.deinit(std.testing.allocator);
+    var controller = mock_mod.MockTunnelController{};
+    var monitor = mock_mod.MockNetworkMonitor{ .reachable = false };
+    var probe = Probe{};
+    const sut = try Daemon.create(allocator, &profile, .{
+        .objects = .{
+            .registry = &registry,
+            .controller = controller.interface(),
+            .resolver = mock_mod.noopDNSResolver(),
+            .factory = mock_mod.noopSocketFactory(),
+            .monitor = monitor.interface(),
+        },
+        .options = .{ .starts_immediately = false, .cancels_unrecoverable = false },
+    });
+    defer sut.destroy();
+    const owner = sut.implementation.connection;
+    try sut.start();
+    defer sut.stop();
+    try cancelGateTimer(owner);
+    try daemon.testing.onLoop(owner, &probe, Probe.attach);
+    // Overwrite the producer buffer immediately after submission. The actor
+    // must read the original bytes without another allocation.
+    failing.fail_index = failing.alloc_index;
+    try daemon.testing.onLoop(owner, &probe, Probe.burst);
+    try daemon.testing.onLoop(owner, {}, Probe.barrier);
+    try std.testing.expectEqualStrings("first", probe.bytes[0..probe.length]);
+    try std.testing.expectEqual(@as(usize, 2), probe.batch_size);
+    try std.testing.expectEqual(@as(usize, 1), probe.reads);
+    try std.testing.expect(probe.producer.send("paused"));
+    try daemon.testing.onLoop(owner, {}, Probe.resumeInput);
+    try daemon.testing.onLoop(owner, {}, Probe.barrier);
+    try std.testing.expectEqualStrings("paused", probe.bytes[0..probe.length]);
+    try std.testing.expect(!failing.has_induced_failure);
+    failing.fail_index = std.math.maxInt(usize);
 
-        // Queue one in-flight packet while paused, then run a control past it.
-        const generation = owner.looper.impl.attachments[@backingInt(io.Side.tun)].generation;
-        try Probe.queue(owner, .{ .side = .tun, .generation = generation, .bytes = "pending" });
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(@as(usize, 1), probe.reads);
-        try daemon.testing.onLoop(owner, {}, Probe.resumeInput);
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(@as(usize, 2), probe.reads);
-        try std.testing.expectEqualStrings("pending", probe.bytes[0..probe.length]);
-
-        // A pause also applies to packets fetched in the same mailbox batch.
-        try daemon.testing.onLoop(owner, &probe, Probe.burst);
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(@as(usize, 3), probe.reads);
-        try std.testing.expectEqualStrings("first", probe.bytes[0..probe.length]);
-        try daemon.testing.onLoop(owner, {}, Probe.resumeInput);
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(@as(usize, 5), probe.reads);
-        try std.testing.expectEqualStrings("third", probe.bytes[0..probe.length]);
-
-        // A ready timer must run between mailbox packet batches, before all input drains.
-        const all_reads = probe.reads + owner.looper.impl.max_read_count + 1;
-        try daemon.testing.onLoop(owner, &probe, Probe.flood);
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(all_reads, probe.reads);
-        try std.testing.expect(probe.reads_at_timer.? < all_reads);
-
-        try daemon.testing.onLoop(owner, &probe, Probe.attach);
-        try Probe.queue(owner, .{ .side = .tun, .generation = generation, .bytes = "stale", .code = -1 });
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(@as(usize, 0), probe.failures);
-        try std.testing.expect(!probe.callback.?(probe.callback_context, null, 0, null, -123));
-        try daemon.testing.onLoop(owner, {}, Probe.barrier);
-        try std.testing.expectEqual(@as(?i32, -123), probe.code);
-
-        if (oom_offset) |offset| {
-            try daemon.testing.onLoop(owner, &probe, Probe.attach);
-            failing.fail_index = failing.alloc_index + offset;
-            try std.testing.expect(!probe.callback.?(probe.callback_context, "oom", 3, null, 0));
-            // Actor finalization and cancellation must work while allocation fails.
-            try waitForExit(owner);
-            try std.testing.expect(failing.has_induced_failure);
-            try std.testing.expect(owner.packet_receive_failed);
-            try std.testing.expect(!owner.is_running);
-            try std.testing.expect(sut.state == .stopped);
-            try std.testing.expectEqual(@as(usize, 1), controller.cancel_count);
-            try std.testing.expectEqual(@as(?api.PartoutErrorCode, .ioFailure), controller.last_cancel_code);
-            try std.testing.expect(probe.callback == null);
-            try std.testing.expect(!owner.looper.isTunAttached());
-            try std.testing.expectEqual(@as(usize, 1), probe.failures);
-            try std.testing.expectEqual(@as(usize, 0), connection.start_count);
-            failing.fail_index = std.math.maxInt(usize);
-            try std.testing.expectError(error.Closed, sut.start());
-            try std.testing.expectError(error.Closed, Probe.queue(owner, .{ .side = .tun, .generation = generation, .bytes = "rejected" }));
-        } else {
-            // Paused owned input must also be reclaimed when the mailbox closes.
-            const final_generation = owner.looper.impl.attachments[@backingInt(io.Side.tun)].generation;
-            try Probe.queue(owner, .{ .side = .tun, .generation = final_generation, .bytes = "shutdown" });
-            daemon.testing.shutdown(owner);
-            try std.testing.expectError(error.Closed, Probe.queue(owner, .{ .side = .tun, .generation = final_generation, .bytes = "rejected" }));
-            try waitForExit(owner);
-        }
-        try std.testing.expect(probe.on_actor);
-    }
+    try daemon.testing.onLoop(owner, &probe, Probe.replace);
+    try daemon.testing.onLoop(owner, {}, Probe.barrier);
+    try std.testing.expectEqual(@as(usize, 0), probe.failures);
+    try std.testing.expectEqual(@as(usize, 2), probe.reads);
+    try std.testing.expect(probe.on_actor);
 }

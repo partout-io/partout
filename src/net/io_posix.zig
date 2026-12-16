@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-//! Readiness-driven socket/TUN I/O for POSIX platforms and Windows Wintun.
+//! Readiness-driven socket/TUN I/O for POSIX and Windows.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -297,6 +297,7 @@ pub const SocketWrapper = struct {
                 io_c.WSAENETUNREACH,
                 io_c.WSAEHOSTUNREACH,
                 io_c.WSAECONNREFUSED,
+                io_c.WSAECONNRESET, // ICMP port unreachable on unconnected UDP.
                 io_c.WSAEAFNOSUPPORT,
                 => error.DatagramDropped,
                 io_c.WSAEINVAL => if (writing) error.DatagramDropped else error.LibcFailure,
@@ -401,8 +402,7 @@ pub const TunWrapper = struct {
     }
 
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
-        // The daemon creates an empty wrapper when requiresTunnelSetup() is false:
-        // currently active WireGuard on Wintun, where the backend owns the device.
+        // The daemon creates an empty wrapper when requiresTunnelSetup() is false.
         // Test mocks also use null TUNs, but may supply their own descriptor.
         if (self.tun == null and (!builtin.is_test or self.test_descriptor == null)) {
             return .{ .fd = io_c.pp_fd_invalid(), .io = self.nativeIO() };
@@ -556,7 +556,7 @@ pub fn CallbackTransport(comptime DescriptorType: type) type {
                 if (self.descriptor == .link and descriptor.io == .socket and !descriptor.io.isUnconnected())
                     address = descriptor.io.socket.remoteAddress() orelse address;
                 self.io_lock.unlock();
-                if (!self.on_receive.?(self.receive_context, &buffer, size, if (self.descriptor == .link) &address else null, 0)) return;
+                if (!self.on_receive.?(self.receive_context, buffer[0..size], if (self.descriptor == .link) &address else null, 0)) return;
             }
         }
 
@@ -564,7 +564,7 @@ pub fn CallbackTransport(comptime DescriptorType: type) type {
             self.io_lock.lock();
             const stopping = self.stop_receiving;
             self.io_lock.unlock();
-            if (!stopping) _ = self.on_receive.?(self.receive_context, null, 0, null, -1);
+            if (!stopping) _ = self.on_receive.?(self.receive_context, &.{}, null, -1);
         }
 
         pub fn releaseDescriptor(descriptor: Descriptor) void {
@@ -574,3 +574,7 @@ pub fn CallbackTransport(comptime DescriptorType: type) type {
         }
     };
 }
+
+pub const testing = struct {
+    pub const datagramError = SocketWrapper.datagramError;
+};

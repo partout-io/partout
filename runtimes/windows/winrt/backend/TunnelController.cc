@@ -3,8 +3,6 @@
 #include "TunnelController.h"
 #include "TunSettings.h"
 #include <windows.h>
-#include "RuntimeLoop.h"
-#include "Socket.h"
 #include <partout/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Networking.h>
@@ -20,53 +18,31 @@ using namespace winrt::Windows::Networking::Vpn;
 
 namespace Partout {
 
-TunnelController::TunnelController(RuntimeLoop &loop, VpnChannel const &channel,
-                                   Models::TunnelControllerOptions controller_options)
-    : loop_(loop), controller_options_(std::move(controller_options)), state_(std::make_unique<Tun::State>(channel)) {}
+TunnelController::TunnelController(
+    VpnChannel const &channel, Models::TunnelControllerOptions controller_options
+)
+    : controller_options_(std::move(controller_options)), state_(channel) {
+    // Keep an implicit MTA available to the daemon actor and passive callers.
+    // Activation factories can outlive an individual session.
+    static const auto apartment = [] {
+        CO_MTA_USAGE_COOKIE cookie{};
+        check_hresult(CoIncrementMTAUsage(&cookie));
+        return cookie;
+    }();
+    (void)apartment;
+}
 
 TunnelController::~TunnelController() {
     monitor_.Stop();
-    // Destruction must complete close, rather than queue a borrowed this pointer.
-    loop_.Perform([this] {
-        Close();
-    });
+    Close();
 }
 
-bool TunnelController::Associate(Socket &socket) noexcept {
-    try {
-        const auto &channel = state_->channel;
-        const auto transport = socket.Transport();
-        if (!channel || !transport) return false;
-        if (socket.IsUnconnected()) {
-            AssociateUnconnected(socket);
-        } else if (transport_ != transport) {
-            channel.AssociateTransport(transport, nullptr);
-            transport_ = transport;
-            socket_ = &socket;
-        }
-    } catch (...) {
-        Log::AppendError("Partout::TunnelController: associate failed: HRESULT=0x%08x",
-            static_cast<unsigned int>(to_hresult().value)
-        );
-        return false;
-    }
-    return true;
-}
-
-void TunnelController::AssociateUnconnected(Socket &socket) {
-    // UDP sockets with multiple destinations keep their binds independent of the channel.
-    // Link refresh may preserve the channel while replacing its independent socket.
-    const auto profile = NetworkMonitor::PhysicalProfile();
-    if (!profile) throw hresult_error(E_FAIL, L"No physical network profile");
-    udp_adapter_ = profile.NetworkAdapter();
-    socket.SetAdapter(udp_adapter_);
-    if (idle_transport_) return;
-    if (transport_) throw hresult_illegal_method_call();
+void TunnelController::AssociateTransport() {
+    // The channel requires an associated transport. All LINK traffic stays
+    // on independent sockets, including the initial handshake and rebinds.
     Sockets::DatagramSocket idle;
     try {
-        state_->channel.AssociateTransport(idle, nullptr);
-        // UDP connect sends no application payload. This socket exists
-        // only to satisfy the framework; application destinations use independent UDP sockets.
+        state_.channel.AssociateTransport(idle, nullptr);
         // TEST-NET-1 avoids DNS and any dependency on a real server.
         const auto connect = idle.ConnectAsync(HostName{L"192.0.2.1"}, L"9");
         if (connect.wait_for(TunnelController::TransportSetupTimeout) == AsyncStatus::Started) {
@@ -79,106 +55,53 @@ void TunnelController::AssociateUnconnected(Socket &socket) {
         throw;
     }
     idle_transport_ = idle;
-    transport_ = idle;
     Log::AppendDebug("Partout::TunnelController: idle UDP transport ready");
 }
 
 std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
-    if (!state_->channel || !transport_) return nullptr;
-    auto tun = std::make_unique<Tun>(*state_);
+    auto tun = std::make_unique<Tun>(state_);
     if (!started_) {
         const TunSettings settings{info_json, controller_options_};
-        if (!idle_transport_) {
-            auto receive =
-                socket_->TakeOver([state = state_.get()](const uint8_t *bytes, size_t length) {
-                    const auto result = state->Write(bytes, length, true);
-                    if (result) {
-                        ++state->counters.link_send_failed;
-                        return result;
-                    }
-                    ++state->counters.link_send;
-                    return int32_t{0};
-                });
-            std::lock_guard lock(state_->receive_mutex);
-            state_->link_receive = std::move(receive);
-        }
+        if (!idle_transport_) AssociateTransport();
         // Windows requires null for an absent address family, not an empty view.
-        state_->channel.StartWithMainTransport(
+        state_.channel.StartWithMainTransport(
             settings.IPv4().Size() ? settings.IPv4().GetView() : nullptr,
             settings.IPv6().Size() ? settings.IPv6().GetView() : nullptr, VpnInterfaceId{nullptr},
             settings.Routes(), settings.Domains(), settings.MTU(), settings.MaxFrame(), false,
-            transport_);
+            idle_transport_
+        );
         started_ = true;
-        socket_ = nullptr; // TakeOver's receiver retains the socket state.
         Log::AppendInfo("Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
     }
-    std::lock_guard lock(state_->receive_mutex);
-    state_->tun = tun.get();
+    state_.SetTun(tun.get());
     return tun;
 }
 
 void TunnelController::Close() noexcept {
-    if (!loop_.IsWorker()) {
+    state_.SetTun(nullptr);
+    if (std::exchange(started_, false)) {
         try {
-            // The runtime retains this controller until queued close completes.
-            loop_.Schedule([this] {
-                Close();
-            });
-        } catch (...) {}
-        return;
-    }
-    {
-        std::lock_guard lock(state_->receive_mutex);
-        if (auto tun = std::exchange(state_->tun, nullptr)) {
-            tun->StopWrites();
-            tun->callback_ = nullptr;
-        }
-        state_->link_receive = nullptr;
-    }
-    if (started_) {
-        try {
-            state_->channel.Stop();
-            started_ = false;
+            state_.channel.Stop();
         } catch (...) {
             Log::AppendError("Partout::TunnelController: close failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
-        Tun::State::Counters counters;
-        {
-            std::lock_guard lock(state_->receive_mutex);
-            counters = state_->counters;
-        }
-        Log::AppendInfo("Partout::TunnelController: packet totals: tun_read=%llu, tun_dropped=%llu, "
-            "link_send=%llu, link_send_failed=%llu, link_read=%llu, tun_write=%llu, "
-            "tun_write_failed=%llu",
-            counters.tun_read, counters.tun_dropped, counters.link_send,
-            counters.link_send_failed, counters.link_read, counters.tun_write,
-            counters.tun_write_failed
-        );
     }
     // Release setup resources even if channel startup failed.
     try {
         if (idle_transport_) idle_transport_.Close();
     } catch (...) {}
     idle_transport_ = nullptr;
-    transport_ = nullptr;
-    udp_adapter_ = nullptr;
-    socket_ = nullptr;
 }
 
 void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
+    std::lock_guard lock(state_.receive_mutex);
+    const auto tun = state_.tun;
+    if (!tun) return;
     const auto count = packets.Size();
-    std::lock_guard lock(state_->receive_mutex);
-    auto &counters = state_->counters;
-    counters.tun_read += count;
-    const auto tun = state_->tun;
-    if (!tun || !tun->callback_) {
-        counters.tun_dropped += count;
-        return;
-    }
     // VpnPacketBufferList's iterable view may be empty despite a nonzero Size.
     // Rotate through the native list, restoring ownership before invoking user code.
     // Windows reclaims these input buffers when the plugin callback returns.
@@ -186,16 +109,7 @@ void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
         const auto packet = packets.RemoveAtBegin();
         packets.Append(packet);
         const auto buffer = packet.Buffer();
-        if (!tun->callback_(buffer.data(), buffer.Length(), 0)) ++counters.tun_dropped;
+        tun->Push(buffer.data(), buffer.Length());
     }
 }
-
-void TunnelController::Decapsulate(VpnPacketBuffer const &packet) {
-    std::lock_guard lock(state_->receive_mutex);
-    ++state_->counters.link_read;
-    if (!state_->link_receive) return;
-    const auto buffer = packet.Buffer();
-    state_->link_receive(buffer.data(), buffer.Length());
-}
-
 } // namespace Partout

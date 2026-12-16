@@ -2,10 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-//! Platform I/O. Callers serialize lifecycle operations. POSIX borrows the
-//! caller's mux. Windows posts Windows receives to the caller's mailbox and waits
-//! on its wake event. POSIX runs read callbacks in loopOnce(). Read packet views
-//! expire when the callback returns.
+//! The looper borrows the actor's mux and delivers batches in loopOnce().
+//! Packet views expire when the read callback returns.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -13,23 +11,18 @@ const builtin = @import("builtin");
 const helpers = @import("looper_helpers.zig");
 const io = @import("io.zig");
 const looper_posix = @import("looper_posix.zig");
-const looper_windows = @import("looper_windows.zig");
 
 pub const testing_helpers = if (builtin.is_test) helpers else void;
 pub const SubmissionError = helpers.SubmissionError;
 
 pub const Looper = struct {
-    pub const Impl = if (io.uses_winrt)
-        looper_windows.WindowsLooper
-    else
-        looper_posix.PosixLooper;
+    pub const Impl = looper_posix.POSIXLooper;
 
     pub const Options = helpers.Options;
     pub const AttachArguments = helpers.AttachArguments;
     pub const AttachError = helpers.AttachError;
     pub const DetachError = helpers.DetachError;
     pub const WriteError = helpers.WriteError;
-    pub const PacketReceipt = helpers.PacketReceipt;
 
     allocator: std.mem.Allocator,
     impl: *Impl,
@@ -67,15 +60,6 @@ pub const Looper = struct {
 
     pub fn loopOnce(self: *Looper, failure: *?io.Failure) bool {
         return self.impl.loopOnce(null, failure);
-    }
-
-    pub fn canReceivePackets(self: *Looper, receipt: PacketReceipt) bool {
-        if (io.uses_winrt) return self.impl.canReceivePackets(receipt);
-        return true;
-    }
-
-    pub fn receivePackets(self: *Looper, receipt: PacketReceipt) void {
-        if (io.uses_winrt) self.impl.receivePackets(receipt);
     }
 
     /// Attempts queued writes once without running protocol callbacks or waiting.
@@ -130,8 +114,7 @@ pub const Looper = struct {
         return self.impl.resumeReading(side);
     }
 
-    /// POSIX copies the batch and writes it in FIFO order during loopOnce().
-    /// Windows copies packets into its native asynchronous write queue.
+    /// Copies the batch and writes it in FIFO order during loopOnce() or flushWrites().
     /// The destination is stored by value. Empty batches are no-ops.
     /// Unconnected UDP requires a destination. Side failures use on_failure;
     /// rejected datagrams are dropped without detaching the socket.

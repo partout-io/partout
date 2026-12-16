@@ -129,7 +129,8 @@ test "socket argument errors are rejected before native I/O" {
 
     // Valid arguments reach the invalid native handle and retain its native error.
     try std.testing.expectError(error.LibcFailure, native.writePacket("payload", 0, endpoint.address));
-    try std.testing.expectEqual(@as(c_int, @backingInt(std.c.E.BADF)), native.lastErrorCode());
+    const invalid_handle: c_int = if (builtin.os.tag == .windows) io_c.WSAENOTSOCK else @backingInt(std.c.E.BADF);
+    try std.testing.expectEqual(invalid_handle, native.lastErrorCode());
 }
 
 test "looper owns heap TUN wrapper and closes transferred handle exactly once" {
@@ -223,7 +224,6 @@ test "POSIX readiness wait releases the ownership lock while waiting for UDP" {
 }
 
 test "callback TUN copies callbacks and owns context only after successful wrapping" {
-    if (source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         closes: usize = 0,
         writes: usize = 0,

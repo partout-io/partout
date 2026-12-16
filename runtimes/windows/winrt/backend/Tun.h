@@ -3,61 +3,50 @@
 
 #pragma once
 
-#include "Socket.h"
+#include "ReceiveQueue.h"
 #include <winrt/Windows.Networking.Vpn.h>
-#include <atomic>
-#include <functional>
 #include <mutex>
 
 namespace Partout {
-// Lifecycle and writes run on the native command worker. StopWrites is atomic.
-// Receive callbacks only enqueue borrowed input and must not reenter TUN APIs.
 class Tun final {
-    // Owned by the controller; TUN handles and the socket writer borrow it.
-    class State final {
-    public:
+public:
+    struct State final {
         winrt::Windows::Networking::Vpn::VpnChannel channel;
-        // Held throughout native delivery and callback removal. The current Tun is
-        // borrowed under this gate; its destructor unpublishes it before returning.
+        // Flush can reenter Encapsulate. Either lock protects a read of tun,
+        // but changing it must drain both packet delivery and channel writes.
         std::mutex receive_mutex;
+        std::mutex write_mutex;
         Tun *tun = nullptr;
-        Socket::Receiver link_receive;
-
-        struct Counters {
-            // Native receives hold receive_mutex. Writes run on the looper.
-            // Snapshot all counters on the looper with receive_mutex held.
-            uint64_t tun_read = 0, tun_dropped = 0, link_send = 0, link_send_failed = 0;
-            uint64_t link_read = 0, tun_write = 0, tun_write_failed = 0;
-        } counters;
 
         explicit State(winrt::Windows::Networking::Vpn::VpnChannel const &value) : channel(value) {}
 
-        int32_t Write(const uint8_t *bytes, size_t length, bool send);
+        void SetTun(Tun *value) {
+            std::scoped_lock lock(write_mutex, receive_mutex);
+            tun = value;
+        }
     };
-    friend class TunnelController;
 
-public:
-    using OnReceive = std::function<bool(const uint8_t *, size_t, int32_t)>;
-
-    explicit Tun(State &state);
+    explicit Tun(State &state) : state_(state) {}
     ~Tun() noexcept;
     Tun(const Tun &) = delete;
     Tun &operator=(const Tun &) = delete;
 
-    // Removing the callback waits for in-flight delivery under the receive mutex.
-    bool SetOnReceive(OnReceive callback);
-    void ReportError(int32_t error);
-
-    int32_t WriteStatus() const {
-        return write_status_.load();
+    void Push(const uint8_t *bytes, size_t length) {
+        queue_.Push(bytes, length);
     }
 
-    int32_t Write(const uint8_t *bytes, size_t length);
-    void StopWrites();
+    HANDLE Handle() const noexcept {
+        return queue_.Handle();
+    }
+
+    int Read(uint8_t *bytes, size_t capacity) noexcept {
+        return queue_.Read(bytes, capacity);
+    }
+
+    int Write(const uint8_t *bytes, size_t length) noexcept;
 
 private:
-    State &state_; // Borrowed; the controller outlives every TUN handle.
-    OnReceive callback_ = nullptr;
-    std::atomic<int32_t> write_status_{0};
+    State &state_;
+    ReceiveQueue queue_;
 };
 } // namespace Partout

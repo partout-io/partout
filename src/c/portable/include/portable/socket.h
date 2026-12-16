@@ -6,7 +6,6 @@
 
 #pragma once
 #include "conditionals.h"
-#include "partout_io.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,9 +15,10 @@
 
 #pragma clang assume_nonnull begin
 
-typedef partout_socket_proto pp_socket_proto;
-#define PPSocketProtoTCP PartoutSocketProtoTCP
-#define PPSocketProtoUDP PartoutSocketProtoUDP
+typedef enum {
+    PPSocketProtoTCP,
+    PPSocketProtoUDP
+} pp_socket_proto;
 
 /* The opaque socket type. */
 typedef struct __pp_socket_struct *pp_socket;
@@ -27,7 +27,7 @@ typedef struct __pp_socket_struct *pp_socket;
 void pp_socket_free(pp_socket sock);
 
 /* Platform policy for transport sockets, including descriptors owned by a backend.
- * POSIX uses native descriptors; Windows uses wrapper pointers encoded as uintptr_t.
+ * POSIX uses native descriptors; Windows uses native SOCKET values.
  * The borrowed context must outlive calls through this configurator. */
 typedef struct {
     void *_Nullable ctx;
@@ -36,25 +36,39 @@ typedef struct {
                       const pp_socket_fd *fds, size_t fds_len);
 } pp_socket_configurator;
 
-
 /* Configure existing descriptors without taking ownership. Empty batches succeed. */
 bool pp_socket_configure_descriptors(pp_socket_configurator configurator,
                                      const pp_reachability *_Nullable reachability,
                                      const pp_socket_fd *_Nullable fds, size_t fds_len);
 
+typedef bool (*pp_socket_configure)(void *_Nullable ctx, pp_socket_fd fd,
+                                    const pp_reachability *_Nullable reachability);
+
+typedef struct {
+    bool unconnected;
+    bool dual_stack;
+    int timeout_ms;
+    const pp_reachability *_Nullable reachability;
+    pp_socket_configure _Nullable configure;
+    void *_Nullable configure_ctx;
+} pp_socket_open_options;
+
 /* Create a nonblocking connected socket, or bind unconnected UDP to a numeric local endpoint
  * Unconnected IPv6 is IPv6-only unless dual_stack is enabled; configuration runs before bind.
  * Dual-stack wildcard binds fall back to IPv4 when IPv6 is unsupported.
  * timeout_ms applies only to connected sockets. */
-typedef partout_socket_configure pp_socket_configure;
-typedef partout_socket_open_options pp_socket_open_options;
-
 pp_socket _Nullable pp_socket_open(const char *hostname,
                                    pp_socket_proto proto,
                                    uint16_t port,
                                    const pp_socket_open_options *options);
 
-typedef partout_socket_address pp_socket_address;
+/* Numeric packet endpoint: family 4 or 6, host-endian port and scope_id. */
+typedef struct {
+    uint8_t address[16];
+    uint32_t scope_id;
+    uint16_t port;
+    uint8_t family;
+} pp_socket_address;
 
 /* I/O. Returns PPIOErrorWouldBlock when a non-blocking operation would block.
  * Unconnected UDP writes require destination; reads require source.

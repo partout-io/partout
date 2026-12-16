@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 
+const builtin = @import("builtin");
 const std = @import("std");
 const source = @import("source");
 const ffi = source.ffi;
@@ -102,4 +103,63 @@ test "C dual-stack UDP normalizes IPv4 sources and replies through one socket" {
         try std.testing.expectEqualDeep(client_address, sender);
         try std.testing.expectEqualStrings("ok", buf[0..2]);
     }
+}
+
+test "Winsock UDP port unreachable drops one datagram without failing the shared link" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const Native = struct {
+        extern "ws2_32" fn WSASetLastError(code: c_int) callconv(.winapi) void;
+    };
+    const classify = source.net_io_posix.testing.datagramError;
+    const previous = io_c.pp_socket_last_error_binding();
+    defer Native.WSASetLastError(previous);
+    Native.WSASetLastError(io_c.WSAECONNRESET);
+    try std.testing.expect(classify(false) == error.DatagramDropped);
+    Native.WSASetLastError(io_c.WSAENOTSOCK);
+    try std.testing.expect(classify(false) == error.LibcFailure);
+}
+
+test "Winsock reports a refused TCP connection instead of timing out" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const ws = std.os.windows.ws2_32;
+    const Native = struct {
+        extern "ws2_32" fn socket(af: c_int, kind: c_int, protocol: c_int) callconv(.winapi) usize;
+        extern "ws2_32" fn bind(fd: usize, address: *const ws.sockaddr.in, len: c_int) callconv(.winapi) c_int;
+        extern "ws2_32" fn getsockname(fd: usize, address: *ws.sockaddr.in, len: *c_int) callconv(.winapi) c_int;
+        extern "ws2_32" fn closesocket(fd: usize) callconv(.winapi) c_int;
+    };
+    // Reserve an ephemeral loopback port without listening. No other process can accept.
+    try std.testing.expectEqual(@as(c_int, 0), io_c.pp_io_init());
+    const fd = Native.socket(ws.AF.INET, ws.SOCK.STREAM, ws.IPPROTO.TCP);
+    if (fd == std.math.maxInt(usize)) return error.SocketFailed;
+    defer _ = Native.closesocket(fd);
+    var address = ws.sockaddr.in{ .addr = std.mem.nativeToBig(u32, 0x7f000001), .port = 0 };
+    var len: c_int = @sizeOf(ws.sockaddr.in);
+    try std.testing.expectEqual(@as(c_int, 0), Native.bind(fd, &address, len));
+    try std.testing.expectEqual(@as(c_int, 0), Native.getsockname(fd, &address, &len));
+    const port = std.mem.bigToNative(u16, address.port);
+    if (io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoTCP, port, &.{ .timeout_ms = 5000 })) |client| {
+        io_c.pp_socket_free(client);
+        return error.UnexpectedConnection;
+    }
+    try std.testing.expectEqual(@as(c_int, io_c.WSAECONNREFUSED), io_c.pp_socket_last_error_binding());
+}
+
+test "portable socket configuration receives the descriptor and optional reachability" {
+    const Probe = struct {
+        fd: ?io_c.pp_socket_fd = null,
+        fn configure(raw: ?*anyopaque, fd: io_c.pp_socket_fd, info: [*c]const io_c.pp_reachability) callconv(.c) bool {
+            const self: *@This() = @ptrCast(@alignCast(raw orelse return false));
+            if (info == null or !info.*.reachable) return false;
+            self.fd = fd;
+            return true;
+        }
+    };
+    var probe = Probe{};
+    var options = io_c.pp_socket_open_options{ .unconnected = true, .configure = Probe.configure, .configure_ctx = &probe };
+    try std.testing.expect(io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoUDP, 0, &options) == null);
+    options.reachability = &.{ .reachable = true };
+    const socket = io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoUDP, 0, &options) orelse return error.SocketFailed;
+    defer io_c.pp_socket_free(socket);
+    try std.testing.expectEqual(io_c.pp_socket_get_fd(socket), probe.fd orelse return error.MissingDescriptor);
 }

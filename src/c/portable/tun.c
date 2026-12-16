@@ -6,17 +6,6 @@
 
 #include "portable/tun.h"
 
-#if PARTOUT_WINDOWS && PARTOUT_WINRT
-#include "partout_io.h"
-
-void pp_tun_free(pp_tun tun) {
-    partout_transport *transport = (partout_transport *)tun;
-    if (!transport || !transport->release) return;
-    transport->release(transport->context);
-}
-#else
-
-/* Used by POSIX and Wintun. */
 struct __partout_tun_struct {
     void *ctx;
     partout_tun_callbacks callbacks;
@@ -169,5 +158,3 @@ void pp_tun_free(pp_tun tun) {
     tun->callbacks.close(tun->ctx);
     pp_free(tun);
 }
-
-#endif // Readiness-based backends (POSIX and Wintun)

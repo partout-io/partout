@@ -6,7 +6,6 @@ const std = @import("std");
 const hooks = @import("../controller_hooks.zig");
 const builtin = @import("builtin");
 const source = @import("source");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 
 const core = source.core;
 const conn = source.net_connection;
@@ -46,8 +45,6 @@ fn daemonStartArgs(profile: ?[*:0]const u8) partout_c.partout_daemon_start_args 
 }
 
 test "daemon options parse DNS-only profile" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var options = try abi_runtime.DaemonOptions.init(
         allocator,
@@ -67,8 +64,6 @@ test "daemon options parse DNS-only profile" {
 }
 
 test "daemon options reject invalid args" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
 
     try std.testing.expectError(
@@ -78,8 +73,6 @@ test "daemon options reject invalid args" {
 }
 
 test "daemon options default cache directory" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var args = daemonStartArgs(mock.dnsOnlyProfileJson().ptr);
     args.options.cache_dir = null;
@@ -97,8 +90,6 @@ test "daemon options default cache directory" {
 }
 
 test "daemon options reject missing connection implementation" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     if (source.openvpn_enabled) {
         var options = try abi_runtime.DaemonOptions.init(
@@ -120,8 +111,6 @@ test "daemon options reject missing connection implementation" {
 }
 
 test "daemon runtime owns options during lifecycle" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -214,8 +203,6 @@ const ControllerProbe = struct {
 };
 
 test "daemon bindings copy supplied controller hooks and release after detach" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -225,12 +212,10 @@ test "daemon bindings copy supplied controller hooks and release after detach" {
     args.options.cache_dir = cache_root.ptr;
     const options = try abi_runtime.DaemonOptions.init(allocator, args, null);
     var probe: ControllerProbe = .{};
-    var winrt = mock.winrt_callbacks;
     var bindings: partout_c.partout_daemon_bindings = .{
         .controller = &probe,
         .controller_functions = ControllerProbe.functions(),
         .release = ControllerProbe.release,
-        .winrt = @ptrCast(&winrt),
     };
     const runtime = abi_runtime.DaemonRuntime.init(allocator, options, &bindings) catch |err| {
         options.deinit(allocator);
@@ -240,11 +225,6 @@ test "daemon bindings copy supplied controller hooks and release after detach" {
         defer runtime.destroy(allocator);
         // The original bindings need not survive initialization.
         bindings = std.mem.zeroes(partout_c.partout_daemon_bindings);
-        winrt = .{};
-        if (source.winrt_enabled) {
-            try std.testing.expect(runtime.platform.winrt.?.submit != null);
-            try std.testing.expect(runtime.bindings.?.winrt != null);
-        }
         try std.testing.expect(probe.attached);
         try std.testing.expect(runtime.platform.currentReachability().?.reachable);
         const policy = runtime.platform.socket_configurator;
@@ -272,9 +252,6 @@ test "daemon bindings reject incomplete controller hooks" {
 }
 
 test "starts DNS-only profile through tunnel controller" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var runtime: MockDaemonRuntime = .{};
     var registry = try emptyConnectionRegistry(allocator);
@@ -303,8 +280,6 @@ test "starts DNS-only profile through tunnel controller" {
 }
 
 test "starts profile without active modules without tunnel settings" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var runtime: MockDaemonRuntime = .{};
     var registry = try emptyConnectionRegistry(allocator);
@@ -328,8 +303,6 @@ test "starts profile without active modules without tunnel settings" {
 }
 
 test "requires a connection implementation for active connection profiles" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var runtime: MockDaemonRuntime = .{};
@@ -345,8 +318,6 @@ fn emptyConnectionRegistry(allocator: std.mem.Allocator) error{OutOfMemory}!conn
 }
 
 test "daemon options decode experimental feature flags" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     const allocator = std.testing.allocator;
     var args = daemonStartArgs(mock.dnsOnlyProfileJson().ptr);
     args.options.feature_flags = partout_c.PartoutDaemonFlagExperimentalDaemon |
@@ -361,8 +332,6 @@ test "daemon options decode experimental feature flags" {
 }
 
 test "daemon options reject unknown feature bits" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     var args = daemonStartArgs(mock.dnsOnlyProfileJson().ptr);
     args.options.feature_flags = @as(u64, 1) << 63;
     try std.testing.expectError(error.InvalidArgs, abi_runtime.DaemonOptions.init(std.testing.allocator, args, null));
@@ -371,8 +340,6 @@ test "daemon options reject unknown feature bits" {
 }
 
 test "legacy feature flags preserve the current implementations" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Case = struct { json: [:0]const u8, enabled: bool };
     const cases = [_]Case{
@@ -415,16 +382,4 @@ test "legacy feature flags preserve the current implementations" {
             }
         }
     }
-}
-
-test "WinRT daemon bindings require a complete operation table" {
-    if (!source.winrt_enabled) return error.SkipZigTest;
-    const allocator = std.testing.allocator;
-    const options = try abi_runtime.DaemonOptions.init(allocator, daemonStartArgs(mock.dnsOnlyProfileJson().ptr), null);
-    defer options.deinit(allocator);
-    var bindings: partout_c.partout_daemon_bindings = .{ .controller_functions = ControllerProbe.functions() };
-    try std.testing.expectError(error.InvalidArgs, abi_runtime.DaemonRuntime.init(allocator, options, &bindings));
-    var winrt: source.ffi.io.partout_winrt_callbacks = .{};
-    bindings.winrt = @ptrCast(&winrt);
-    try std.testing.expectError(error.InvalidArgs, abi_runtime.DaemonRuntime.init(allocator, options, &bindings));
 }

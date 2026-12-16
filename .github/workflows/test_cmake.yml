@@ -77,9 +77,9 @@ jobs:
       - name: Verify output
         shell: pwsh
         run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
-      - name: Run Zig/WinRT tests
+      - name: Run Zig tests
         shell: pwsh
-        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwinrt=true
+        run: zig build test -Dopenvpn=true -Dwireguard=true
 
   wintun:
     name: Windows Wintun
@@ -108,6 +108,3 @@ jobs:
       - name: Verify output
         shell: pwsh
         run: ./ci/verify-windows.ps1 $env:INSTALL_DIR
-      - name: Run Zig/Wintun tests
-        shell: pwsh
-        run: zig build test -Dopenvpn=true -Dwireguard=true -Dwintun=true

@@ -49,16 +49,13 @@ if(PP_BUILD_WINRT)
         message(FATAL_ERROR "PP_BUILD_WINRT requires MSVC and the Windows SDK")
     endif()
 
-    configure_file(src/partout_io.h "${partout_private_include}/partout_io.h" COPYONLY)
     add_library(partout-winrt-runtime STATIC
+        runtimes/windows/SocketPolicy.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Errors.cc
-        runtimes/windows/winrt/backend/ABI.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/Platform.cc
-        runtimes/windows/winrt/backend/RuntimeLoop.cc
-        runtimes/windows/winrt/backend/Socket.cc
         runtimes/windows/winrt/backend/Tun.cc
         runtimes/windows/winrt/backend/TunnelController.cc
         runtimes/windows/winrt/backend/TunSettings.cc
@@ -91,6 +88,7 @@ if(PP_BUILD_WINRT)
     )
 elseif(PP_BUILD_WINTUN)
     add_library(partout-wintun-runtime STATIC
+        runtimes/windows/SocketPolicy.cc
         runtimes/windows/wintun/platform.c
         runtimes/windows/wintun/NetworkSettings.cc
     )

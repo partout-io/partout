@@ -4,7 +4,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const source = @import("source");
-const NativeRuntime = @import("../native_runtime.zig").NativeRuntime;
 const io = source.net_io;
 const net = source.net;
 const core = source.core;
@@ -23,26 +22,8 @@ const request: Worker.Request = .{
     .link_activity_timeout = 1000,
 };
 
-test "injected executor drains accepted work before owner destruction" {
-    if (!source.net.uses_winrt) return error.SkipZigTest;
-    const Probe = struct {
-        fn run(raw: ?*anyopaque) callconv(.c) void {
-            const done: *bool = @ptrCast(@alignCast(raw.?));
-            done.* = true;
-        }
-    };
-    var done = false;
-    const runtime = try NativeRuntime.init();
-    const winrt = mock.winrtCallbacks().?;
-    try std.testing.expect(winrt.submit.?(winrt.context, Probe.run, &done));
-    runtime.deinit();
-    try std.testing.expect(done);
-}
-
-test "runtime-owned loop outlives preparation worker and serves borrowed transports" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows links outlive the connection worker" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         factory_thread: std.Thread.Id = 0,
         socket_thread: std.Thread.Id = 0,
@@ -58,13 +39,12 @@ test "runtime-owned loop outlives preparation worker and serves borrowed transpo
         fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.factory_thread = std.Thread.getCurrentId();
-            return (try io.SocketWrapper.create(allocator, null, .{
+            return ((try io.SocketWrapper.create(allocator, null, .{
                 .ipv4 = true,
                 .ipv6 = false,
                 .configure = configure,
                 .configure_ctx = self,
-                .winrt = mock.winrtCallbacks(),
-            })) orelse error.LinkNotActive;
+            })) orelse return error.LinkNotActive).linkDescriptor();
         }
         fn completed(raw: *anyopaque, context: *anyopaque, result: Worker.Completion) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -77,7 +57,7 @@ test "runtime-owned loop outlives preparation worker and serves borrowed transpo
     var probe = Probe{};
     var table = mock.noopSocketFactory().vtable.*;
     table.create = Probe.socket;
-    const worker = try Worker.create(std.testing.allocator, mock.noopDNSResolver(), .{ .ptr = &probe, .vtable = &table, .winrt = mock.winrtCallbacks() }, null, .{ .context = &probe, .call = Probe.completed });
+    const worker = try Worker.create(std.testing.allocator, mock.noopDNSResolver(), .{ .ptr = &probe, .vtable = &table }, null, .{ .context = &probe, .call = Probe.completed });
     var destroyed = false;
     defer if (!destroyed) worker.destroy();
     try worker.submit(request, &probe);
@@ -96,17 +76,15 @@ test "runtime-owned loop outlives preparation worker and serves borrowed transpo
     try std.testing.expectEqual(probe.factory_thread, probe.completion_thread);
     worker.destroy();
     destroyed = true;
-    // Destroying the preparation worker leaves the runtime's loop available.
+    // The descriptor no longer depends on the worker thread.
     const address = try remote.link.?.localAddress();
     try std.testing.expectEqual(remote.local_port, address.port);
     try std.testing.expect(address.port != 0);
-    try remote.link.?.resumeReading();
+    try std.testing.expect(c.pp_fd_is_valid(remote.link.?.fd));
 }
 
-test "RuntimeLoop close drains each accepted completion and rejects new requests" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows worker close drains each accepted completion and rejects new requests" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         started: std.atomic.Value(bool) = .init(false),
         released: std.atomic.Value(bool) = .init(false),
@@ -127,7 +105,7 @@ test "RuntimeLoop close drains each accepted completion and rejects new requests
     var probe = Probe{};
     var table = mock.noopSocketFactory().vtable.*;
     table.create = Probe.socket;
-    const worker = try Worker.create(std.testing.allocator, mock.noopDNSResolver(), .{ .ptr = &probe, .vtable = &table, .winrt = mock.winrtCallbacks() }, null, .{ .context = &probe, .call = Probe.completed });
+    const worker = try Worker.create(std.testing.allocator, mock.noopDNSResolver(), .{ .ptr = &probe, .vtable = &table }, null, .{ .context = &probe, .call = Probe.completed });
     var destroyed = false;
     defer if (!destroyed) {
         probe.released.store(true, .release);
@@ -156,10 +134,8 @@ test "RuntimeLoop close drains each accepted completion and rejects new requests
     try std.testing.expectError(error.Closed, probe.results[1].?.remote);
 }
 
-test "RuntimeLoop transport teardown does not wait for a blocked rebind" {
-    const native_runtime = try NativeRuntime.init();
-    defer native_runtime.deinit();
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows transport teardown does not wait for a blocked rebind" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         calls: usize = 0,
         first: ?Worker.Completion = null,
@@ -170,7 +146,7 @@ test "RuntimeLoop transport teardown does not wait for a blocked rebind" {
         fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.calls += 1;
-            if (self.calls == 1) return (try io.SocketWrapper.create(allocator, null, .{ .ipv4 = true, .ipv6 = false, .winrt = mock.winrtCallbacks() })) orelse error.LinkNotActive;
+            if (self.calls == 1) return ((try io.SocketWrapper.create(allocator, null, .{ .ipv4 = true, .ipv6 = false })) orelse return error.LinkNotActive).linkDescriptor();
             self.started.store(true, .release);
             while (!self.released.load(.acquire)) core.sleepMs(1);
             return error.LinkNotActive;
@@ -180,16 +156,11 @@ test "RuntimeLoop transport teardown does not wait for a blocked rebind" {
             if (completion.request_id == 1) self.first = completion else completion.deinit();
             _ = self.completions.fetchAdd(1, .release);
         }
-        fn receive(_: ?*anyopaque, _: [*c]const u8, _: usize, _: [*c]const io.SocketAddress, _: i32) callconv(.c) bool {
-            return true;
-        }
     };
     const Stop = struct {
         link: io.LinkDescriptor,
         done: std.atomic.Value(bool) = .init(false),
         fn run(self: *@This()) void {
-            self.link.stopWrites();
-            self.link.setOnReceive(null, null) catch unreachable;
             self.link.cleanup();
             self.done.store(true, .release);
         }
@@ -197,7 +168,7 @@ test "RuntimeLoop transport teardown does not wait for a blocked rebind" {
     var probe = Probe{};
     var table = mock.noopSocketFactory().vtable.*;
     table.create = Probe.socket;
-    const worker = try Worker.create(std.testing.allocator, mock.noopDNSResolver(), .{ .ptr = &probe, .vtable = &table, .winrt = mock.winrtCallbacks() }, null, .{ .context = &probe, .call = Probe.completed });
+    const worker = try Worker.create(std.testing.allocator, mock.noopDNSResolver(), .{ .ptr = &probe, .vtable = &table }, null, .{ .context = &probe, .call = Probe.completed });
     defer {
         probe.released.store(true, .release);
         worker.destroy();
@@ -211,7 +182,6 @@ test "RuntimeLoop transport teardown does not wait for a blocked rebind" {
     const remote = try probe.first.?.remote;
     var owned_link = remote.link;
     defer if (owned_link) |link| link.cleanup();
-    try remote.link.?.setOnReceive(Probe.receive, null);
     var second = request;
     second.request_id = 2;
     second.action = .rebind;
@@ -222,7 +192,7 @@ test "RuntimeLoop transport teardown does not wait for a blocked rebind" {
     }
     // Commands admitted before teardown must remain safe until setup unblocks.
     const destination = try io.testing.socketAddress(.{ .address = "127.0.0.1", .proto = .init(.udp, 9) });
-    try std.testing.expectEqual(@as(i32, 0), remote.link.?.write("queued", destination));
+    try std.testing.expectEqual(@as(usize, 6), try remote.link.?.io.writePacket("queued", 0, destination));
     var stop = Stop{ .link = remote.link.? };
     const thread = try std.Thread.spawn(.{}, Stop.run, .{&stop});
     owned_link = null; // The stopping caller owns the link from this point.

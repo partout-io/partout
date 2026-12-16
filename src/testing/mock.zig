@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
+const builtin = @import("builtin");
 const std = @import("std");
 const ffi = @import("../c/exports.zig");
 
@@ -50,7 +51,7 @@ fn noop_resolver_block(
 }
 
 pub fn noopSocketFactory() net.SocketFactory {
-    return .{ .vtable = &noop_socket_factory_vtable, .winrt = winrtCallbacks() };
+    return .{ .vtable = &noop_socket_factory_vtable };
 }
 
 pub const noop_socket_factory_vtable = net.SocketFactory.VTable{
@@ -254,36 +255,85 @@ fn mockSetTunnelSettings(ptr: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) ne
     return createTun(std.testing.allocator);
 }
 
-/// Settings-only tests use an explicit inert native capability on Windows.
-pub fn createTun(allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
-    if (!net.uses_winrt) return net.TunWrapper.create(allocator, null);
-    const Native = struct {
-        fn release(_: ?*anyopaque) callconv(.c) void {}
-        fn subscribe(_: ?*anyopaque, _: ffi.io.partout_transport_receive, _: ?*anyopaque) callconv(.c) bool {
-            return true;
-        }
-        fn resumeReads(_: ?*anyopaque) callconv(.c) bool {
-            return true;
-        }
-        fn stop(_: ?*anyopaque) callconv(.c) void {}
-        fn write(_: ?*anyopaque, _: [*c]const u8, _: usize, _: [*c]const ffi.io.partout_socket_address) callconv(.c) i32 {
-            return 0;
-        }
-        fn address(_: ?*anyopaque, _: [*c]ffi.io.partout_socket_address) callconv(.c) bool {
-            return false;
-        }
-        var capability: ffi.io.partout_transport = .{
-            .context = null,
-            .release = release,
-            .subscribe = subscribe,
-            .@"resume" = resumeReads,
-            .stop = stop,
-            .write = write,
-            .local_address = address,
-            .unconnected = false,
-        };
+/// Callback TUN with a Windows event for actor and looper tests.
+pub const WindowsTun = struct {
+    const c = ffi.io;
+    const Packet = struct {
+        bytes: [128]u8 = undefined,
+        length: usize = 0,
     };
-    return net.TunWrapper.create(allocator, @ptrCast(&Native.capability));
+    signal: c.pp_mux = null,
+    mutex: core.Mutex = .{},
+    owned: bool = false,
+    packets: [4]Packet = @splat(.{}),
+    head: usize = 0,
+    size: usize = 0,
+
+    pub fn wrap(self: *WindowsTun, allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
+        self.signal = c.pp_mux_create(1) orelse return error.OutOfMemory;
+        errdefer c.pp_mux_free(self.signal);
+        const wrapper = try net.TunWrapper.create(allocator, null);
+        errdefer wrapper.destroy();
+        wrapper.tun = c.pp_tun_wrap_callbacks(self, &.{
+            .read = read,
+            .write = write,
+            .close = close,
+            .watch = watch,
+        }) orelse return error.InvalidArgs;
+        return wrapper;
+    }
+
+    fn from(raw: ?*anyopaque) *WindowsTun {
+        return @ptrCast(@alignCast(raw.?));
+    }
+
+    fn close(raw: ?*anyopaque) callconv(.c) void {
+        const self = from(raw);
+        c.pp_mux_free(self.signal);
+        self.mutex.deinit();
+        if (self.owned) std.testing.allocator.destroy(self);
+    }
+
+    fn watch(raw: ?*anyopaque) callconv(.c) isize {
+        return @bitCast(@intFromPtr(c.pp_mux_wake_descriptor(from(raw).signal)));
+    }
+
+    pub fn send(self: *WindowsTun, bytes: []const u8) bool {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        if (self.size == self.packets.len) return false;
+        const packet = &self.packets[(self.head + self.size) % self.packets.len];
+        @memcpy(packet.bytes[0..bytes.len], bytes);
+        packet.length = bytes.len;
+        self.size += 1;
+        return c.pp_mux_wake(self.signal);
+    }
+
+    fn read(raw: ?*anyopaque, bytes: [*c]u8, capacity: usize) callconv(.c) c_int {
+        const self = from(raw);
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        if (self.size == 0) return c.PartoutIOWouldBlock;
+        const packet = &self.packets[self.head];
+        if (packet.length > capacity) return -1;
+        @memcpy(bytes[0..packet.length], packet.bytes[0..packet.length]);
+        self.size -= 1;
+        self.head = (self.head + 1) % self.packets.len;
+        if (self.size == 0) _ = c.pp_mux_reset_wake(self.signal);
+        return @intCast(packet.length);
+    }
+
+    fn write(_: ?*anyopaque, _: [*c]const u8, size: usize) callconv(.c) c_int {
+        return @intCast(size);
+    }
+};
+
+pub fn createTun(allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
+    if (builtin.os.tag != .windows) return net.TunWrapper.create(allocator, null);
+    const tun = try std.testing.allocator.create(WindowsTun);
+    errdefer std.testing.allocator.destroy(tun);
+    tun.* = .{ .owned = true };
+    return tun.wrap(allocator);
 }
 
 fn mockReportSnapshot(ptr: ?*anyopaque, snapshot: api.TunnelSnapshot) void {
@@ -434,10 +484,4 @@ pub fn connectionProfileJson() [:0]const u8 {
     \\  "activeModulesIds": ["44444444-4444-4444-8444-444444444444"]
     \\}
     ;
-}
-
-/// Test-only callback provider. No native runtime is linked into core tests.
-pub var winrt_callbacks: ffi.io.partout_winrt_callbacks = .{};
-pub fn winrtCallbacks() ?ffi.io.partout_winrt_callbacks {
-    return if (net.uses_winrt) winrt_callbacks else null;
 }

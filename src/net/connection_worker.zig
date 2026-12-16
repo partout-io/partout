@@ -3,15 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
-const builtin = @import("builtin");
-const build_options = @import("build_options");
-
 const core = @import("../core/exports.zig");
 const connection = @import("connection.zig");
 const io = @import("io.zig");
 const resolver_mod = @import("resolver.zig");
 const sandbox = @import("sandbox.zig");
-const windows = @import("connection_worker_windows.zig");
 
 const api = core.api;
 const log = core.logging;
@@ -55,10 +51,7 @@ pub const ConnectionWorker = struct {
         request: Request,
         completion_context: *anyopaque,
     };
-    const Executor = if (builtin.os.tag == .windows and build_options.winrt)
-        windows.Executor(Self, Work, execute)
-    else
-        core.actor.Actor(Self, null, Work, error{}, execute);
+    const Executor = core.actor.Actor(Self, null, Work, error{}, execute);
 
     log_context: ?api.LogContext,
     allocator: std.mem.Allocator,
@@ -108,7 +101,7 @@ pub const ConnectionWorker = struct {
     }
 
     /// Accepted requests always deliver exactly one completion, including on close.
-    pub fn submit(self: *Self, request: Request, completion_context: *anyopaque) error{ Closed, OutOfMemory, SubmitRejected }!void {
+    pub fn submit(self: *Self, request: Request, completion_context: *anyopaque) error{ Closed, OutOfMemory }!void {
         if (self.closed.load(.acquire)) return error.Closed;
         try self.executor.schedule(.{ .request = request, .completion_context = completion_context });
     }

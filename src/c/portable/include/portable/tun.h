@@ -17,8 +17,6 @@
 /* Opaque tun device. */
 typedef struct __partout_tun_struct *pp_tun;
 
-#if !PARTOUT_WINDOWS || !PARTOUT_WINRT
-
 /* Ownership and I/O wrappers. */
 #if PARTOUT_APPLE || PARTOUT_ANDROID || PARTOUT_LINUX
 pp_tun _Nullable pp_tun_wrap_fd(int fd, bool owned);
@@ -31,7 +29,6 @@ int pp_tun_write(const pp_tun tun, const uint8_t *src, size_t src_len);
 
 /* Return the file descriptor. Check result with pp_fd_is_valid(). */
 pp_fd pp_tun_get_watch_fd(const pp_tun tun);
-#endif
 
 /* Free the wrapper and release its owned native resources. */
 void pp_tun_free(pp_tun tun);
