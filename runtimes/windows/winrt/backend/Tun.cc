@@ -12,6 +12,13 @@
 #include <cstring>
 #include <mutex>
 
+namespace {
+
+constexpr int BatchSize = 16;
+constexpr std::chrono::milliseconds AutoFlushInterval{5};
+
+} // namespace
+
 using namespace winrt;
 using namespace winrt::Windows::Networking::Vpn;
 
@@ -36,7 +43,7 @@ struct Tun::State::Writer final {
                 message, sizeof(message),
                 "Partout::Tun: receive batch size=%d packets=%llu flushes=%llu packets/flush=%.2f "
                 "threshold=%llu timer=%llu close=%llu recovery=%llu flush_failures=%llu pending=%llu",
-                PP_WINRT_BATCH_SIZE, packets, flushes, average,
+                BatchSize, packets, flushes, average,
                 threshold, timed, closing, recovery, failures, packets - flushed
             );
             OutputDebugStringA(message);
@@ -45,9 +52,9 @@ struct Tun::State::Writer final {
         }
     } stats;
 
-#if PP_WINRT_BATCH_SIZE > 0
     // Include empty buffers returned during recovery, but exclude them from packet totals.
     uint64_t pending_buffers = 0;
+    Windows::System::Threading::ThreadPoolTimer timer{nullptr};
 
     void Flush(VpnChannel const &channel, uint64_t &count) {
         try {
@@ -57,16 +64,9 @@ struct Tun::State::Writer final {
             pending_buffers = 0;
         } catch (...) {
             ++stats.failures;
-#if PP_WINRT_BATCH_SIZE == 1
-            throw;
-#else
             Log::AppendError("Partout::Tun: flush failed: %s", WinRT::FromCurrentException().what());
-#endif
         }
     }
-#endif
-#if PP_WINRT_BATCH_SIZE > 1
-    Windows::System::Threading::ThreadPoolTimer timer{nullptr};
 
     void Start(const std::shared_ptr<Writer> &self, VpnChannel const &channel) {
         if (timer) return;
@@ -79,10 +79,9 @@ struct Tun::State::Writer final {
                     }
                 }
             },
-            std::chrono::milliseconds{5}
+            AutoFlushInterval
         );
     }
-#endif
 
     void Replace(State &state, Tun *value) noexcept {
         const bool had_tun = state.tun != nullptr;
@@ -91,7 +90,6 @@ struct Tun::State::Writer final {
             std::lock_guard lock(state.receive_mutex);
             state.tun = value;
         }
-#if PP_WINRT_BATCH_SIZE > 1
         if (timer) {
             try {
                 timer.Cancel();
@@ -101,10 +99,7 @@ struct Tun::State::Writer final {
             timer = nullptr;
             if (pending_buffers) Flush(state.channel, stats.closing);
         }
-#endif
-#if PP_WINRT_BATCH_SIZE > 0
         pending_buffers = 0;
-#endif
         if (had_tun) stats.Report();
         stats = {};
     }
@@ -137,9 +132,7 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
     const auto &channel = state_.channel;
     VpnPacketBuffer packet{nullptr};
     try {
-#if PP_WINRT_BATCH_SIZE > 1
         writer.Start(state_.writer, channel);
-#endif
         packet = channel.GetVpnReceivePacketBuffer();
         const auto buffer = packet.Buffer();
         if (length > buffer.Capacity()) throw hresult_invalid_argument();
@@ -148,9 +141,7 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
         channel.AppendVpnReceivePacketBuffer(packet);
         packet = nullptr; // Ownership returned to the channel.
         ++writer.stats.packets;
-#if PP_WINRT_BATCH_SIZE > 0
-        if (++writer.pending_buffers >= PP_WINRT_BATCH_SIZE) writer.Flush(channel, writer.stats.threshold);
-#endif
+        if (++writer.pending_buffers >= BatchSize) writer.Flush(channel, writer.stats.threshold);
     } catch (...) {
         const auto error = to_hresult().value;
         Log::AppendError(
@@ -162,10 +153,8 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
             try {
                 packet.Buffer().Length(0);
                 channel.AppendVpnReceivePacketBuffer(packet);
-#if PP_WINRT_BATCH_SIZE > 0
                 ++writer.pending_buffers;
                 writer.Flush(channel, writer.stats.recovery);
-#endif
             } catch (...) {}
         }
         SetLastError(static_cast<DWORD>(error));

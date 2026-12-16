@@ -49,10 +49,6 @@ if(PP_BUILD_WINRT)
         message(FATAL_ERROR "PP_BUILD_WINRT requires MSVC and the Windows SDK")
     endif()
 
-    set(PP_WINRT_BATCH_SIZE "16" CACHE STRING "VPN receive packets per flush (0 disables explicit flushes)")
-    if(NOT PP_WINRT_BATCH_SIZE MATCHES "^(0|[1-9][0-9]*)$" OR PP_WINRT_BATCH_SIZE GREATER 65535)
-        message(FATAL_ERROR "PP_WINRT_BATCH_SIZE must be an integer from 0 to 65535")
-    endif()
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/SocketPolicy.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
@@ -76,7 +72,7 @@ if(PP_BUILD_WINRT)
     target_compile_features(partout-winrt-runtime PUBLIC cxx_std_20)
     target_compile_definitions(partout-winrt-runtime
         PUBLIC NOMINMAX
-        PRIVATE WINRT_LEAN_AND_MEAN PP_WINRT_BATCH_SIZE=${PP_WINRT_BATCH_SIZE})
+        PRIVATE WINRT_LEAN_AND_MEAN)
     target_compile_options(partout-winrt-runtime PRIVATE /EHsc /permissive- /W4)
     # Parse the common Windows projections once. Winsock must precede windows.h.
     target_precompile_headers(partout-winrt-runtime PRIVATE
