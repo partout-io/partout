@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-const build_options = @import("build_options");
+const builtin = @import("builtin");
 const std = @import("std");
 const ffi = @import("../c/exports.zig");
 
@@ -329,7 +329,7 @@ pub const WindowsTun = struct {
 };
 
 pub fn createTun(allocator: std.mem.Allocator) error{ OutOfMemory, InvalidArgs }!*net.TunWrapper {
-    if (!build_options.winrt) return net.TunWrapper.create(allocator, null);
+    if (builtin.os.tag != .windows) return net.TunWrapper.create(allocator, null);
     const tun = try std.testing.allocator.create(WindowsTun);
     errdefer std.testing.allocator.destroy(tun);
     tun.* = .{ .owned = true };

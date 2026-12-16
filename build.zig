@@ -85,8 +85,6 @@ const BuildConfig = struct {
     libc_installation: ?std.zig.LibCInstallation,
     apple_sdk_path: ?[]const u8,
     vendors: Vendors,
-    wintun: bool,
-    wintun_include: ?[]const u8,
     openvpn: bool,
     wireguard: bool,
     options: *std.Build.Step.Options,
@@ -162,7 +160,6 @@ pub fn build(b: *std.Build) void {
 
     const use_winrt = b.option(bool, "winrt", "Enable the WinRT backend (Windows MSVC only).") orelse false;
     const use_wintun = b.option(bool, "wintun", "Use Winsock/Wintun with the readiness looper on Windows.") orelse false;
-    const wintun_include = pathOption(b, "wintun-include", "Optional Wintun SDK headers for compiling controller tests.", false);
 
     if (use_winrt and use_wintun)
         std.debug.panic("The WinRT VPN channel backend and Wintun are mutually exclusive", .{});
@@ -174,7 +171,6 @@ pub fn build(b: *std.Build) void {
     const build_options = b.addOptions();
     build_options.addOption(bool, "openvpn", use_openvpn);
     build_options.addOption(bool, "wireguard", use_wireguard);
-    build_options.addOption(bool, "winrt", use_winrt);
     build_options.addOption(bool, "wintun", use_wintun);
 
     const libc_file = pathOption(b, "libc-file", "Path to the target libc installation file.", false);
@@ -185,8 +181,6 @@ pub fn build(b: *std.Build) void {
         .libc_installation = parseLibCInstallation(b, target, libc_file),
         .apple_sdk_path = apple_sdk_path,
         .vendors = vendors,
-        .wintun = use_wintun,
-        .wintun_include = wintun_include,
         .openvpn = use_openvpn,
         .wireguard = use_wireguard,
         .options = build_options,
@@ -485,7 +479,6 @@ fn configureCHeadersAndMacros(
         addCMacro(consumer, "PARTOUT_CRYPTO_MBEDTLS", "1");
     }
     addCMacro(consumer, "PARTOUT_OPENVPN", if (config.openvpn) "1" else "0");
-    addCMacro(consumer, "PARTOUT_WINTUN", if (config.wintun) "1" else "0");
     addCMacro(consumer, "PARTOUT_WIREGUARD", if (config.wireguard) "1" else "0");
     addCMacro(
         consumer,

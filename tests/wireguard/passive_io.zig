@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
-const builtin = @import("builtin");
 const source = @import("source");
 const bridge = source.wireguard_internal.passive_io;
 const c = bridge.testing.abi;
@@ -53,7 +52,6 @@ fn peerSocket() !*io.SocketWrapper {
 }
 
 test "WireGuard passive UDP preserves multiple peer sources and reply destinations" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     var clearing = ClearingAllocator{ .arena = .init(std.testing.allocator) };
     defer clearing.arena.deinit();
     var receiver = try bridge.PassiveIO.init(Completion.finish);
@@ -146,7 +144,6 @@ const FailureRecorder = struct {
 };
 
 test "WireGuard passive initial transport allocation failure stays closed and reports once" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     var passive = try bridge.PassiveIO.init(Completion.finish);
     defer passive.deinit();
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
@@ -215,7 +212,7 @@ const POSIXPacketIO = struct {
         return 0;
     }
     fn descriptor(self: *POSIXPacketIO) io.TunDescriptor {
-        return .{ .fd = -1, .io = .{ .mock = .{ .ptr = self, .vtable = &.{
+        return .{ .fd = source.ffi.io.pp_fd_invalid(), .io = .{ .mock = .{ .ptr = self, .vtable = &.{
             .read = read,
             .write = write,
             .cleanup = cleanup,
@@ -224,8 +221,7 @@ const POSIXPacketIO = struct {
     }
 };
 
-test "POSIX passive initial TUN commit fills a waiting read without packet allocations" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard passive initial TUN commit fills a waiting read without packet allocations" {
     var passive = try bridge.PassiveIO.init(Completion.finish);
     defer passive.deinit();
     // Only the two descriptor adapters may allocate; input must bypass queues.
@@ -256,16 +252,14 @@ test "POSIX passive initial TUN commit fills a waiting read without packet alloc
     try std.testing.expectEqual(@as(usize, 1), link.cleanups);
 }
 
-test "POSIX callback adapter releases an incoming descriptor on allocation failure" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard callback adapter releases an incoming descriptor on allocation failure" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
     var tun = POSIXPacketIO{};
     try std.testing.expectError(error.OutOfMemory, source.net.CallbackTransport.create(failing.allocator(), .{ .tun = tun.descriptor() }));
     try std.testing.expectEqual(@as(usize, 1), tun.cleanups);
 }
 
-test "POSIX passive write retries preserve the completed prefix and release readers" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard passive write retries preserve the completed prefix and release readers" {
     var passive = try bridge.PassiveIO.init(Completion.finish);
     passive.allocator = std.testing.allocator;
     defer passive.deinit();
@@ -288,8 +282,7 @@ test "POSIX passive write retries preserve the completed prefix and release read
     try std.testing.expectEqual(@as(usize, 1), link.cleanups);
 }
 
-test "POSIX passive receive and short write failures report once" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+test "WireGuard passive receive and short write failures report once" {
     for ([_]bool{ false, true }) |read_error| {
         var passive = try bridge.PassiveIO.init(Completion.finish);
         passive.allocator = std.testing.allocator;
@@ -323,7 +316,6 @@ test "POSIX passive receive and short write failures report once" {
 }
 
 test "WireGuard passive waiting reads receive without packet allocations" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     for ([_]source.net.Side{ .link, .tun }) |side| {
         var passive = try bridge.PassiveIO.init(Completion.finish);
         defer passive.deinit();
@@ -375,7 +367,6 @@ test "WireGuard passive waiting reads receive without packet allocations" {
 }
 
 test "WireGuard passive queued reads preserve batching and discard oversized packets" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     var clearing = ClearingAllocator{ .arena = .init(std.testing.allocator) };
     defer clearing.arena.deinit();
     var passive = try bridge.PassiveIO.init(Completion.finish);
@@ -399,7 +390,6 @@ test "WireGuard passive queued reads preserve batching and discard oversized pac
 }
 
 test "WireGuard passive pending buffers are unregistered on timeout cancellation detach and failure" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Scenario = enum { timeout, cancel, detach, failure, oversized };
     for (std.enums.values(Scenario)) |scenario| {
         var passive = try bridge.PassiveIO.init(Completion.finish);

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-//! Readiness-driven socket/TUN I/O for POSIX platforms and Windows Wintun.
+//! Readiness-driven socket/TUN I/O for POSIX and Windows.
 
 const std = @import("std");
 const builtin = @import("builtin");

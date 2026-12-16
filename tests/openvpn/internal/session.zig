@@ -4,7 +4,6 @@
 
 const std = @import("std");
 
-const builtin = @import("builtin");
 const source = @import("source");
 const test_helpers = @import("../../net/looper_test_helpers.zig");
 
@@ -23,8 +22,6 @@ test "Session declarations are semantically analyzed" {
 }
 
 test "Session uses externally supplied I/O callbacks" {
-    // WindowsLooper does not implement caller-driven I/O yet.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Callbacks = struct {
         fn established(
             _: ?*anyopaque,
@@ -77,7 +74,6 @@ test "Session uses externally supplied I/O callbacks" {
 }
 
 test "Session reports protocol failures without owning shutdown policy" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const RecordingEvents = struct {
         const State = struct {
             count: usize = 0,

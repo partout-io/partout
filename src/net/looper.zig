@@ -114,8 +114,7 @@ pub const Looper = struct {
         return self.impl.resumeReading(side);
     }
 
-    /// POSIX copies the batch and writes it in FIFO order during loopOnce().
-    /// WinRT injects TUN packets directly and queues blocked LINK writes in Zig.
+    /// Copies the batch and writes it in FIFO order during loopOnce() or flushWrites().
     /// The destination is stored by value. Empty batches are no-ops.
     /// Unconnected UDP requires a destination. Side failures use on_failure;
     /// rejected datagrams are dropped without detaching the socket.

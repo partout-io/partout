@@ -173,7 +173,6 @@ test "WireGuard connection parses runtime data count" {
 }
 
 test "WireGuard connection erases backend activation errors at the generic boundary" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{ .fail_turn_on_number = 1 };
@@ -207,7 +206,6 @@ test "WireGuard connection erases backend activation errors at the generic bound
 }
 
 test "WireGuard connection preserves allocator errors at the generic boundary" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{ .out_of_memory_turn_on_number = 1 };
@@ -267,7 +265,6 @@ const OwnedDescriptor = struct {
 };
 
 test "WireGuard data timer runs on its owner and cancels before stop" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{};
@@ -326,7 +323,6 @@ test "WireGuard data timer runs on its owner and cancels before stop" {
 }
 
 test "WireGuard connection resolves hostname endpoints through sandbox resolver" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{};
@@ -511,7 +507,6 @@ test "WireGuard delegates current-network address mapping to DNSResolver" {
 }
 
 test "WireGuard connection handles network monitor events" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
 
     var fake_backend = FakeBackend{};
@@ -1101,7 +1096,7 @@ fn startConnection(created: conn.Connection) !bool {
     const link = socket.linkDescriptor();
     return (try consumeStartResult(try created.start(.{
         .link = link,
-        .local_port = if (builtin.os.tag == .windows) 51820 else (try link.localAddress()).port,
+        .local_port = (try link.localAddress()).port,
     }))) == .established;
 }
 
@@ -1122,7 +1117,6 @@ fn expectEstablished(result: conn.Connection.StartResult) !void {
 }
 
 test "WireGuard backend dispatches the passive startup payload separately" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         fn turnOn(raw: ?*anyopaque, _: std.mem.Allocator, settings: [:0]const u8, tunnel: backend_mod.StartTunnelPassive) backend_mod.Error!i32 {
             const called: *bool = @ptrCast(@alignCast(raw.?));
@@ -1316,7 +1310,6 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
 }
 
 test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
-    if (source.winrt_enabled) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var fake_backend = FakeBackend{};
     defer fake_backend.deinit(allocator);
@@ -1522,8 +1515,8 @@ test "WireGuard requests tunnel setup except for active Wintun" {
     }
 }
 
-test "Wintun defaults to callback WireGuard with controller-owned TUN settings" {
-    if (!source.wintun_enabled) return error.SkipZigTest;
+test "Windows defaults to callback WireGuard with controller-owned TUN settings" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     try std.testing.expectEqual(.link, adapter.WireGuardAdapter.default_daemon_io);
 }
 

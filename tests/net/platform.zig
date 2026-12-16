@@ -7,7 +7,6 @@ const partout_c = @import("partout_c");
 const hooks = @import("../controller_hooks.zig");
 const platform_target = @import("builtin");
 const source = @import("source");
-const winrt_enabled = @import("source").winrt_enabled;
 
 const core = @import("source").core;
 const io = @import("source").net_io;
@@ -231,7 +230,7 @@ test "socket creation and existing descriptors share independent platform policy
 }
 
 test "Windows configuration callback receives a Winsock descriptor and can reject open" {
-    if (platform_target.os.tag != .windows or !winrt_enabled) return error.SkipZigTest;
+    if (platform_target.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         calls: usize = 0,
         descriptor: SocketDescriptor = 0,

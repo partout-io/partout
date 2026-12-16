@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 const std = @import("std");
-const builtin = @import("builtin");
 
 const source = @import("source");
 const ffi = source.ffi;
@@ -14,7 +13,6 @@ pub const Mux = struct {
     handle: io_c.pp_mux,
 
     pub fn init() !Mux {
-        if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
         return .{ .handle = io_c.pp_mux_create(2) orelse return error.MuxCreationFailed };
     }
 

@@ -58,7 +58,7 @@ test "looper runs and cancels timers on its caller" {
 }
 
 test "Windows timer callback can cancel a due task and rearm for the next iteration" {
-    if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         looper: *Looper,
         first: io.Timer = .{},
@@ -95,7 +95,7 @@ test "Windows timer callback can cancel a due task and rearm for the next iterat
 }
 
 test "Windows dispatcher waits for the earlier timer deadline" {
-    if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     const mux = source.ffi.io.pp_mux_create(2) orelse return error.MuxCreationFailed;
     defer source.ffi.io.pp_mux_free(mux);
     var looper = try Looper.init(std.testing.allocator, .{ .mux = mux });
@@ -117,7 +117,7 @@ test "Windows dispatcher waits for the earlier timer deadline" {
 }
 
 test "Windows dispatcher shares the daemon wake event without spinning or losing a wake" {
-    if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     const c = source.ffi.io;
     const mux = c.pp_mux_create(1) orelse return error.MuxCreationFailed;
     defer c.pp_mux_free(mux);
@@ -165,7 +165,7 @@ test "Windows dispatcher shares the daemon wake event without spinning or losing
 }
 
 test "Windows timer replacement failure preserves the old task and token" {
-    if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     const mux = source.ffi.io.pp_mux_create(2) orelse return error.MuxCreationFailed;
     defer source.ffi.io.pp_mux_free(mux);
@@ -187,7 +187,7 @@ test "Windows timer replacement failure preserves the old task and token" {
 }
 
 test "Windows timer expiry cannot invoke a context after cancellation or stop" {
-    if (builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     const mux = source.ffi.io.pp_mux_create(2) orelse return error.MuxCreationFailed;
     defer source.ffi.io.pp_mux_free(mux);
     var looper = try Looper.init(std.testing.allocator, .{ .mux = mux });

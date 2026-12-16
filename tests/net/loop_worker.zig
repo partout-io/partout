@@ -22,8 +22,8 @@ const request: Worker.Request = .{
     .link_activity_timeout = 1000,
 };
 
-test "WinRT links outlive the connection worker" {
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows links outlive the connection worker" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         factory_thread: std.Thread.Id = 0,
         socket_thread: std.Thread.Id = 0,
@@ -83,8 +83,8 @@ test "WinRT links outlive the connection worker" {
     try std.testing.expect(c.pp_fd_is_valid(remote.link.?.fd));
 }
 
-test "WinRT worker close drains each accepted completion and rejects new requests" {
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows worker close drains each accepted completion and rejects new requests" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         started: std.atomic.Value(bool) = .init(false),
         released: std.atomic.Value(bool) = .init(false),
@@ -134,8 +134,8 @@ test "WinRT worker close drains each accepted completion and rejects new request
     try std.testing.expectError(error.Closed, probe.results[1].?.remote);
 }
 
-test "WinRT transport teardown does not wait for a blocked rebind" {
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows transport teardown does not wait for a blocked rebind" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         calls: usize = 0,
         first: ?Worker.Completion = null,

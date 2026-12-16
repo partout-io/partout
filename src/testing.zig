@@ -61,7 +61,6 @@ pub const net_looper = @import("net/looper.zig");
 pub const net_sandbox = @import("net/sandbox.zig");
 pub const net_platform = @import("net/platform.zig");
 pub const net_resolver = @import("net/resolver.zig");
-pub const winrt_enabled = build_options.winrt;
 pub const wintun_enabled = build_options.wintun;
 pub const openvpn_enabled = build_options.openvpn;
 pub const openvpn_connection = if (openvpn_enabled) openvpn_connection_module else struct {};

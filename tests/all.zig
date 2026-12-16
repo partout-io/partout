@@ -90,8 +90,8 @@ comptime {
     _ = test_net_loop_worker;
     _ = test_net_io;
     _ = test_net_io_common;
+    _ = test_net_io_posix;
     if (builtin.os.tag != .windows) {
-        _ = test_net_io_posix;
         _ = test_net_looper_posix;
         _ = test_net_socket_datagram;
     }

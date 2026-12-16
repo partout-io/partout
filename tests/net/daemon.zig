@@ -77,7 +77,6 @@ test "daemon follows the connection tunnel setup requirement" {
 }
 
 test "daemon terminates and cancels after terminal looper failure" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Factory = struct {
         const endpoint_list = [_]api.ExtendedEndpoint{
             api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?,
@@ -344,7 +343,6 @@ test "daemon dispatches controls to actor and owns queued establishment metadata
 }
 
 test "daemon preserves settings-only failure and hold behavior" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Recorder = struct {
         caller_thread: std.Thread.Id,
         callbacks_on_caller: bool = true,
@@ -1714,7 +1712,6 @@ fn waitForExit(owner: anytype) !void {
 }
 
 test "stop waits for actor shutdown before immediate destruction" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         entered: std.atomic.Value(bool) = .init(false),
         released: std.atomic.Value(bool) = .init(false),
@@ -2243,7 +2240,6 @@ test "connection worker rolls back endpoint and thread allocations" {
 }
 
 test "daemon yields to timers between mailbox batches on every platform" {
-    if (builtin.os.tag == .windows and !source.winrt_enabled) return error.SkipZigTest;
     const Probe = struct {
         connection: FailingStartConnection = .{},
         writer: net.ConnectionWriter = undefined,
@@ -2315,8 +2311,8 @@ test "daemon yields to timers between mailbox batches on every platform" {
     try std.testing.expect(probe.calls_at_timer.? < probe.calls);
 }
 
-test "WinRT input reaches the actor in owned batches without per-packet allocations" {
-    if (comptime builtin.os.tag != .windows or !source.winrt_enabled) return error.SkipZigTest;
+test "Windows input reaches the actor in owned batches without per-packet allocations" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
     const Probe = struct {
         producer: source.mock.WindowsTun = .{},
         actor: std.Thread.Id = 0,
