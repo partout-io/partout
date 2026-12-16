@@ -36,8 +36,9 @@ test "looper runs and cancels timers on its caller" {
     const task: io.TimedTask = .{ .context = &probe, .callback = TimerProbe.run };
     try looper.scheduleTimer(&timer, 1, task);
     try std.testing.expectEqual(@as(usize, 0), probe.calls);
-    try std.testing.expect(try test_helpers.poll(&looper, 100));
-    try std.testing.expectEqual(@as(usize, 1), probe.calls);
+    // Exercise a wake unrelated to the timer, even on an otherwise idle mux.
+    try std.testing.expect(source.ffi.io.pp_mux_wake(mux));
+    try test_helpers.expectTimerCount(&looper, &probe.calls, 1);
     try std.testing.expect(probe.ran_on_caller);
 
     try looper.scheduleTimer(&timer, 0, task);
@@ -105,13 +106,13 @@ test "Windows dispatcher waits for the earlier timer deadline" {
     var probe = TimerProbe{ .caller_thread = std.Thread.getCurrentId() };
     const task: io.TimedTask = .{ .context = &probe, .callback = TimerProbe.run };
     try looper.scheduleTimer(&later, 5000, task);
-    try looper.scheduleTimer(&earlier, 10, task);
     const start = source.core.monotonicNs();
-    try std.testing.expect(try test_helpers.poll(&looper, 2000));
+    try looper.scheduleTimer(&earlier, 10, task);
+    try test_helpers.expectTimerCount(&looper, &probe.calls, 1);
     const elapsed = source.core.monotonicNs() - start;
     // A generous bound distinguishes the timer deadline from the poll timeout.
+    try std.testing.expect(elapsed >= 10 * std.time.ns_per_ms);
     try std.testing.expect(elapsed < std.time.ns_per_s);
-    try std.testing.expectEqual(@as(usize, 1), probe.calls);
     try std.testing.expect(probe.ran_on_caller);
     looper.cancelTimer(&later);
 }

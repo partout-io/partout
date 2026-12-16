@@ -38,6 +38,19 @@ pub fn wait(loop: anytype, value: anytype, expected: usize) !void {
     return error.Timeout;
 }
 
+/// A wake can end a poll before the timer is due. Drive the owner until
+/// the callback runs, bounding the entire wait even across repeated wakes.
+pub fn expectTimerCount(loop: *source.net_looper.Looper, count: *const usize, expected: usize) !void {
+    const deadline = source.core.monotonicNs() + 2 * std.time.ns_per_s;
+    while (count.* < expected) {
+        const remaining = deadline -| source.core.monotonicNs();
+        if (remaining == 0) break;
+        const ms = try std.math.divCeil(u64, remaining, std.time.ns_per_ms);
+        if (!try poll(loop, @intCast(ms))) return error.LooperStopped;
+    }
+    try std.testing.expectEqual(expected, count.*);
+}
+
 /// Preserve bounded polling while checking the explicit failure outcome.
 pub fn poll(loop: anytype, max_wait_ms: ?u32) !bool {
     var failure: ?source.net_io.Failure = null;

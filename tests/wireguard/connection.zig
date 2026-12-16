@@ -300,15 +300,14 @@ test "WireGuard data timer runs on its owner and cancels before stop" {
     try std.testing.expectEqual(@as(u64, 10), recorder.data_count.received);
     try std.testing.expectEqual(@as(u64, 20), recorder.data_count.sent);
     const initial_reports = recorder.data_count_reports;
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 20));
-    try std.testing.expectEqual(initial_reports + 1, recorder.data_count_reports);
+    try loop_helpers.expectTimerCount(&environment.looper, &recorder.data_count_reports, initial_reports + 1);
     try std.testing.expectEqual(std.Thread.getCurrentId(), recorder.data_count_thread.?);
     // A fired timer schedules the next report on the same loop.
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 20));
-    try std.testing.expectEqual(initial_reports + 2, recorder.data_count_reports);
+    try loop_helpers.expectTimerCount(&environment.looper, &recorder.data_count_reports, initial_reports + 2);
     created.stop();
     const stopped_reports = recorder.data_count_reports;
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 5));
+    core.sleepMs(5);
+    try std.testing.expect(try loop_helpers.poll(&environment.looper, 0));
     try std.testing.expectEqual(stopped_reports, recorder.data_count_reports);
 
     try std.testing.expectEqual(@as(usize, 0), factory.configure_sockets_count);
@@ -724,7 +723,7 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
     try std.testing.expect(try created.rebind(.{ .link = replacement_link.descriptor() }, null));
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
     created.networkChange(.{ .reachable = true });
-    try waitForRetry(&environment, &fake_backend, 3);
+    try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
 
     try std.testing.expectEqual(@as(usize, 3), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_off_count);
@@ -785,7 +784,7 @@ test "WireGuard connection retries passive backend failure without terminal even
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
 
-    try waitForRetry(&environment, &fake_backend, 3);
+    try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
 
     try std.testing.expect(!connection.testing.adapter(created).isStopped());
 
@@ -1377,8 +1376,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 1), failed_owned.cleanups);
     try std.testing.expectEqual(@as(usize, 0), owned.cleanups);
     factory.fail_configure_sockets = false;
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 20));
-    try std.testing.expectEqual(@as(usize, 2), recorder.tun_request_count);
+    try loop_helpers.expectTimerCount(&environment.looper, &recorder.tun_request_count, 2);
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
     var replacement_owned = OwnedDescriptor{};
@@ -1477,14 +1475,6 @@ const TimerEnvironment = struct {
         .cancel_timer = cancel,
     };
 };
-
-fn waitForRetry(environment: *TimerEnvironment, backend: *FakeBackend, expected: usize) !void {
-    const deadline = core.monotonicNs() + 2 * std.time.ns_per_s;
-    while (backend.turn_on_count < expected) {
-        if (core.monotonicNs() >= deadline) return error.Timeout;
-        try std.testing.expect(try loop_helpers.poll(&environment.looper, 10));
-    }
-}
 
 test "WireGuard requests tunnel setup except for active Wintun" {
     const allocator = std.testing.allocator;
