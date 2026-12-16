@@ -140,10 +140,10 @@ test "looper owns heap TUN wrapper and closes transferred handle exactly once" {
     var probe = source.mock.TunStats{};
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(std.testing.allocator, .{
+    const loop = try Looper.create(std.testing.allocator, .{
         .mux = wake.handle,
     });
-    defer loop.deinit();
+    defer loop.destroy();
     {
         const descriptor = try probe.descriptor(std.testing.allocator);
         try loop.attach(.{ .pair = .{ .tun = descriptor } });

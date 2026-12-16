@@ -72,8 +72,6 @@ pub const AttachError = SubmissionError || error{
 
 pub const DetachError = error{ LooperUnavailable, ReentrantCall };
 
-pub const StopError = error{ LooperUnavailable, ReentrantCall };
-
 pub const WriteError = SubmissionError || error{
     SideNotAttached,
     InvalidBuffers,

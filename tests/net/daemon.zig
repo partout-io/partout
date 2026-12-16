@@ -148,7 +148,7 @@ test "daemon dispatches controls to actor and owns queued establishment metadata
             const sink = self.events;
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             std.debug.assert(self.shutdown_count == self.stop_count + 1);
-            std.debug.assert(!self.looper.isLinkAttached() and !self.looper.isTunAttached());
+            std.debug.assert(!self.looper.isAttached(.link) and !self.looper.isAttached(.tun));
             self.stop_count += 1;
             const status = self.daemon.snapshot_publisher.environment.connection_status;
             sink.emit(.stopped);
@@ -725,7 +725,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             self.start_count += 1;
             self.remote = remote;
-            self.link_attached = self.daemon.implementation.connection.looper.isLinkAttached();
+            self.link_attached = self.daemon.implementation.connection.looper.isAttached(.link);
             self.link_port = if (remote.link) |link| (link.localAddress() catch return error.UnableToStart).port else 0;
             if (self.daemon_io == .looper) return .failed;
             const info = api.TunnelRemoteInfoWrapper{
@@ -904,7 +904,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                     try std.testing.expectEqual(@as(u64, 123), sut.snapshot_publisher.environment.data_count.received);
                     try std.testing.expectEqual(@as(u64, 456), sut.snapshot_publisher.environment.data_count.sent);
                     try std.testing.expect(probe.established_tun != null);
-                    try std.testing.expect(!owner.looper.isLinkAttached() and !owner.looper.isTunAttached());
+                    try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
                 }
                 if (daemon_io != .none) {
                     const peer = probe.remote.?.endpoint.?;
@@ -1003,7 +1003,7 @@ test "looper owns TUN across startup and optional rebind replacement" {
         fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: ?io.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const looper = self.daemon.implementation.connection.looper;
-            std.debug.assert(looper.isLinkAttached() and looper.isTunAttached());
+            std.debug.assert(looper.isAttached(.link) and looper.isAttached(.tun));
             std.debug.assert(remote.link != null);
             std.debug.assert((tun != null) == self.recreate_tun);
             if (tun) |descriptor| std.debug.assert(descriptor.fd == self.controller.tun.last_fd.?);
@@ -1076,7 +1076,7 @@ test "looper owns TUN across startup and optional rebind replacement" {
     }
     sut.stop();
     try std.testing.expectEqual(@as(usize, 2), probe.controller.tun.cleanups);
-    try std.testing.expect(!owner.looper.isLinkAttached() and !owner.looper.isTunAttached());
+    try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
 }
 
 test "needs_rebind restarts sessions without reporting a failure" {
@@ -1336,7 +1336,7 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.onActor();
-            std.debug.assert(self.daemon.implementation.connection.looper.isLinkAttached());
+            std.debug.assert(self.daemon.implementation.connection.looper.isAttached(.link));
             self.starts += 1;
             // The retry timer must reattach LINK outside the looper callback.
             if (self.starts == 1) return .failed;
@@ -1378,7 +1378,7 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
         fn stop(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.onActor();
-            std.debug.assert(!self.daemon.implementation.connection.looper.isLinkAttached());
+            std.debug.assert(!self.daemon.implementation.connection.looper.isAttached(.link));
             self.stopped += 1;
         }
         fn destroy(raw: *anyopaque) void {
@@ -1986,7 +1986,7 @@ test "worker preserves loop progress and rejects stale preparation results" {
             try daemon.testing.onLoop(owner, &probe, struct {
                 fn run(loop: anytype, state: *Probe) daemon.Error!void {
                     state.preparation_status = state.daemon.snapshot_publisher.environment.connection_status;
-                    std.debug.assert(!loop.looper.isLinkAttached());
+                    std.debug.assert(!loop.looper.isAttached(.link));
                     loop.looper.attach(.{
                         .pair = .{ .tun = state.tun.descriptor() catch return error.LooperFailure },
                         .on_read = .{ .context = state, .callback = Probe.readPackets },
@@ -2105,7 +2105,7 @@ test "daemon yields to timers between mailbox batches on every platform" {
         }
 
         fn flood(owner: anytype, _: void) daemon.Error!void {
-            for (0..owner.looper.mailbox_job_limit + 1) |_| try daemon.testing.schedule(owner, .onBetterPath);
+            for (0..owner.looper.options.max_read_count + 1) |_| try daemon.testing.schedule(owner, .onBetterPath);
         }
 
         fn barrier(_: anytype, _: void) daemon.Error!void {}
@@ -2145,7 +2145,7 @@ test "daemon yields to timers between mailbox batches on every platform" {
     try daemon.testing.onLoop(owner, {}, Probe.flood);
     try daemon.testing.onLoop(owner, {}, Probe.barrier);
     try daemon.testing.onLoop(owner, {}, Probe.barrier);
-    try std.testing.expectEqual(owner.looper.mailbox_job_limit + 1, probe.calls);
+    try std.testing.expectEqual(owner.looper.options.max_read_count + 1, probe.calls);
     try std.testing.expect(probe.calls_at_timer.? > 0);
     try std.testing.expect(probe.calls_at_timer.? < probe.calls);
 }
@@ -2177,7 +2177,7 @@ test "TUN input reaches the actor in owned batches without per-packet allocation
         }
         fn attach(owner: anytype, self: *@This()) daemon.Error!void {
             self.actor = std.Thread.getCurrentId();
-            if (owner.looper.isTunAttached()) owner.looper.detach(.tun) catch return error.LooperFailure;
+            if (owner.looper.isAttached(.tun)) owner.looper.detach(.tun) catch return error.LooperFailure;
             self.producer = .{};
             const wrapper = try self.producer.wrap(std.testing.allocator);
             errdefer wrapper.destroy();

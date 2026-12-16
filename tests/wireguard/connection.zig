@@ -273,14 +273,14 @@ test "WireGuard data timer runs on its owner and cancels before stop" {
     try std.testing.expectEqual(@as(u64, 10), recorder.data_count.received);
     try std.testing.expectEqual(@as(u64, 20), recorder.data_count.sent);
     const initial_reports = recorder.data_count_reports;
-    try loop_helpers.expectTimerCount(&environment.looper, &recorder.data_count_reports, initial_reports + 1);
+    try loop_helpers.expectTimerCount(environment.looper, &recorder.data_count_reports, initial_reports + 1);
     try std.testing.expectEqual(std.Thread.getCurrentId(), recorder.data_count_thread.?);
     // A fired timer schedules the next report on the same loop.
-    try loop_helpers.expectTimerCount(&environment.looper, &recorder.data_count_reports, initial_reports + 2);
+    try loop_helpers.expectTimerCount(environment.looper, &recorder.data_count_reports, initial_reports + 2);
     created.stop();
     const stopped_reports = recorder.data_count_reports;
     core.sleepMs(5);
-    try std.testing.expect(try loop_helpers.poll(&environment.looper, 0));
+    try std.testing.expect(try loop_helpers.poll(environment.looper, 0));
     try std.testing.expectEqual(stopped_reports, recorder.data_count_reports);
 
     try std.testing.expectEqual(@as(usize, 0), factory.configure_sockets_count);
@@ -696,7 +696,7 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
     try std.testing.expect(try created.rebind(.{ .link = try replacement_link.descriptor(allocator) }, null));
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
     created.networkChange(.{ .reachable = true });
-    try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
+    try loop_helpers.expectTimerCount(environment.looper, &fake_backend.turn_on_count, 3);
 
     try std.testing.expectEqual(@as(usize, 3), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_off_count);
@@ -757,7 +757,7 @@ test "WireGuard connection retries passive backend failure without terminal even
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
 
-    try loop_helpers.expectTimerCount(&environment.looper, &fake_backend.turn_on_count, 3);
+    try loop_helpers.expectTimerCount(environment.looper, &fake_backend.turn_on_count, 3);
 
     try std.testing.expect(!connection.testing.adapter(created).isStopped());
 
@@ -1341,7 +1341,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 1), failed_owned.cleanups);
     try std.testing.expectEqual(@as(usize, 0), owned.cleanups);
     factory.fail_configure_sockets = false;
-    try loop_helpers.expectTimerCount(&environment.looper, &recorder.tun_request_count, 2);
+    try loop_helpers.expectTimerCount(environment.looper, &recorder.tun_request_count, 2);
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
     var replacement_owned = mock.TunStats{};
@@ -1393,25 +1393,25 @@ fn fakeCompleteIO(_: usize, _: u32, _: i32) callconv(.c) void {}
 
 const TimerEnvironment = struct {
     mux: loop_helpers.Mux,
-    looper: source.net_looper.Looper,
+    looper: *source.net_looper.Looper,
 
     fn init(self: *@This(), allocator: std.mem.Allocator) !void {
         const mux = try loop_helpers.Mux.init();
         errdefer mux.deinit();
         self.* = .{
             .mux = mux,
-            .looper = try source.net_looper.Looper.init(allocator, .{
+            .looper = try source.net_looper.Looper.create(allocator, .{
                 .mux = mux.handle,
             }),
         };
     }
     fn deinit(self: *@This()) void {
-        self.looper.deinit();
+        self.looper.destroy();
         self.mux.deinit();
     }
 
     fn writer(self: *@This()) source.net.ConnectionWriter {
-        return source.net.ConnectionWriter.init(&self.looper, &vtable);
+        return source.net.ConnectionWriter.init(self.looper, &vtable);
     }
     fn write(raw: *anyopaque, packets: io.Packets, side: io.Side, destination: ?io.SocketAddress) (source.net.SubmissionError || error{MissingDestination})!void {
         const loop: *source.net_looper.Looper = @ptrCast(@alignCast(raw));

@@ -842,7 +842,7 @@ const ConnectionDaemon = struct {
             return;
         }
         log.write(.info, if (info != null) "Refresh LINK and TUN" else "Refresh LINK, retaining TUN and tunnel settings");
-        if (self.looper.isLinkAttached()) try self.looper.detach(.link);
+        if (self.looper.isAttached(.link)) try self.looper.detach(.link);
         self.requestConnection(.rebind, info);
     }
 
@@ -1072,7 +1072,7 @@ const ConnectionDaemon = struct {
 
             // Drain control jobs. Yield for I/O and timers
             // after the mailbox limit, even if more jobs are waiting.
-            var remaining = self.looper.mailbox_job_limit;
+            var remaining = self.looper.options.max_read_count;
             var pending = self.takeJob(&running, &remaining);
             while (pending) |job| {
                 const was_last = job == last;
@@ -1093,7 +1093,7 @@ const ConnectionDaemon = struct {
 
             // Wait for new jobs or I/O.
             var maybe_failure: ?io.Failure = null;
-            const should_loop = self.looper.loopOnce(&maybe_failure);
+            const should_loop = self.looper.loopOnce(null, &maybe_failure);
             if (should_loop) {
                 if (maybe_failure) |failure| log.writef(.err, "Connection I/O failed: .{}", .{failure});
             }
@@ -1287,7 +1287,7 @@ const ConnectionDaemon = struct {
         const connection = self.connection orelse @panic("stopConnection but no connection");
         self.conn_request = null;
         connection.shutdown(reason);
-        if (self.looper.isLinkAttached()) {
+        if (self.looper.isAttached(.link)) {
             // Attempt shutdown writes before detaching, without running callbacks or waiting.
             const failure = self.looper.flushWrites(.link) catch |err| blk: {
                 log.writef(.err, "Unable to flush shutdown packets: {s}", .{@errorName(err)});
@@ -1302,8 +1302,8 @@ const ConnectionDaemon = struct {
     }
 
     fn detachLooperSides(self: *ConnectionDaemon) Looper.DetachError!void {
-        if (self.looper.isTunAttached()) try self.looper.detach(.tun);
-        if (self.looper.isLinkAttached()) try self.looper.detach(.link);
+        if (self.looper.isAttached(.tun)) try self.looper.detach(.tun);
+        if (self.looper.isAttached(.link)) try self.looper.detach(.link);
     }
 
     fn evaluateConnection(self: *ConnectionDaemon, force: bool) void {
@@ -1384,7 +1384,7 @@ const ConnectionDaemon = struct {
         errdefer tunnel.destroy();
         const descriptor = tunnel.tunDescriptor() catch return error.TunNotAvailable;
         if (connection.daemon_io == .looper) {
-            if (self.looper.isTunAttached()) self.looper.detach(.tun) catch return error.TunNotAvailable;
+            if (self.looper.isAttached(.tun)) self.looper.detach(.tun) catch return error.TunNotAvailable;
             log.write(.info, "Attach TUN");
             self.looper.attach(.{
                 .pair = .{ .tun = descriptor },

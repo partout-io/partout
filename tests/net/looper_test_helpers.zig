@@ -30,7 +30,7 @@ pub const Mux = struct {
 };
 
 /// Bound waits while advancing I/O synchronously on the test thread.
-pub fn wait(loop: anytype, value: anytype, expected: usize) !void {
+pub fn wait(loop: *source.net_looper.Looper, value: anytype, expected: usize) !void {
     for (0..500) |_| {
         if (value.load(.acquire) >= expected) return;
         if (!try poll(loop, 10)) return error.LooperStopped;
@@ -52,11 +52,9 @@ pub fn expectTimerCount(loop: *source.net_looper.Looper, count: *const usize, ex
 }
 
 /// Preserve bounded polling while checking the explicit failure outcome.
-pub fn poll(loop: anytype, max_wait_ms: ?u32) !bool {
+pub fn poll(loop: *source.net_looper.Looper, max_wait_ms: ?u32) !bool {
     var failure: ?source.net_io.Failure = null;
-    const owner = if (@typeInfo(@TypeOf(loop.*)) == .pointer) loop.* else loop;
-    const impl = if (@hasField(@TypeOf(owner.*), "impl")) owner.impl else owner;
-    const alive = impl.loopOnce(max_wait_ms, &failure);
+    const alive = loop.loopOnce(max_wait_ms, &failure);
     try std.testing.expect(failure == null);
     return alive;
 }

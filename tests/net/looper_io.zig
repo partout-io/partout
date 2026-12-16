@@ -145,14 +145,14 @@ test "owned reads bound batches and drain remaining packets" {
                 const wake = try test_helpers.Mux.init();
                 defer wake.deinit();
                 var mock = Mock{ .fd = fds[0] };
-                var loop = try Looper.init(allocator, .{
+                const loop = try Looper.create(allocator, .{
                     .mux = wake.handle,
 
                     .max_read_size = max_read_size,
                     .max_read_count = max_read_count,
                 });
-                defer loop.deinit();
-                var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
+                defer loop.destroy();
+                var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
                 const descriptor = (try mock.pair()).tun;
                 try loop.attach(probe.attach(switch (side) {
                     .link => .{ .link = descriptor },
@@ -161,7 +161,7 @@ test "owned reads bound batches and drain remaining packets" {
                 const payload = @as([128]u8, @splat('x'));
                 try std.testing.expectEqual(@as(isize, payload.len), std.c.write(fds[1], &payload, payload.len));
                 try std.testing.expectEqual(@as(usize, 0), mock.reads);
-                try test_helpers.wait(&loop, &probe.total, payload.len);
+                try test_helpers.wait(loop, &probe.total, payload.len);
                 try std.testing.expectEqual(@min(@as(usize, 16), max_read_count, max_read_size), probe.first_count);
                 try std.testing.expectEqual(@as(usize, 64 * 1024), mock.read_capacity);
                 try std.testing.expect(probe.on_caller and probe.reused_storage and probe.lifecycle_rejected);
@@ -179,21 +179,21 @@ test "reads reuse owned storage without allocating between iterations" {
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
     var failing = std.testing.FailingAllocator.init(allocator, .{});
-    var loop = try Looper.init(failing.allocator(), .{
+    const loop = try Looper.create(failing.allocator(), .{
         .mux = wake.handle,
 
         .tun_buf_size = 16,
     });
-    defer loop.deinit();
+    defer loop.destroy();
     var mock = Mock{ .fd = fds[0] };
-    var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
+    var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
     try loop.attach(probe.attach(try mock.pair()));
     failing.fail_index = failing.alloc_index;
     try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
-    try test_helpers.wait(&loop, &probe.calls, 1);
+    try test_helpers.wait(loop, &probe.calls, 1);
     try std.testing.expectEqualStrings("x", probe.last[0..probe.last_size]);
     try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "y", 1));
-    try test_helpers.wait(&loop, &probe.calls, 2);
+    try test_helpers.wait(loop, &probe.calls, 2);
     try std.testing.expectEqualStrings("y", probe.last[0..probe.last_size]);
     try std.testing.expectEqual(@as(usize, 16), mock.read_capacity);
     try std.testing.expect(probe.reused_storage and probe.on_caller);
@@ -206,10 +206,10 @@ test "copies write payloads and descriptors across partial writes and backpressu
     defer closePipe(fds);
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(allocator, .{
+    const loop = try Looper.create(allocator, .{
         .mux = wake.handle,
     });
-    defer loop.deinit();
+    defer loop.destroy();
     var mock = Mock{ .fd = fds[1], .partial_once = true, .backpressure_once = true };
     try loop.attach(.{ .pair = try mock.pair() });
     var payload = "copied".*;
@@ -218,11 +218,11 @@ test "copies write payloads and descriptors across partial writes and backpressu
     @memset(&payload, 'x');
     packets = .{ "changed", "changed", "changed" };
     try std.testing.expectEqual(@as(usize, 0), mock.writes);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(@as(usize, 0), mock.writes);
     for (0..10) |_| {
         if (mock.writes == 3) break;
-        try std.testing.expect(try test_helpers.poll(&loop, 100));
+        try std.testing.expect(try test_helpers.poll(loop, 100));
     }
     try std.testing.expectEqual(@as(usize, 3), mock.writes);
     try std.testing.expectEqualStrings("copied-second", mock.output[0..mock.output_len]);
@@ -232,8 +232,8 @@ test "copies write payloads and descriptors across partial writes and backpressu
 test "native TUN rejects an empty packet before invoking the write callback" {
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(allocator, .{ .mux = wake.handle });
-    defer loop.deinit();
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+    defer loop.destroy();
     var tun = source.mock.MockTun{};
     try loop.attach(.{ .pair = .{ .tun = try tun.descriptor() } });
     try loop.write(&.{ "first", "", "later" }, .tun, null);
@@ -250,12 +250,12 @@ test "shutdown flush attempts writes without dispatching callbacks or waiting" {
         defer closePipe(fds);
         const wake = try test_helpers.Mux.init();
         defer wake.deinit();
-        var loop = try Looper.init(allocator, .{
+        const loop = try Looper.create(allocator, .{
             .mux = wake.handle,
         });
-        defer loop.deinit();
+        defer loop.destroy();
         var mock = Mock{ .fd = fds[0], .block_writes = mode == .blocked, .fail_after = if (mode == .failed) 0 else null };
-        var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
+        var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
         try loop.attach(probe.attach(try mock.pair()));
         try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
         var timer: io.Timer = .{};
@@ -287,20 +287,20 @@ test "detach stop and destroy free pending write copies" {
         defer closePipe(fds);
         const wake = try test_helpers.Mux.init();
         defer wake.deinit();
-        var loop = try Looper.init(allocator, .{
+        const loop = try Looper.create(allocator, .{
             .mux = wake.handle,
         });
         var destroyed = false;
-        defer if (!destroyed) loop.deinit();
+        defer if (!destroyed) loop.destroy();
         var mock = Mock{ .fd = fds[0], .block_writes = true };
         try loop.attach(.{ .pair = try mock.pair() });
         try loop.write(&.{ "pending", "also pending" }, .tun, null);
-        try std.testing.expect(try test_helpers.poll(&loop, 0));
+        try std.testing.expect(try test_helpers.poll(loop, 0));
         switch (action) {
             .detach => try loop.detach(.tun),
             .stop => try loop.stop(),
             .deinit => {
-                loop.deinit();
+                loop.destroy();
                 destroyed = true;
             },
         }
@@ -317,18 +317,18 @@ test "read and callback failures report the cause and detach the side" {
         defer closePipe(fds);
         const wake = try test_helpers.Mux.init();
         defer wake.deinit();
-        var loop = try Looper.init(allocator, .{
+        const loop = try Looper.create(allocator, .{
             .mux = wake.handle,
         });
-        defer loop.deinit();
+        defer loop.destroy();
         var mock = Mock{ .fd = fds[0], .fail_read = failure == .io, .fail_read_after = if (failure == .partial) 1 else null };
-        var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId(), .fail_callback = failure == .callback };
+        var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId(), .fail_callback = failure == .callback };
         try loop.attach(probe.attach(try mock.pair()));
         try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
         var reported_failure: ?io.Failure = null;
-        try std.testing.expect(loop.impl.loopOnce(10, &reported_failure));
+        try std.testing.expect(loop.loopOnce(10, &reported_failure));
         try std.testing.expect(reported_failure != null);
-        try std.testing.expect(!loop.isTunAttached());
+        try std.testing.expect(!loop.isAttached(.tun));
         try std.testing.expectEqual(@as(usize, 1), mock.cleaned);
         try std.testing.expectEqual(@as(usize, 1), probe.failures);
         try std.testing.expectEqual(@as(usize, if (failure == .io) 0 else 1), probe.total.load(.acquire));
@@ -345,8 +345,8 @@ test "validates attachment sizes and write destinations before taking ownership"
     defer closePipe(fds);
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(allocator, .{ .mux = wake.handle, .tun_buf_size = 0 });
-    defer loop.deinit();
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle, .tun_buf_size = 0 });
+    defer loop.destroy();
     var mock = Mock{ .fd = fds[0] };
     const pair = try mock.pair();
     defer pair.tun.cleanup();
@@ -366,15 +366,15 @@ test "initialization and owned read attachment roll back allocation failures" {
             defer closePipe(fds);
             const wake = try test_helpers.Mux.init();
             defer wake.deinit();
-            var loop = try Looper.init(test_allocator, .{
+            const loop = try Looper.create(test_allocator, .{
                 .mux = wake.handle,
             });
-            defer loop.deinit();
+            defer loop.destroy();
             var mock = Mock{ .fd = fds[0] };
             const pair = try mock.pair();
             loop.attach(.{ .pair = pair }) catch |err| {
                 defer pair.tun.cleanup();
-                try std.testing.expect(!loop.isTunAttached());
+                try std.testing.expect(!loop.isAttached(.tun));
                 try std.testing.expectEqual(@as(usize, 0), mock.cleaned);
                 return err;
             };
@@ -394,17 +394,17 @@ test "failed copied batches preserve already queued writes" {
         const wake = try test_helpers.Mux.init();
         defer wake.deinit();
         var failing = std.testing.FailingAllocator.init(allocator, .{});
-        var loop = try Looper.init(failing.allocator(), .{
+        const loop = try Looper.create(failing.allocator(), .{
             .mux = wake.handle,
         });
-        defer loop.deinit();
+        defer loop.destroy();
         var mock = Mock{ .fd = fds[1] };
         try loop.attach(.{ .pair = try mock.pair() });
         try loop.write(&.{"head"}, .tun, null);
         failing.fail_index = failing.alloc_index + successful_allocations;
         try std.testing.expectError(error.OutOfMemory, loop.write(&.{ "one", "two" }, .tun, null));
         failing.fail_index = std.math.maxInt(usize);
-        try std.testing.expect(try test_helpers.poll(&loop, 0));
+        try std.testing.expect(try test_helpers.poll(loop, 0));
         try std.testing.expectEqual(@as(usize, 1), mock.writes);
         try std.testing.expectEqualStrings("head", mock.output[0..mock.output_len]);
         try loop.stop();
@@ -417,17 +417,17 @@ test "read callbacks pause until resumed" {
     defer closePipe(fds);
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(allocator, .{ .mux = wake.handle, .max_read_count = 1 });
-    defer loop.deinit();
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle, .max_read_count = 1 });
+    defer loop.destroy();
     var mock = Mock{ .fd = fds[0] };
-    var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId(), .pause = true };
+    var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId(), .pause = true };
     try loop.attach(probe.attach(try mock.pair()));
     try std.testing.expectEqual(@as(isize, 2), std.c.write(fds[1], "xy", 2));
-    try test_helpers.wait(&loop, &probe.calls, 1);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try test_helpers.wait(loop, &probe.calls, 1);
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(@as(usize, 1), mock.reads);
     try loop.resumeReading(.tun);
-    try test_helpers.wait(&loop, &probe.calls, 2);
+    try test_helpers.wait(loop, &probe.calls, 2);
     try std.testing.expectEqualStrings("y", probe.last[0..probe.last_size]);
     try loop.stop();
 }
@@ -438,21 +438,21 @@ test "write failure reports the cause and discards later queued copies" {
     defer closePipe(fds);
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(allocator, .{
+    const loop = try Looper.create(allocator, .{
         .mux = wake.handle,
     });
-    defer loop.deinit();
+    defer loop.destroy();
     var mock = Mock{ .fd = fds[1], .fail_after = 1 };
-    var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
+    var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
     try loop.attach(probe.attach(try mock.pair()));
     try loop.write(&.{ "one", "two", "later" }, .tun, null);
     var reported_failure: ?io.Failure = null;
-    try std.testing.expect(loop.impl.loopOnce(0, &reported_failure));
+    try std.testing.expect(loop.loopOnce(0, &reported_failure));
     try std.testing.expect(reported_failure != null);
     try std.testing.expectEqualStrings("one", mock.output[0..mock.output_len]);
     try std.testing.expectEqual(error.LibcFailure, probe.failure.?.io.cause);
     try std.testing.expectEqual(@as(usize, 1), probe.failures);
-    try std.testing.expect(!loop.isTunAttached());
+    try std.testing.expect(!loop.isAttached(.tun));
     try std.testing.expectEqual(@as(usize, 1), mock.cleaned);
 }
 
@@ -463,20 +463,20 @@ test "owned reads honor packet and byte limits across iterations" {
         defer closePipe(fds);
         const wake = try test_helpers.Mux.init();
         defer wake.deinit();
-        var loop = try Looper.init(allocator, .{
+        const loop = try Looper.create(allocator, .{
             .mux = wake.handle,
 
             .max_read_count = if (limit_bytes) 2 else 1,
             .max_read_size = if (limit_bytes) 1 else 1024,
         });
-        defer loop.deinit();
+        defer loop.destroy();
         var mock = Mock{ .fd = fds[0] };
-        var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
+        var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
         try loop.attach(probe.attach(try mock.pair()));
         try std.testing.expectEqual(@as(isize, 2), std.c.write(fds[1], "xy", 2));
-        try std.testing.expect(try test_helpers.poll(&loop, 0));
+        try std.testing.expect(try test_helpers.poll(loop, 0));
         try std.testing.expectEqual(@as(usize, 1), probe.total.load(.acquire));
-        try std.testing.expect(try test_helpers.poll(&loop, 0));
+        try std.testing.expect(try test_helpers.poll(loop, 0));
         try std.testing.expectEqual(@as(usize, 2), probe.total.load(.acquire));
         try std.testing.expectEqual(@as(usize, 2), probe.calls.load(.acquire));
         try loop.stop();
@@ -490,24 +490,24 @@ test "reads without an observer drain data and still report failures" {
         defer closePipe(fds);
         const wake = try test_helpers.Mux.init();
         defer wake.deinit();
-        var loop = try Looper.init(allocator, .{
+        const loop = try Looper.create(allocator, .{
             .mux = wake.handle,
         });
-        defer loop.deinit();
+        defer loop.destroy();
         var mock = Mock{ .fd = fds[0], .fail_read = fail_read };
-        var probe = ReadProbe{ .loop = &loop, .caller_thread = std.Thread.getCurrentId() };
+        var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
         try loop.attach(.{ .pair = try mock.pair(), .on_failure = .{ .context = &probe, .callback = ReadProbe.failed } });
         try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "x", 1));
         var reported_failure: ?io.Failure = null;
-        try std.testing.expect(loop.impl.loopOnce(10, &reported_failure));
+        try std.testing.expect(loop.loopOnce(10, &reported_failure));
         try std.testing.expectEqual(fail_read, reported_failure != null);
         if (fail_read) {
             try std.testing.expectEqual(error.LibcFailure, probe.failure.?.io.cause);
-            try std.testing.expect(!loop.isTunAttached());
+            try std.testing.expect(!loop.isAttached(.tun));
         } else {
             try std.testing.expectEqual(@as(usize, 1), mock.reads);
             try std.testing.expectEqual(@as(isize, 1), std.c.write(fds[1], "y", 1));
-            try std.testing.expect(try test_helpers.poll(&loop, 10));
+            try std.testing.expect(try test_helpers.poll(loop, 10));
             try std.testing.expectEqual(@as(usize, 2), mock.reads);
         }
         try std.testing.expectEqual(@as(usize, 0), probe.calls.load(.acquire));
@@ -519,10 +519,10 @@ test "UDP packet errors discard only the bad packet and retain the link" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const wake = try test_helpers.Mux.init();
     defer wake.deinit();
-    var loop = try Looper.init(allocator, .{
+    const loop = try Looper.create(allocator, .{
         .mux = wake.handle,
     });
-    defer loop.deinit();
+    defer loop.destroy();
     const socket = (try io.SocketWrapper.create(allocator, null, .{})) orelse return error.SocketFailed;
     const peer = (try io.SocketWrapper.create(allocator, null, .{ .ipv6 = false })) orelse return error.SocketFailed;
     defer peer.destroy();
@@ -532,18 +532,18 @@ test "UDP packet errors discard only the bad packet and retain the link" {
     try std.testing.expectError(error.MissingDestination, loop.write(&.{"x"}, .link, null));
     const oversized = @as([65535]u8, @splat(0));
     try loop.write(&.{ &oversized, "valid" }, .link, remote);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expect(loop.isLinkAttached());
+    try std.testing.expect(try test_helpers.poll(loop, 0));
+    try std.testing.expect(loop.isAttached(.link));
     var bytes: [64]u8 = undefined;
     var sender: io.SocketAddress = undefined;
     const size = for (0..500) |_| {
         break (peer.linkDescriptor().io.readPacket(&bytes, &sender) catch |err| {
             if (err != error.WouldBlock) return err;
-            try std.testing.expect(try test_helpers.poll(&loop, 10));
+            try std.testing.expect(try test_helpers.poll(loop, 10));
             continue;
         }) orelse return error.EndOfStream;
     } else return error.Timeout;
     try std.testing.expectEqualStrings("valid", bytes[0..size]);
-    try std.testing.expect(loop.isLinkAttached());
+    try std.testing.expect(loop.isAttached(.link));
     try loop.stop();
 }

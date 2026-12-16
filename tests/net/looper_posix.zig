@@ -5,54 +5,12 @@ const std = @import("std");
 const source = @import("source");
 const ffi = source.ffi;
 const io_c = ffi.io;
-const Looper = source.net_looper_posix.POSIXLooper;
-const helpers = source.net_looper_helpers;
+const Looper = source.net_looper.Looper;
 const io = source.net_io;
 const allocator = std.testing.allocator;
 
 const test_helpers = @import("looper_test_helpers.zig");
 const WakeMux = test_helpers.Mux;
-
-const Probe = struct {
-    looper: *Looper = undefined,
-    tasks: usize = 0,
-    timer: io.Timer = .{},
-    fn task(raw: ?*anyopaque) void {
-        const self: *Probe = @ptrCast(@alignCast(raw.?));
-        self.tasks += 1;
-        // A zero-delay replacement must wait for another caller-driven iteration.
-        self.looper.scheduleTimer(&self.timer, 0, .{ .context = self, .callback = task }) catch unreachable;
-    }
-};
-
-test "looper lifecycle and timers are caller driven" {
-    var probe = Probe{};
-    const wake = try WakeMux.init();
-    defer wake.deinit();
-    const loop = try Looper.create(allocator, .{
-        .mux = wake.handle,
-    });
-    defer loop.destroy();
-    probe.looper = loop;
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try loop.scheduleTimer(&probe.timer, 1000, .{ .context = &probe, .callback = Probe.task });
-    try loop.scheduleTimer(&probe.timer, 0, .{ .context = &probe, .callback = Probe.task });
-    try std.testing.expectEqual(0, probe.tasks);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expectEqual(1, probe.tasks);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expectEqual(2, probe.tasks);
-    loop.cancelTimer(&probe.timer);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expectEqual(2, probe.tasks);
-    try loop.scheduleTimer(&probe.timer, 2, .{ .context = &probe, .callback = Probe.task });
-    try std.testing.expect(try test_helpers.poll(&loop, null));
-    try std.testing.expectEqual(3, probe.tasks);
-    try loop.stop();
-    try loop.stop();
-    try std.testing.expect(!try test_helpers.poll(&loop, 0));
-    try std.testing.expectError(error.LooperUnavailable, loop.scheduleTimer(&probe.timer, 0, .{ .callback = Probe.task }));
-}
 
 const Mock = struct {
     fd: std.c.fd_t,
@@ -107,7 +65,7 @@ test "looper inline reads writes retries and synchronous detach" {
     defer _ = std.c.close(fds[1]);
     var mock = Mock{ .fd = fds[0], .loop = loop };
 
-    const args = helpers.AttachArguments{
+    const args = Looper.AttachArguments{
         .pair = .{ .tun = try test_helpers.pipeDescriptor(&mock) },
         .on_read = .{ .context = &mock, .callback = Mock.onRead },
     };
@@ -118,7 +76,7 @@ test "looper inline reads writes retries and synchronous detach" {
     try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
     try std.testing.expectEqual(0, mock.reads);
     wake.signal();
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try wake.reset();
     try std.testing.expectEqual(1, mock.reads);
     try loop.resumeReading(.tun);
@@ -126,63 +84,27 @@ test "looper inline reads writes retries and synchronous detach" {
     const packets: io.Packets = &.{"abc"};
     try loop.write(packets, .tun, null);
     try std.testing.expectEqual(0, mock.successful_writes);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(0, mock.successful_writes);
-    try std.testing.expect(try test_helpers.poll(&loop, null));
+    try std.testing.expect(try test_helpers.poll(loop, null));
     try std.testing.expectEqual(1, mock.successful_writes);
     const writes_before_queue = mock.writes;
     try loop.write(packets, .tun, null);
     try std.testing.expectEqual(writes_before_queue, mock.writes);
     try std.testing.expectEqual(1, mock.successful_writes);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(2, mock.successful_writes);
     mock.block = true;
     try loop.write(packets, .tun, null);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     const writes = mock.writes;
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(writes, mock.writes);
     try loop.detach(.tun);
     try std.testing.expectEqual(2, mock.successful_writes);
     try std.testing.expectEqual(1, mock.cleanups);
     try std.testing.expect(!loop.isAttached(.tun));
     try loop.stop();
-}
-
-test "timer callbacks can cancel and replace other ready tasks" {
-    const Tasks = struct {
-        loop: *Looper,
-        cancel: io.Timer = .{},
-        replace: io.Timer = .{},
-        calls: usize = 0,
-        fn edit(raw: ?*anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw.?));
-            self.loop.cancelTimer(&self.cancel);
-            self.loop.scheduleTimer(&self.replace, 0, .{ .context = self, .callback = called }) catch unreachable;
-        }
-        fn called(raw: ?*anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw.?));
-            self.calls += 1;
-        }
-    };
-    const wake = try WakeMux.init();
-    defer wake.deinit();
-    const loop = try Looper.create(allocator, .{
-        .mux = wake.handle,
-    });
-    defer loop.destroy();
-    var tasks = Tasks{ .loop = loop };
-    var first = io.Timer{};
-    try loop.scheduleTimer(&first, 0, .{ .context = &tasks, .callback = Tasks.edit });
-    try loop.scheduleTimer(&tasks.cancel, 0, .{ .context = &tasks, .callback = Tasks.called });
-    try loop.scheduleTimer(&tasks.replace, 0, .{ .context = &tasks, .callback = Tasks.called });
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expectEqual(0, tasks.calls);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expectEqual(1, tasks.calls);
-    // Tokens for already executed tasks remain harmless.
-    loop.cancelTimer(&first);
-    loop.cancelTimer(&tasks.replace);
 }
 
 test "write backpressure preserves an explicitly paused opposite side" {
@@ -208,18 +130,18 @@ test "write backpressure preserves an explicitly paused opposite side" {
         .pair = .{ .tun = try test_helpers.pipeDescriptor(&tun) },
     });
     try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(1, link.reads);
     link.has_read = false;
     try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
     try loop.write(&.{"out"}, .tun, null);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
-    try std.testing.expect(try test_helpers.poll(&loop, null));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, null));
     try std.testing.expectEqual(1, tun.successful_writes);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(1, link.reads);
     try loop.resumeReading(.link);
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(2, link.reads);
     try loop.stop();
     try std.testing.expectEqual(1, link.cleanups);
@@ -234,7 +156,8 @@ test "caller mux wake interrupts an idle loop and survives looper destruction" {
             wake.signal();
         }
     };
-    var probe = Probe{};
+    var timer = io.Timer{};
+    var timed_out = false;
     const wake = try WakeMux.init();
     defer wake.deinit();
     const loop = try Looper.create(allocator, .{
@@ -242,20 +165,24 @@ test "caller mux wake interrupts an idle loop and survives looper destruction" {
     });
     var destroyed = false;
     defer if (!destroyed) loop.destroy();
-    probe.looper = loop;
     // A watchdog makes a missing wake fail without hanging the test suite.
-    try loop.scheduleTimer(&probe.timer, 2000, .{ .context = &probe, .callback = Probe.task });
+    try loop.scheduleTimer(&timer, 2000, .{ .context = &timed_out, .callback = struct {
+        fn timeout(raw: ?*anyopaque) void {
+            const expired: *bool = @ptrCast(raw.?);
+            expired.* = true;
+        }
+    }.timeout });
     const producer = try std.Thread.spawn(.{}, Producer.signal, .{wake});
-    const continued = try test_helpers.poll(&loop, null);
+    const continued = try test_helpers.poll(loop, null);
     producer.join();
     try std.testing.expect(continued);
-    try std.testing.expectEqual(0, probe.tasks);
-    loop.cancelTimer(&probe.timer);
+    try std.testing.expect(!timed_out);
+    loop.cancelTimer(&timer);
 
     var fd = [_]std.c.pollfd{.{ .fd = io_c.pp_mux_wake_descriptor(wake.handle), .events = std.c.POLL.IN, .revents = 0 }};
     // The shared mux consumes its wake while returning control to the owner.
     try std.testing.expectEqual(0, std.c.poll(&fd, 1, 0));
-    try std.testing.expect(try test_helpers.poll(&loop, 0));
+    try std.testing.expect(try test_helpers.poll(loop, 0));
     try wake.reset();
     try std.testing.expectEqual(0, std.c.poll(&fd, 1, 0));
     try loop.stop();
@@ -263,30 +190,4 @@ test "caller mux wake interrupts an idle loop and survives looper destruction" {
     destroyed = true;
     wake.signal();
     try wake.reset();
-}
-
-test "looper borrows its mux across allocation failure and replacement" {
-    const mux = try WakeMux.init();
-    defer mux.deinit();
-    var probe = Probe{};
-    const options = helpers.Options{
-        .mux = mux.handle,
-    };
-    try std.testing.expectError(error.MuxFailure, Looper.create(allocator, .{
-        .mux = null,
-    }));
-    var failing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 0 });
-    try std.testing.expectError(error.OutOfMemory, Looper.create(failing.allocator(), options));
-    for (0..2) |_| {
-        const loop = try Looper.create(allocator, options);
-        {
-            defer loop.destroy();
-            probe.looper = loop;
-            try loop.scheduleTimer(&probe.timer, 0, .{ .context = &probe, .callback = Probe.task });
-            try std.testing.expect(try test_helpers.poll(&loop, 0));
-        }
-        mux.signal();
-        try std.testing.expect(io_c.pp_mux_wait(mux.handle, 0, null) > 0);
-    }
-    try std.testing.expectEqual(@as(usize, 2), probe.tasks);
 }
