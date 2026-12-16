@@ -56,31 +56,64 @@ struct Tun::State::Writer final {
     uint64_t pending_buffers = 0;
     Windows::System::Threading::ThreadPoolTimer timer{nullptr};
 
-    void Flush(VpnChannel const &channel, uint64_t &count) {
+    DWORD flush_error = ERROR_SUCCESS;
+    std::chrono::steady_clock::time_point retry_after{};
+
+    void CancelTimer() noexcept {
+        if (!timer) return;
         try {
-            channel.FlushVpnReceivePacketBuffers();
-            ++count;
-            stats.flushed = stats.packets;
-            pending_buffers = 0;
+            timer.Cancel();
         } catch (...) {
-            ++stats.failures;
-            Log::AppendError("Partout::Tun: flush failed: %s", WinRT::FromCurrentException().what());
+            Log::AppendError("Partout::Tun: timer cancellation failed: %s", WinRT::FromCurrentException().what());
         }
+        timer = nullptr;
     }
 
-    void Start(const std::shared_ptr<Writer> &self, VpnChannel const &channel) {
-        if (timer) return;
-        timer = Windows::System::Threading::ThreadPoolTimer::CreatePeriodicTimer(
-            [weak = std::weak_ptr<Writer>{self}, channel](auto const &source) {
-                if (auto writer = weak.lock()) {
+    DWORD Flush(VpnChannel const &channel, uint64_t &count) noexcept {
+        CancelTimer();
+        try {
+            channel.FlushVpnReceivePacketBuffers();
+        } catch (...) {
+            const auto error = static_cast<DWORD>(to_hresult().value);
+            ++stats.failures;
+            if (flush_error != error) {
+                Log::AppendError("Partout::Tun: flush failed: HRESULT=0x%08x", static_cast<unsigned int>(error));
+            }
+            if (flush_error != ERROR_SUCCESS) {
+                retry_after = std::chrono::steady_clock::now() + AutoFlushInterval;
+            }
+            flush_error = error;
+            return error;
+        }
+        flush_error = ERROR_SUCCESS;
+        retry_after = {};
+        ++count;
+        stats.flushed = stats.packets;
+        pending_buffers = 0;
+        return ERROR_SUCCESS;
+    }
+
+    DWORD Append(const std::shared_ptr<Writer> &self, VpnChannel const &channel) noexcept {
+        ++stats.packets;
+        if (++pending_buffers >= BatchSize) return Flush(channel, stats.threshold);
+        if (timer) return ERROR_SUCCESS;
+        try {
+            timer = Windows::System::Threading::ThreadPoolTimer::CreateTimer(
+                [weak = std::weak_ptr<Writer>{self}, channel](auto const &source) {
+                    const auto writer = weak.lock();
+                    if (!writer) return;
                     std::lock_guard lock(writer->mutex);
-                    if (writer->timer == source && writer->pending_buffers) {
-                        writer->Flush(channel, writer->stats.timed);
-                    }
-                }
-            },
-            AutoFlushInterval
-        );
+                    if (writer->timer != source) return;
+                    writer->timer = nullptr;
+                    writer->Flush(channel, writer->stats.timed);
+                },
+                AutoFlushInterval
+            );
+        } catch (...) {
+            // The channel already owns the packet. Don't leave it without a deadline.
+            return Flush(channel, stats.recovery);
+        }
+        return ERROR_SUCCESS;
     }
 
     void Replace(State &state, Tun *value) noexcept {
@@ -90,16 +123,10 @@ struct Tun::State::Writer final {
             std::lock_guard lock(state.receive_mutex);
             state.tun = value;
         }
-        if (timer) {
-            try {
-                timer.Cancel();
-            } catch (...) {
-                Log::AppendError("Partout::Tun: timer cancellation failed: %s", WinRT::FromCurrentException().what());
-            }
-            timer = nullptr;
-            if (pending_buffers) Flush(state.channel, stats.closing);
-        }
+        if (pending_buffers) Flush(state.channel, stats.closing);
         pending_buffers = 0;
+        flush_error = ERROR_SUCCESS;
+        retry_after = {};
         if (had_tun) stats.Report();
         stats = {};
     }
@@ -130,9 +157,18 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
         return -1;
     }
     const auto &channel = state_.channel;
+    // A failed flush leaves the batch pending without a timer. Retry only on demand.
+    if (writer.flush_error != ERROR_SUCCESS) {
+        const auto error = std::chrono::steady_clock::now() < writer.retry_after
+            ? writer.flush_error
+            : writer.Flush(channel, writer.stats.recovery);
+        if (error != ERROR_SUCCESS) {
+            SetLastError(error);
+            return -1;
+        }
+    }
     VpnPacketBuffer packet{nullptr};
     try {
-        writer.Start(state_.writer, channel);
         packet = channel.GetVpnReceivePacketBuffer();
         const auto buffer = packet.Buffer();
         if (length > buffer.Capacity()) throw hresult_invalid_argument();
@@ -140,8 +176,6 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
         buffer.Length(static_cast<uint32_t>(length));
         channel.AppendVpnReceivePacketBuffer(packet);
         packet = nullptr; // Ownership returned to the channel.
-        ++writer.stats.packets;
-        if (++writer.pending_buffers >= BatchSize) writer.Flush(channel, writer.stats.threshold);
     } catch (...) {
         const auto error = to_hresult().value;
         Log::AppendError(
@@ -158,6 +192,11 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
             } catch (...) {}
         }
         SetLastError(static_cast<DWORD>(error));
+        return -1;
+    }
+    const auto error = writer.Append(state_.writer, channel);
+    if (error != ERROR_SUCCESS) {
+        SetLastError(error);
         return -1;
     }
     return static_cast<int>(length);
