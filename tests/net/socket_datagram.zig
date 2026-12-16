@@ -349,3 +349,34 @@ test "unconnected socket family restrictions remain explicit" {
     try std.testing.expectError(error.DatagramDropped, v4.linkDescriptor().io.writePacket("wrong family", 0, try destination(v6, 6)));
     try std.testing.expectError(error.DatagramDropped, v6.linkDescriptor().io.writePacket("wrong family", 0, try destination(v4, 4)));
 }
+
+test "idle connected and unconnected UDP send separate datagrams without polling or allocating" {
+    const peer = (try io.SocketWrapper.create(allocator, null, .{ .ipv6 = false })) orelse return error.SocketFailed;
+    defer peer.destroy();
+    const remote = try destination(peer, 4);
+    for ([_]bool{ false, true }) |connected| {
+        const wake = try test_helpers.Mux.init();
+        defer wake.deinit();
+        var failing = std.testing.FailingAllocator.init(allocator, .{});
+        const loop = try Looper.create(failing.allocator(), .{ .mux = wake.handle });
+        defer loop.destroy();
+        const socket = (try io.SocketWrapper.create(allocator, if (connected) .{
+            .address = "127.0.0.1",
+            .proto = .init(.udp, remote.port),
+        } else null, .{ .ipv6 = false })) orelse return error.SocketFailed;
+        loop.attach(.{ .pair = .{ .link = socket.linkDescriptor() } }) catch |err| {
+            socket.destroy();
+            return err;
+        };
+
+        failing.fail_index = failing.alloc_index;
+        const batch = [_]io.Packet{ "first", "second" };
+        try loop.write(&batch, .link, if (connected) null else remote);
+        var bytes: [32]u8 = undefined;
+        var sender: io.SocketAddress = undefined;
+        for (batch) |packet| {
+            const size = try receive(null, peer, &bytes, &sender);
+            try std.testing.expectEqualStrings(packet, bytes[0..size]);
+        }
+    }
+}

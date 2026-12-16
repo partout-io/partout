@@ -593,3 +593,74 @@ test "UDP packet errors discard only the bad packet and retain the link" {
     try std.testing.expect(loop.isAttached(.link));
     try loop.stop();
 }
+
+fn attachTcp(loop: *Looper) !std.Io.net.Stream {
+    const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    var server = try address.listen(std.testing.io, .{});
+    defer server.deinit(std.testing.io);
+    const socket = (try io.SocketWrapper.create(allocator, .{
+        .address = "127.0.0.1",
+        .proto = .init(.tcp, server.socket.address.getPort()),
+    }, .{ .timeout_ms = 1000, .buf_size = 4096 })) orelse return error.SocketFailed;
+    loop.attach(.{ .pair = .{ .link = socket.linkDescriptor() } }) catch |err| {
+        socket.destroy();
+        return err;
+    };
+    return server.accept(std.testing.io);
+}
+
+test "idle TCP writes the entire batch without polling or allocating" {
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var failing = std.testing.FailingAllocator.init(allocator, .{});
+    const loop = try Looper.create(failing.allocator(), .{ .mux = wake.handle });
+    defer loop.destroy();
+    const peer = try attachTcp(loop);
+    defer peer.close(std.testing.io);
+
+    failing.fail_index = failing.alloc_index;
+    try loop.write(&.{ "first", "second" }, .link, null);
+    try loop.detach(.link);
+    var reader = peer.reader(std.testing.io, &.{});
+    var bytes: [11]u8 = undefined;
+    try reader.interface.readSliceAll(&bytes);
+    try std.testing.expectEqualStrings("firstsecond", &bytes);
+}
+
+test "TCP resumes a blocked batch in order from owned bytes" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var counting = std.testing.FailingAllocator.init(allocator, .{});
+    const loop = try Looper.create(counting.allocator(), .{ .mux = wake.handle });
+    defer loop.destroy();
+    const peer = try attachTcp(loop);
+    defer peer.close(std.testing.io);
+
+    // Exceed the small send buffer before the peer starts reading.
+    const payload = try allocator.alloc(u8, 1024 * 1024);
+    defer allocator.free(payload);
+    for (payload, 0..) |*byte, i| byte.* = @intCast(i % 251);
+    const before = counting.alloc_index;
+    try loop.write(&.{ payload, "tail" }, .link, null);
+    try std.testing.expect(counting.alloc_index > before);
+    @memset(payload, 0);
+    try loop.write(&.{"later"}, .link, null);
+
+    const received = try allocator.alloc(u8, payload.len + "taillater".len);
+    defer allocator.free(received);
+    var offset: usize = 0;
+    for (0..1000) |_| {
+        const n = std.c.recv(peer.socket.handle, received[offset..].ptr, received.len - offset, std.c.MSG.DONTWAIT);
+        if (n == 0) return error.EndOfStream;
+        if (n < 0) {
+            if (std.c.errno(n) != .AGAIN) return error.ReceiveFailed;
+        } else {
+            offset += @intCast(n);
+            if (offset == received.len) break;
+        }
+        try std.testing.expect(try test_helpers.poll(loop, 5));
+    } else return error.Timeout;
+    for (received[0..payload.len], 0..) |byte, i| try std.testing.expectEqual(@as(u8, @intCast(i % 251)), byte);
+    try std.testing.expectEqualStrings("taillater", received[payload.len..]);
+}

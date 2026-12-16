@@ -224,7 +224,7 @@ pub const Looper = struct {
         }
     }
 
-    /// Writes to an idle TUN immediately. Only queued packets need owned copies.
+    /// Writes to an idle TUN or link socket immediately. Only queued packets need owned copies.
     /// If queue allocation fails, a prefix may already have been delivered.
     /// Allocation failure leaves the queue unchanged. Unconnected UDP requires a destination.
     pub fn write(self: *Looper, packets: io.Packets, side: io.Side, destination: ?io.SocketAddress) WriteError!void {
@@ -233,36 +233,42 @@ pub const Looper = struct {
         const attachment = self.attachments[@backingInt(side)] orelse return error.SideNotAttached;
         if (attachment.native_io.isUnconnected() and destination == null) return error.MissingDestination;
         if (attachment.write_failure != null) return;
-        if (side == .tun and attachment.native_io == .tun and attachment.write_retry == null and attachment.write_queue.pending() == null) {
-            const was_busy = self.busy;
-            self.busy = true;
-            defer self.busy = was_busy;
-            for (packets, 0..) |packet, i| {
-                const written = attachment.native_io.writePacket(packet, 0, destination) catch |err| {
-                    switch (err) {
-                        error.WouldBlock => try attachment.write_queue.append(packets[i..], destination),
-                        error.Backpressure => {
-                            try attachment.write_queue.append(packets[i..], destination);
-                            self.deferWrite(attachment);
-                        },
-                        else => {
-                            // Report the original error outside the submitting callback.
-                            attachment.write_failure = attachment.ioFailure(err);
-                            attachment.write_ready = true;
-                        },
-                    }
-                    return;
-                };
-                if (written == packet.len) continue;
-                try attachment.write_queue.append(packets[i..], destination);
-                _ = attachment.write_queue.advance(written);
-                attachment.write_ready = true;
-                return;
-            }
+        const direct = switch (side) {
+            .tun => attachment.native_io == .tun,
+            .link => attachment.native_io == .socket,
+        };
+        if (!direct or attachment.write_retry != null or attachment.write_queue.pending() != null) {
+            try attachment.write_queue.append(packets, destination);
+            if (attachment.write_retry == null) attachment.write_ready = true;
             return;
         }
-        try attachment.write_queue.append(packets, destination);
-        if (attachment.write_retry == null) attachment.write_ready = true;
+
+        const was_busy = self.busy;
+        self.busy = true;
+        defer self.busy = was_busy;
+        for (packets, 0..) |packet, i| {
+            const written = attachment.native_io.writePacket(packet, 0, destination) catch |err| {
+                switch (err) {
+                    error.DatagramDropped => continue,
+                    error.WouldBlock => try attachment.write_queue.append(packets[i..], destination),
+                    error.Backpressure => {
+                        try attachment.write_queue.append(packets[i..], destination);
+                        self.deferWrite(attachment);
+                    },
+                    else => {
+                        // Report the original error outside the submitting callback.
+                        attachment.write_failure = attachment.ioFailure(err);
+                        attachment.write_ready = true;
+                    },
+                }
+                return;
+            };
+            if (written == packet.len) continue;
+            try attachment.write_queue.append(packets[i..], destination);
+            _ = attachment.write_queue.advance(written);
+            attachment.write_ready = true;
+            return;
+        }
     }
 
     /// Makes one nonblocking drain attempt without invoking read, timer or failure callbacks.
