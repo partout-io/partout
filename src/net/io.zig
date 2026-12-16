@@ -8,32 +8,254 @@ const std = @import("std");
 const builtin = @import("builtin");
 const ffi = @import("../c/exports.zig");
 const core = @import("../core/exports.zig");
-const common = @import("io_common.zig");
+const io_mod = @This();
 const api = core.api;
 const log = core.logging;
 const util = core.util;
 const io_c = ffi.io;
 
-pub const Packet = common.Packet;
-pub const Packets = common.Packets;
-pub const ReadAction = common.ReadAction;
+/// Single binary data packet.
+pub const Packet = []const u8;
+/// Slice of packets.
+pub const Packets = []const Packet;
 
-pub const Failure = common.Failure;
-pub const TimedTask = common.TimedTask;
-pub const Timer = common.Timer;
+/// Whether to continue reading or pause until the consumer resumes reads.
+pub const ReadAction = enum {
+    keep,
+    pause,
+};
 
-pub const Error = common.Error;
-pub const ReachabilityInfo = common.ReachabilityInfo;
-pub const Side = common.Side;
-pub const SocketOptions = common.SocketOptions;
-pub const Waiter = common.Waiter;
+/// Deferred readiness, system, side I/O, or consumer callback failure.
+pub const Failure = union(enum) {
+    wait: c_int,
+    system: Error,
+    io: struct {
+        side: Side,
+        cause: Error,
+        code: ?c_int,
+    },
+    user: anyerror,
+};
+
+/// Infallible callback for delayed execution. The owner handles failures.
+pub const TimedTask = struct {
+    context: ?*anyopaque = null,
+    callback: *const fn (?*anyopaque) void,
+
+    pub fn call(self: TimedTask) void {
+        self.callback(self.context);
+    }
+};
+
+/// Identity of one replaceable delayed task. The scheduler does not retain
+/// this value's address; callers may store it inline with their state.
+pub const Timer = struct {
+    id: ?u64 = null,
+};
+
+pub const Datagram = struct { payload: []const u8, address: SocketAddress };
+const IPAddressError = error{ InvalidEndpoint, NoSpaceLeft };
+pub const ReachabilityInfo = io_c.pp_reachability;
+pub const SocketAddress = io_c.pp_socket_address;
+const SocketAddressError = error{InvalidEndpoint};
+pub const SocketType = api.SocketType;
+
+pub const Side = enum {
+    link,
+    tun,
+};
+
+/// Resolved peer address and transport, copied by value across queue boundaries.
+pub const SocketEndpoint = struct {
+    address: SocketAddress,
+    type: api.IPSocketType,
+
+    pub fn init(endpoint: api.ExtendedEndpoint) SocketAddressError!SocketEndpoint {
+        return .{
+            .address = try socketAddress(endpoint),
+            .type = endpoint.proto.socket_type,
+        };
+    }
+
+    pub fn plainSocketType(self: SocketEndpoint) SocketType {
+        return switch (self.type) {
+            .udp, .udp4, .udp6 => .udp,
+            .tcp, .tcp4, .tcp6 => .tcp,
+        };
+    }
+
+    /// Returns a textual IP borrowed from buffer, for tunnel settings and logging.
+    pub fn ipAddress(self: SocketEndpoint, buffer: []u8) IPAddressError!api.Address {
+        const bytes = self.address.address;
+        return switch (self.address.family) {
+            4 => .{
+                .raw = try std.fmt.bufPrint(
+                    buffer,
+                    "{d}.{d}.{d}.{d}",
+                    .{ bytes[0], bytes[1], bytes[2], bytes[3] },
+                ),
+                .family = .v4,
+            },
+            6 => blk: {
+                const ip = std.Io.net.Ip6Address.Unresolved{
+                    .bytes = bytes,
+                    .interface_name = null,
+                };
+                const text = if (self.address.scope_id == 0)
+                    try std.fmt.bufPrint(buffer, "{f}", .{ip})
+                else
+                    try std.fmt.bufPrint(buffer, "{f}%{d}", .{ ip, self.address.scope_id });
+                break :blk .{
+                    .raw = text,
+                    .family = .v6,
+                };
+            },
+            else => error.InvalidEndpoint,
+        };
+    }
+};
+
+pub const Error = std.mem.Allocator.Error || error{
+    Backpressure,
+    /// An unconnected UDP packet failed; the socket remains usable.
+    DatagramDropped,
+    EndOfStream,
+    InvalidAddressFamily,
+    InvalidOffset,
+    InvalidSocketMode,
+    /// A native operation failed; the corresponding last-error code is available.
+    LibcFailure,
+    MissingDestination,
+    WouldBlock,
+};
+
+pub const SocketOptions = struct {
+    /// Used only for unconnected UDP. Enabling both prefers dual-stack, with IPv4 fallback when IPv6 is unsupported.
+    ipv4: bool = true,
+    ipv6: bool = true,
+    port: u16 = 0,
+    timeout_ms: c_int = 0,
+    buf_size: c_int = 0,
+    reachability: ?io_c.pp_reachability = null,
+    configure: io_c.pp_socket_configure = null,
+    configure_ctx: ?*anyopaque = null,
+};
+
+fn socketProto(endpoint: api.ExtendedEndpoint) io_c.pp_socket_proto {
+    return switch (endpoint.plainSocketType()) {
+        .udp => io_c.PPSocketProtoUDP,
+        .tcp => io_c.PPSocketProtoTCP,
+    };
+}
+
+fn reachabilityNone() io_c.pp_reachability {
+    var reachability = std.mem.zeroes(io_c.pp_reachability);
+    reachability.reachable = false;
+    return reachability;
+}
+
+/// Converts a resolved endpoint; hostnames and named IPv6 zones must be resolved first.
+fn socketAddress(endpoint: api.ExtendedEndpoint) SocketAddressError!SocketAddress {
+    var text = endpoint.address;
+    var scope: u32 = 0;
+    if (std.mem.lastIndexOfScalar(u8, text, '%')) |index| {
+        scope = std.fmt.parseInt(u32, text[index + 1 ..], 10) catch return error.InvalidEndpoint;
+        text = text[0..index];
+    }
+    const parsed = std.Io.net.IpAddress.parse(text, endpoint.proto.port) catch return error.InvalidEndpoint;
+    var result = std.mem.zeroes(SocketAddress);
+    result.port = endpoint.proto.port;
+    switch (parsed) {
+        .ip4 => |value| {
+            if (text.len != endpoint.address.len) return error.InvalidEndpoint;
+            result.family = 4;
+            @memcpy(result.address[0..4], &value.bytes);
+        },
+        .ip6 => |value| {
+            result.family = 6;
+            result.address = value.bytes;
+            result.scope_id = scope;
+        },
+    }
+    return result;
+}
+
+/// Shared readiness wake. Callers serialize access with their I/O lock;
+/// wait() releases that lock while blocking and reacquires it before returning.
+pub const Waiter = struct {
+    pub const Error = error{WaitFailed};
+
+    mux: io_c.pp_mux,
+    pending: usize = 0,
+    pollers: core.Drainer = .{},
+    waking: bool = false,
+    released: bool = false,
+
+    pub fn init() ?Waiter {
+        return .{ .mux = io_c.pp_mux_create(1) orelse return null };
+    }
+
+    pub fn wake(self: *Waiter) void {
+        if (self.pollers.in_flight != 0 and !self.waking) {
+            self.waking = true;
+            _ = io_c.pp_mux_wake(self.mux);
+        }
+    }
+
+    pub fn deinit(self: *Waiter) void {
+        self.wake();
+        self.released = true;
+        self.freeIfReleased();
+    }
+
+    fn freeIfReleased(self: *Waiter) void {
+        if (self.released and self.pending == 0) {
+            io_c.pp_mux_free(self.mux);
+            self.pollers.deinit();
+            self.* = .{ .mux = null };
+        }
+    }
+
+    /// A null descriptor waits only for wake. Returns true for I/O readiness.
+    /// Callers must hold the same protecting lock. A caller joining
+    /// an outstanding wake waits for its original pollers to drain, then returns
+    /// false so the owner can recheck descriptors replaced during that wake.
+    pub fn wait(self: *Waiter, fd: ?io_c.pp_fd, writing: bool, lock: *core.Mutex) Waiter.Error!bool {
+        return self.waitWith(fd, writing, lock, io_c.pp_mux_wait_once);
+    }
+
+    /// The poll function runs without the lock and follows pp_mux_wait_once's return convention.
+    pub fn waitWith(self: *Waiter, fd: ?io_c.pp_fd, writing: bool, lock: *core.Mutex, comptime poll: @TypeOf(io_c.pp_mux_wait_once)) Waiter.Error!bool {
+        self.pending += 1;
+        defer {
+            self.pending -= 1;
+            self.freeIfReleased();
+        }
+        if (self.waking) {
+            // A fresh, unsignalled poller may enter before this caller resumes.
+            // Only wait for the wake to drain, not for all later I/O to finish.
+            while (self.waking) self.pollers.drained.wait(lock);
+            return false;
+        }
+        self.pollers.enter();
+        defer {
+            self.pollers.leaveLocked();
+            // Retries cannot join this cohort and keep its wake signalled.
+            if (self.pollers.in_flight == 0) {
+                _ = io_c.pp_mux_reset_wake(self.mux);
+                self.waking = false;
+            }
+        }
+        lock.unlock();
+        defer lock.lock();
+        const result = poll(fd orelse io_c.pp_fd_invalid(), writing, io_c.pp_mux_wake_descriptor(self.mux));
+        if (result < 0) return error.WaitFailed;
+        return result > 0;
+    }
+};
 
 pub const FileDescriptor = io_c.pp_fd;
 pub const SocketDescriptor = io_c.pp_socket_fd;
-pub const SocketAddress = common.SocketAddress;
-pub const SocketEndpoint = common.SocketEndpoint;
-pub const SocketType = common.SocketType;
-pub const Datagram = common.Datagram;
 
 /// A descriptor includes:
 /// - The `fd` to watch for I/O events.
@@ -217,7 +439,7 @@ pub const SocketWrapper = struct {
         try c_address.init(allocator, endpoint.address);
         defer c_address.deinit();
 
-        const reachability = options.reachability orelse common.reachabilityNone();
+        const reachability = options.reachability orelse reachabilityNone();
         log.writef(.debug, "SocketWrapper: Opening socket, protocol={s}, mode={s}, dual_stack={}", .{
             @tagName(endpoint.plainSocketType()),
             if (unconnected) "unconnected (bind)" else "connected (connect)",
@@ -225,7 +447,7 @@ pub const SocketWrapper = struct {
         });
         const socket = io_c.pp_socket_open(
             c_address.ptr(),
-            common.socketProto(endpoint),
+            socketProto(endpoint),
             endpoint.proto.port,
             &.{
                 .unconnected = unconnected,
@@ -408,7 +630,7 @@ pub const TunWrapper = struct {
     }
 };
 
-pub fn mapReadResult(_: Side, result: c_int, closes_on_empty_read: bool) !?usize {
+fn mapReadResult(_: Side, result: c_int, closes_on_empty_read: bool) !?usize {
     if (result == io_c.PPIOErrorWouldBlock) return error.WouldBlock;
     if (result < 0) return error.LibcFailure;
     if (result == 0) {
@@ -418,7 +640,7 @@ pub fn mapReadResult(_: Side, result: c_int, closes_on_empty_read: bool) !?usize
     return @intCast(result);
 }
 
-pub fn mapWriteResult(_: Side, result: c_int, comptime maps_no_space: bool) !usize {
+fn mapWriteResult(_: Side, result: c_int, comptime maps_no_space: bool) !usize {
     if (result == io_c.PPIOErrorWouldBlock) return error.WouldBlock;
     if (result == io_c.PPIOErrorNoBufs) return error.Backpressure;
     if (maps_no_space and result == io_c.PPIOErrorNoSpace) return error.Backpressure;
@@ -430,8 +652,17 @@ pub fn mapWriteResult(_: Side, result: c_int, comptime maps_no_space: bool) !usi
 /// No thread starts until a receiver is registered. Removal wakes and joins it.
 pub const CallbackTransport = struct {
     pub const Descriptor = DescriptorPair;
-    pub const OnReceive = common.PacketReceiveCallback;
-    pub const WriteResult = common.PacketWriteResult;
+
+    /// Packet callbacks borrow their payload and source until return. Clearing the
+    /// receiver drains delivery before its context can be released.
+    pub const OnReceive = ?*const fn (
+        context: ?*anyopaque,
+        bytes: []const u8,
+        source: ?*const SocketAddress,
+        code: i32,
+    ) bool;
+
+    pub const WriteResult = enum { ok, again, dropped, failed };
 
     allocator: std.mem.Allocator,
     descriptor: Descriptor,
@@ -559,8 +790,14 @@ pub const CallbackTransport = struct {
 };
 
 pub const testing = struct {
-    pub const reachable = common.testing.reachable;
-    pub const reachabilityNone = common.testing.reachabilityNone;
-    pub const socketAddress = common.testing.socketAddress;
+    pub fn reachable(value: bool) ReachabilityInfo {
+        var result = std.mem.zeroes(ReachabilityInfo);
+        result.reachable = value;
+        return result;
+    }
+    pub const mapReadResult = io_mod.mapReadResult;
+    pub const mapWriteResult = io_mod.mapWriteResult;
     pub const datagramError = SocketWrapper.datagramError;
+    pub const reachabilityNone = io_mod.reachabilityNone;
+    pub const socketAddress = io_mod.socketAddress;
 };
