@@ -58,7 +58,9 @@ static bool local_is_connect_pending(void);
 static int local_close_fd(pp_socket_fd fd);
 static int local_recv_fd(pp_socket_fd fd, void *dst, size_t dst_len);
 static int local_send_fd(pp_socket_fd fd, const void *src, size_t src_len);
+#if !PARTOUT_WINDOWS
 static int local_select_nfds(pp_socket_fd fd);
+#endif
 static bool local_init_socket(pp_socket sock);
 static void local_cleanup_socket(pp_socket sock);
 static pp_fd local_invalid_watch_fd(void);
@@ -581,7 +583,13 @@ int local_connect_with_timeout(pp_socket_fd fd,
         tv.tv_usec = (timeout_ms % 1000) * 1000;
 
         // Wait until timeout
+#if PARTOUT_WINDOWS
+        /* Winsock reports failed connects in exceptfds. Both paths use SO_ERROR below. */
+        fd_set failed = wfds;
+        ret = select(0, NULL, &wfds, &failed, &tv);
+#else
         ret = select(local_select_nfds(fd), NULL, &wfds, NULL, &tv);
+#endif
         if (ret == 0) {
             local_set_timeout_error();
             return -2;  // Timeout

@@ -118,3 +118,29 @@ test "Winsock UDP port unreachable drops one datagram without failing the shared
     Native.WSASetLastError(io_c.WSAENOTSOCK);
     try std.testing.expect(classify(false) == error.LibcFailure);
 }
+
+test "Winsock reports a refused TCP connection instead of timing out" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const ws = std.os.windows.ws2_32;
+    const Native = struct {
+        extern "ws2_32" fn socket(af: c_int, kind: c_int, protocol: c_int) callconv(.winapi) usize;
+        extern "ws2_32" fn bind(fd: usize, address: *const ws.sockaddr.in, len: c_int) callconv(.winapi) c_int;
+        extern "ws2_32" fn getsockname(fd: usize, address: *ws.sockaddr.in, len: *c_int) callconv(.winapi) c_int;
+        extern "ws2_32" fn closesocket(fd: usize) callconv(.winapi) c_int;
+    };
+    // Reserve an ephemeral loopback port without listening. No other process can accept.
+    try std.testing.expectEqual(@as(c_int, 0), io_c.pp_io_init());
+    const fd = Native.socket(ws.AF.INET, ws.SOCK.STREAM, ws.IPPROTO.TCP);
+    if (fd == std.math.maxInt(usize)) return error.SocketFailed;
+    defer _ = Native.closesocket(fd);
+    var address = ws.sockaddr.in{ .addr = std.mem.nativeToBig(u32, 0x7f000001), .port = 0 };
+    var len: c_int = @sizeOf(ws.sockaddr.in);
+    try std.testing.expectEqual(@as(c_int, 0), Native.bind(fd, &address, len));
+    try std.testing.expectEqual(@as(c_int, 0), Native.getsockname(fd, &address, &len));
+    const port = std.mem.bigToNative(u16, address.port);
+    if (io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoTCP, port, &.{ .timeout_ms = 5000 })) |client| {
+        io_c.pp_socket_free(client);
+        return error.UnexpectedConnection;
+    }
+    try std.testing.expectEqual(@as(c_int, io_c.WSAECONNREFUSED), io_c.pp_socket_last_error_binding());
+}
