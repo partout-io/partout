@@ -371,9 +371,7 @@ pub const PassiveIO = struct {
                 .tun => c.WG_IO_AGAIN,
             } };
         self.writes.unlock();
-        if (result.status == c.WG_IO_AGAIN) {
-            result.status = if (callback_transport != null) self.waitForWrite(tag) else self.waitForTun();
-        }
+        if (result.status == c.WG_IO_AGAIN) result.status = self.waitForRetry();
         if (result.fatal) self.fail();
         return self.completeRequest(request, result);
     }
@@ -398,17 +396,7 @@ pub const PassiveIO = struct {
         return result;
     }
 
-    fn waitForWrite(self: *PassiveIO, tag: net.Side) i32 {
-        self.lock.lock();
-        defer self.lock.unlock();
-        while (!self.closed) {
-            const current = self.sideFor(tag).transport orelse break;
-            if (!current.waitForWrite(&self.lock, &self.ready)) break;
-        }
-        return if (self.closed) c.WG_IO_CLOSED else c.WG_IO_AGAIN;
-    }
-
-    fn waitForTun(self: *PassiveIO) i32 {
+    fn waitForRetry(self: *PassiveIO) i32 {
         self.lock.lock();
         defer self.lock.unlock();
         if (!self.closed)
