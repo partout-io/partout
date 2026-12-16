@@ -163,3 +163,54 @@ test "portable socket configuration receives the descriptor and optional reachab
     defer io_c.pp_socket_free(socket);
     try std.testing.expectEqual(io_c.pp_socket_get_fd(socket), probe.fd orelse return error.MissingDescriptor);
 }
+
+test "Windows dual-stack UDP never sends on an unpinned family after a partial bind" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const Native = struct {
+        extern fn test_pin_loopback(ctx: ?*anyopaque, fd: io_c.pp_socket_fd, info: [*c]const io_c.pp_reachability) callconv(.c) bool;
+    };
+    const v4 = io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoUDP, 0, &.{ .unconnected = true }) orelse return error.SocketFailed;
+    defer io_c.pp_socket_free(v4);
+    const v6 = io_c.pp_socket_open("::1", io_c.PPSocketProtoUDP, 0, &.{ .unconnected = true }) orelse return error.SocketFailed;
+    defer io_c.pp_socket_free(v6);
+    var ipv4: io.SocketAddress = undefined;
+    var ipv6: io.SocketAddress = undefined;
+    try std.testing.expect(io_c.pp_socket_get_address(v4, &ipv4));
+    try std.testing.expect(io_c.pp_socket_get_address(v6, &ipv6));
+    var mapped = std.mem.zeroes(io.SocketAddress);
+    mapped.family = 6;
+    mapped.port = ipv4.port;
+    mapped.address[10] = 0xff;
+    mapped.address[11] = 0xff;
+    @memcpy(mapped.address[12..], ipv4.address[0..4]);
+
+    for ([_]c_uint{ 0, 1, 2, 3 }) |mask| {
+        var pins = mask;
+        const socket = io_c.pp_socket_open("::", io_c.PPSocketProtoUDP, 0, &.{
+            .unconnected = true,
+            .dual_stack = true,
+            .configure = Native.test_pin_loopback,
+            .configure_ctx = &pins,
+        }) orelse return error.SocketFailed;
+        defer io_c.pp_socket_free(socket);
+        // Retry both peers after a drop to verify the shared socket remains usable.
+        for ([_]io.SocketAddress{ ipv6, ipv4, mapped, ipv6, ipv4 }) |destination| {
+            const is_v6 = std.meta.eql(destination, ipv6);
+            const receiver = if (is_v6) v6 else v4;
+            const size = io_c.pp_socket_write(socket, "x", 1, &destination);
+            var buffer: [1]u8 = undefined;
+            var sender: io.SocketAddress = undefined;
+            if ((is_v6 and mask == 1) or (!is_v6 and mask == 2)) {
+                const code = io_c.pp_socket_last_error_binding();
+                const err = source.net_io_posix.testing.datagramError(true);
+                try std.testing.expectEqual(@as(c_int, -1), size);
+                try std.testing.expectEqual(@as(c_int, io_c.WSAEAFNOSUPPORT), code);
+                try std.testing.expect(err == error.DatagramDropped);
+                try std.testing.expectEqual(io_c.PPIOErrorWouldBlock, io_c.pp_socket_read(receiver, &buffer, 1, &sender));
+                continue;
+            }
+            try std.testing.expectEqual(@as(c_int, 1), size);
+            try std.testing.expectEqual(@as(c_int, 1), try receiveC(receiver, &buffer, &sender));
+        }
+    }
+}
