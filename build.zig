@@ -85,7 +85,6 @@ const BuildConfig = struct {
     libc_installation: ?std.zig.LibCInstallation,
     apple_sdk_path: ?[]const u8,
     vendors: Vendors,
-    winrt: bool,
     wintun: bool,
     wintun_include: ?[]const u8,
     openvpn: bool,
@@ -186,7 +185,6 @@ pub fn build(b: *std.Build) void {
         .libc_installation = parseLibCInstallation(b, target, libc_file),
         .apple_sdk_path = apple_sdk_path,
         .vendors = vendors,
-        .winrt = use_winrt,
         .wintun = use_wintun,
         .wintun_include = wintun_include,
         .openvpn = use_openvpn,
@@ -487,7 +485,6 @@ fn configureCHeadersAndMacros(
         addCMacro(consumer, "PARTOUT_CRYPTO_MBEDTLS", "1");
     }
     addCMacro(consumer, "PARTOUT_OPENVPN", if (config.openvpn) "1" else "0");
-    addCMacro(consumer, "PARTOUT_WINRT", if (config.winrt) "1" else "0");
     addCMacro(consumer, "PARTOUT_WINTUN", if (config.wintun) "1" else "0");
     addCMacro(consumer, "PARTOUT_WIREGUARD", if (config.wireguard) "1" else "0");
     addCMacro(

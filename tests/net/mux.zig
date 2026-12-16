@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
+const builtin = @import("builtin");
 const std = @import("std");
 
 const source = @import("source");
@@ -36,8 +37,8 @@ test "mux wait supports polling and timer timeouts" {
     try std.testing.expectEqual(@as(c_int, 0), io_c.pp_mux_wait(mux, 0, &code));
 }
 
-test "Wintun socket hooks consume readiness and restore paused reads" {
-    if (!source.wintun_enabled) return error.SkipZigTest;
+test "Windows mux handles paused reads and services LINK and TUN alongside actor wakes" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
     const server = io_c.pp_socket_open("127.0.0.1", io_c.PPSocketProtoUDP, 0, &.{ .unconnected = true }) orelse return error.SocketFailed;
     defer io_c.pp_socket_free(server);
     var server_address: io_c.pp_socket_address = undefined;
@@ -124,13 +125,18 @@ test "Wintun socket hooks consume readiness and restore paused reads" {
     for (0..8) |_| {
         try std.testing.expectEqual(@as(c_int, 1), io_c.pp_socket_write(server, "x", 1, &client_address));
     }
-    for (0..4) |i| {
+    for (0..8) |i| {
         // Ensure LINK is signaled before making TUN ready; no timing assumptions.
         try std.testing.expectEqual(@as(u32, 0), Native.WaitForSingleObject(fd, 1000));
         try std.testing.expect(io_c.pp_mux_wake(tun));
-        try std.testing.expectEqual(@as(c_int, 2), io_c.pp_mux_wait(mux, 1000, null));
+        // Repeat with a busy mailbox. Each wait must still service both devices.
+        const wake = i >= 4;
+        if (wake) try std.testing.expect(io_c.pp_mux_wake(mux));
+        const expected: c_int = if (wake) 3 else 2;
+        try std.testing.expectEqual(expected, io_c.pp_mux_wait(mux, 1000, null));
         try std.testing.expectEqual(@as(usize, 4) + i, probe.reads);
         try std.testing.expectEqual(@as(usize, 2) + i, probe.tun_reads);
         try std.testing.expect(!probe.failed);
     }
+    try std.testing.expectEqual(@as(c_int, 0), io_c.pp_mux_wait(mux, 0, null));
 }
