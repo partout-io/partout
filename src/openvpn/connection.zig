@@ -203,11 +203,12 @@ const OpenVPNConnection = struct {
         return .{
             .ptr = self,
             .vtable = &openvpn_connection_vtable,
+            .endpoints = self.endpoints,
+            .daemon_io = .{ .looper = .{
+                .submit_packets = submitPacketsCallback,
+                .io_failed = ioFailedCallback,
+            } },
         };
-    }
-
-    fn allEndpoints(self: *const OpenVPNConnection) []const api.ExtendedEndpoint {
-        return self.endpoints;
     }
 
     fn start(
@@ -474,11 +475,6 @@ fn sessionDataCount(ctx: ?*anyopaque, data_count: api.DataCount) void {
 
 // MARK: - Connection callbacks
 
-fn allEndpoints(ptr: *anyopaque) ?[]const api.ExtendedEndpoint {
-    const self: *OpenVPNConnection = @ptrCast(@alignCast(ptr));
-    return self.allEndpoints();
-}
-
 fn start(
     ptr: *anyopaque,
     remote: net.RemoteDescriptor,
@@ -497,7 +493,7 @@ fn stop(ptr: *anyopaque) void {
     self.stop();
 }
 
-fn submitPackets(
+fn submitPacketsCallback(
     ptr: *anyopaque,
     side: net.Side,
     packets: net.Packets,
@@ -517,7 +513,7 @@ fn isPeerSource(source: net.SocketAddress, peer: net.SocketAddress) bool {
     return std.mem.eql(u8, source.address[0..size], peer.address[0..size]);
 }
 
-fn ioFailed(
+fn ioFailedCallback(
     ptr: *anyopaque,
     side: net.Side,
     failure: net.Failure,
@@ -544,12 +540,10 @@ fn destroy(ptr: *anyopaque) void {
 // MARK: - Vtables
 
 const openvpn_connection_vtable = net.Connection.VTable{
-    .endpoints = allEndpoints,
     .start = start,
     .shutdown = shutdown,
     .stop = stop,
-    .submit_packets = submitPackets,
-    .io_failed = ioFailed,
+    .refresh = .restart,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,

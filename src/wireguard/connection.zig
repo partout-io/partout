@@ -123,7 +123,8 @@ const WireGuardConnection = struct {
         return .{
             .ptr = self,
             .vtable = &wireguard_connection_vtable,
-            .daemon_io = .none,
+            .endpoints = null,
+            .daemon_io = .{ .none = commitCallback },
         };
     }
 
@@ -425,7 +426,7 @@ fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.
     return self.start();
 }
 
-fn commit(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartError!void {
+fn commitCallback(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartError!void {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.commit(descriptor);
 }
@@ -437,13 +438,16 @@ fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: net.TunDescriptor) net.
 
 const wireguard_connection_vtable = net.Connection.VTable{
     .start = start,
-    .commit = commit,
-    .rebind = rebind,
+    .shutdown = shutdown,
+    .refresh = .{ .rebind = rebind },
     .stop = stop,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,
 };
+
+// WireGuard has no exit notification. The adapter closes its I/O in stop.
+fn shutdown(_: *anyopaque, _: net.Connection.ShutdownReason) void {}
 
 fn stop(ptr: *anyopaque) void {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));

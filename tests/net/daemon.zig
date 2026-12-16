@@ -24,21 +24,18 @@ const ConnectionGate = daemon_helpers.ConnectionGate;
 
 test "daemon terminates and cancels after terminal looper failure" {
     const Factory = struct {
-        const endpoint_list = [_]api.ExtendedEndpoint{
-            api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?,
-        };
-
-        fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-            return &endpoint_list;
-        }
-
         fn create(
             ptr: ?*anyopaque,
             _: std.mem.Allocator,
             _: net.ConnectionModule,
             _: net.Sandbox,
         ) net.ConnectionCreateError!net.Connection {
-            return .{ .ptr = ptr.?, .vtable = &vtable, .daemon_io = .none };
+            return .{
+                .ptr = ptr.?,
+                .vtable = &vtable,
+                .endpoints = null,
+                .daemon_io = .{ .none = discardTun },
+            };
         }
 
         fn terminate(raw: *anyopaque) void {
@@ -50,7 +47,6 @@ test "daemon terminates and cancels after terminal looper failure" {
 
         const vtable = blk: {
             var value = FailingStartConnection.vtable;
-            value.endpoints = endpoints;
             value.better_path = terminate;
             break :blk value;
         };
@@ -186,25 +182,25 @@ test "daemon dispatches controls to actor and owns queued establishment metadata
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             self.destroyed = true;
         }
+        const endpoint_list = [_]api.ExtendedEndpoint{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?};
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
             self.looper = @ptrCast(@alignCast(sb.writer.?.ptr));
             self.profile = sb.profile;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
-        }
-        fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-            const list = struct {
-                const value = [_]api.ExtendedEndpoint{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?};
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = &endpoint_list,
+                .daemon_io = .{ .looper = test_looper },
             };
-            return &list.value;
         }
         const implementation = net.ConnectionImplementation.VTable{
             .module_type = FailingStartConnection.moduleType,
             .create_connection = create,
         };
         const vtable = net.Connection.VTable{
-            .endpoints = endpoints,
+            .refresh = .restart,
             .start = start,
             .shutdown = shutdown,
             .stop = stop,
@@ -396,16 +392,17 @@ test "daemon owns the profile and rolls back connection startup allocations" {
         destroy_count: usize = 0,
         writer: ?net.ConnectionWriter = null,
         profile: ?*const api.Profile = null,
-        const endpoint_list = [_]api.ExtendedEndpoint{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?};
-        fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-            return &endpoint_list;
-        }
         fn create(ptr: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(ptr.?));
             self.create_count += 1;
             self.writer = sb.writer;
             self.profile = sb.profile;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .none };
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = null,
+                .daemon_io = .{ .none = discardTun },
+            };
         }
         fn destroy(ptr: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(ptr));
@@ -413,7 +410,6 @@ test "daemon owns the profile and rolls back connection startup allocations" {
         }
         const vtable = blk: {
             var value = FailingStartConnection.vtable;
-            value.endpoints = endpoints;
             value.destroy = destroy;
             break :blk value;
         };
@@ -479,6 +475,18 @@ test "daemon owns the profile and rolls back connection startup allocations" {
     return error.TestUnexpectedResult;
 }
 
+fn discardTun(_: *anyopaque, tun: io.TunDescriptor) net.ConnectionStartError!void {
+    tun.cleanup();
+}
+
+fn pauseReads(_: *anyopaque, _: io.Side, _: io.Packets, _: ?[]const io.SocketAddress) io.ReadAction {
+    return .pause;
+}
+
+fn ignoreFailure(_: *anyopaque, _: io.Side, _: io.Failure) void {}
+
+const test_looper = net.Connection.LooperCallbacks{ .submit_packets = pauseReads, .io_failed = ignoreFailure };
+
 const FailingStartConnection = struct {
     terminal_daemon: ?*Daemon = null,
     start_count: usize = 0,
@@ -504,6 +512,8 @@ const FailingStartConnection = struct {
         return .{
             .ptr = self,
             .vtable = &vtable,
+            .endpoints = null,
+            .daemon_io = .{ .looper = test_looper },
         };
     }
 
@@ -521,8 +531,12 @@ const FailingStartConnection = struct {
 
     fn destroy(_: *anyopaque) void {}
 
+    fn shutdown(_: *anyopaque, _: net.Connection.ShutdownReason) void {}
+
     const vtable = net.Connection.VTable{
         .start = start,
+        .shutdown = shutdown,
+        .refresh = .restart,
         .stop = stop,
         .network_change = networkChange,
         .better_path = betterPath,
@@ -560,7 +574,12 @@ test "daemon defers reporting with owned payloads and permits reentrant stop" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .none };
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = null,
+                .daemon_io = .{ .none = discardTun },
+            };
         }
         fn betterPath(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -586,13 +605,8 @@ test "daemon defers reporting with owned payloads and permits reentrant stop" {
             sink.emit(.{ .set_env = .{ .key = "OpenVPN.serverConfiguration", .value = null } });
             sink.emit(.stopped);
         }
-        const endpoint_list = [_]api.ExtendedEndpoint{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?};
-        fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-            return &endpoint_list;
-        }
         const vtable = blk: {
             var value = FailingStartConnection.vtable;
-            value.endpoints = endpoints;
             value.better_path = betterPath;
             value.stop = stop;
             break :blk value;
@@ -707,16 +721,20 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         commit_count: usize = 0,
         commit_error: ?net.ConnectionStartError = null,
         rebind_count: usize = 0,
-        fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            return &self.endpoint_list;
-        }
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.endpoint_list = .{ self.endpoint, self.endpoint, self.endpoint, self.endpoint };
             self.events = sb.events;
             self.profile = sb.profile;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = self.daemon_io };
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = &self.endpoint_list,
+                .daemon_io = switch (self.daemon_io) {
+                    .none => .{ .none = commit },
+                    .looper => .{ .looper = test_looper },
+                },
+            };
         }
         fn start(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -811,10 +829,8 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         }
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
-            table.endpoints = endpoints;
             table.start = start;
-            table.commit = commit;
-            table.rebind = rebind;
+            table.refresh = .{ .rebind = rebind };
             table.better_path = betterPath;
             table.network_change = networkChange;
             table.stop = stop;
@@ -961,15 +977,17 @@ test "looper owns TUN across startup and rebind replacement" {
             self.events = sb.events;
             self.profile = sb.profile;
             self.allocator = allocator;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = null,
+                .daemon_io = .{ .looper = test_looper },
+            };
         }
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const info = api.TunnelRemoteInfoWrapper{ .profile = self.profile.* };
             return .{ .established = .{ .info = info.clone(self.allocator) catch return error.OutOfMemory } };
-        }
-        fn commit(_: *anyopaque, _: io.TunDescriptor) net.ConnectionStartError!void {
-            @panic("looper-owned TUN must not be committed to the connection");
         }
         fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: io.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -994,8 +1012,7 @@ test "looper owns TUN across startup and rebind replacement" {
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
             table.start = start;
-            table.commit = commit;
-            table.rebind = rebind;
+            table.refresh = .{ .rebind = rebind };
             table.better_path = betterPath;
             break :blk table;
         };
@@ -1052,7 +1069,12 @@ test "needs_rebind restarts sessions without reporting a failure" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
-            return .{ .ptr = raw.?, .vtable = &vtable, .daemon_io = .none };
+            return .{
+                .ptr = raw.?,
+                .vtable = &vtable,
+                .endpoints = null,
+                .daemon_io = .{ .none = discardTun },
+            };
         }
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -1155,14 +1177,16 @@ test "looper releases the link on failed start or rebind" {
             api.ExtendedEndpoint.init("127.0.0.1", .init(.udp, 1195)).?,
         };
 
-        fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-            return &endpoint_list;
-        }
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
             self.profile = sb.profile;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = &endpoint_list,
+                .daemon_io = .{ .looper = test_looper },
+            };
         }
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -1197,9 +1221,8 @@ test "looper releases the link on failed start or rebind" {
         }
         const vtable = blk: {
             var value = FailingStartConnection.vtable;
-            value.endpoints = endpoints;
             value.start = start;
-            value.rebind = rebind;
+            value.refresh = .{ .rebind = rebind };
             value.better_path = betterPath;
             break :blk value;
         };
@@ -1267,19 +1290,19 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
         fn onActor(self: *@This()) void {
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
         }
+        const endpoint_list = [_]api.ExtendedEndpoint{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?};
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.onActor();
             self.writer = sb.writer.?;
             self.timer = .{};
             _ = self.created.fetchAdd(1, .release);
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
-        }
-        fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-            const list = struct {
-                const value = [_]api.ExtendedEndpoint{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?};
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .endpoints = &endpoint_list,
+                .daemon_io = .{ .looper = .{ .submit_packets = submit, .io_failed = ignoreFailure } },
             };
-            return &list.value;
         }
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -1365,9 +1388,7 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
         }
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
-            table.endpoints = endpoints;
             table.start = start;
-            table.submit_packets = submit;
             table.better_path = terminate;
             table.shutdown = shutdown;
             table.stop = stop;
@@ -1828,10 +1849,6 @@ test "worker preserves loop progress and rejects stale preparation results" {
             if (first and self.fail_first) return error.LinkNotActive;
             return test_helpers.pipeDescriptor(self);
         }
-        fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            return self.source_endpoints;
-        }
         fn create(raw: ?*anyopaque, allocator: std.mem.Allocator, _: net.ConnectionModule, _: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             const list = try allocator.alloc(api.ExtendedEndpoint, 2);
@@ -1841,7 +1858,12 @@ test "worker preserves loop progress and rejects stale preparation results" {
             list[1] = try api.ExtendedEndpoint.init("127.0.0.1", .init(.udp, 1195)).?.clone(allocator);
             self.source_endpoints = list;
             self.allocator = allocator;
-            return .{ .ptr = self, .vtable = &connection_vtable, .daemon_io = .looper };
+            return .{
+                .ptr = self,
+                .vtable = &connection_vtable,
+                .endpoints = list,
+                .daemon_io = .{ .looper = test_looper },
+            };
         }
         fn destroy(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -1876,7 +1898,6 @@ test "worker preserves loop progress and rejects stale preparation results" {
         }
         const connection_vtable = blk: {
             var table = FailingStartConnection.vtable;
-            table.endpoints = endpoints;
             table.start = start;
             table.destroy = destroy;
             break :blk table;
@@ -2043,7 +2064,12 @@ test "daemon yields to timers between mailbox batches on every platform" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.writer = sb.writer.?;
-            return .{ .ptr = &self.connection, .vtable = &vtable, .daemon_io = .none };
+            return .{
+                .ptr = &self.connection,
+                .vtable = &vtable,
+                .endpoints = null,
+                .daemon_io = .{ .none = discardTun },
+            };
         }
 
         fn betterPath(raw: *anyopaque) void {

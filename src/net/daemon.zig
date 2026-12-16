@@ -825,7 +825,7 @@ const ConnectionDaemon = struct {
             .connecting, .connected => {},
             else => return,
         }
-        const settings = if (connection.vtable.rebind != null) info else null;
+        const settings = if (connection.vtable.refresh == .rebind) info else null;
         const replacement = settings orelse {
             log.write(.info, "Refresh LINK with a graceful session restart");
             try self.stopConnection(0, .rebind);
@@ -1246,7 +1246,7 @@ const ConnectionDaemon = struct {
                 self.daemon.allocator,
                 self.resolver,
                 self.factory,
-                connection.endpoints(),
+                connection.endpoints,
                 .{
                     .context = self,
                     .call = onConnectionPrepared,

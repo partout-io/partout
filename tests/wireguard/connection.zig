@@ -1105,7 +1105,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     });
     var destroyed = false;
     defer if (!destroyed) created.destroy();
-    try std.testing.expectEqual(.none, created.daemon_io);
+    try std.testing.expect(created.daemon_io == .none);
     connection.testing.setTemporaryShutdownRetryDelayMs(created, 1);
     const remote = conn.RemoteDescriptor{};
     try expectEstablished(try created.start(remote));

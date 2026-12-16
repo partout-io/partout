@@ -176,17 +176,20 @@ pub const RemoteDescriptor = struct {
 /// may be started and stopped multiple times, and it emits
 /// events through callbacks.
 pub const Connection = struct {
-    ptr: *anyopaque,
-    vtable: *const VTable,
-    /// Selects the daemon's responsibility for socket creation and packet I/O.
-    daemon_io: DaemonIO = .looper,
-
     pub const DaemonIO = enum {
         /// The connection/backend creates sockets and performs all packet I/O.
         /// The daemon creates TUN when required and transfers it through commit().
         none,
         /// The daemon creates sockets and TUN; the looper owns their lifetime and I/O.
         looper,
+    };
+
+    /// Takes TUN ownership on entry, including on failure.
+    pub const Commit = *const fn (*anyopaque, io.TunDescriptor) StartError!void;
+    pub const LooperCallbacks = struct {
+        /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
+        submit_packets: *const fn (*anyopaque, io.Side, io.Packets, ?[]const io.SocketAddress) io.ReadAction,
+        io_failed: *const fn (*anyopaque, io.Side, io.Failure) void,
     };
 
     pub const StartResult = union(enum) {
@@ -209,49 +212,22 @@ pub const Connection = struct {
     pub const Events = events_mod.ConnectionEvents;
 
     pub const VTable = struct {
-        /// Null selects an unconnected UDP socket and skips endpoint resolution.
-        endpoints: *const fn (*anyopaque) ?[]const api.ExtendedEndpoint = struct {
-            fn call(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-                return null;
-            }
-        }.call,
         /// Return established instead of emitting Events.established when startup
         /// completes synchronously; its info ownership transfers to the caller.
-        start: *const fn (*anyopaque, RemoteDescriptor) StartError!StartResult = struct {
-            fn call(_: *anyopaque, _: RemoteDescriptor) StartError!StartResult {
-                return .failed;
-            }
-        }.call,
-        /// Commits TUN after synchronous establishment or the established event.
-        /// Takes TUN ownership on entry, including on failure. The daemon calls
-        /// this only in none mode.
-        commit: *const fn (*anyopaque, io.TunDescriptor) StartError!void = struct {
-            fn call(_: *anyopaque, tun: io.TunDescriptor) StartError!void {
-                var owned = tun;
-                owned.cleanup();
-            }
-        }.call,
-        /// Replaces the link and TUN, retaining session state.
-        /// Null requests a graceful session restart instead of an in-place rebind.
-        /// In none mode, takes TUN ownership on entry, including on failure.
-        /// In looper mode, both descriptors are borrowed.
-        rebind: ?*const fn (*anyopaque, RemoteDescriptor, io.TunDescriptor) StartError!bool = null,
-        /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
-        submit_packets: *const fn (*anyopaque, io.Side, io.Packets, ?[]const io.SocketAddress) io.ReadAction = struct {
-            fn call(_: *anyopaque, _: io.Side, _: io.Packets, _: ?[]const io.SocketAddress) io.ReadAction {
-                return .pause;
-            }
-        }.call,
-        io_failed: *const fn (*anyopaque, io.Side, io.Failure) void = struct {
-            fn call(_: *anyopaque, _: io.Side, _: io.Failure) void {}
-        }.call,
+        start: *const fn (*anyopaque, RemoteDescriptor) StartError!StartResult,
+        refresh: union(enum) {
+            /// Shut down gracefully and establish a new session.
+            restart,
+            /// Retain the session and replace the link and TUN.
+            /// Takes TUN ownership on entry, including on failure, except in
+            /// looper mode where both descriptors are borrowed.
+            rebind: *const fn (*anyopaque, RemoteDescriptor, io.TunDescriptor) StartError!bool,
+        },
 
         /// Quiesces protocol activity and sends a best-effort exit notification
         /// while I/O is attached. Carries the owner's reason so finalization
         /// can preserve state needed for a retry. Does not release connection state.
-        shutdown: *const fn (*anyopaque, ShutdownReason) void = struct {
-            fn call(_: *anyopaque, _: ShutdownReason) void {}
-        }.call,
+        shutdown: *const fn (*anyopaque, ShutdownReason) void,
         stop: *const fn (*anyopaque) void,
 
         /// A refresh pauses link submissions and receives a replacement through
@@ -262,10 +238,6 @@ pub const Connection = struct {
         destroy: *const fn (*anyopaque) void,
     };
 
-    pub fn endpoints(self: Connection) ?[]const api.ExtendedEndpoint {
-        return self.vtable.endpoints(self.ptr);
-    }
-
     pub fn start(
         self: Connection,
         remote: RemoteDescriptor,
@@ -274,12 +246,14 @@ pub const Connection = struct {
     }
 
     pub fn commit(self: Connection, tun: io.TunDescriptor) StartError!void {
-        return self.vtable.commit(self.ptr, tun);
+        switch (self.daemon_io) {
+            .none => |takeTun| try takeTun(self.ptr, tun),
+            .looper => unreachable,
+        }
     }
 
     pub fn rebind(self: Connection, remote: RemoteDescriptor, tun: io.TunDescriptor) StartError!bool {
-        const callback = self.vtable.rebind orelse return false;
-        return callback(self.ptr, remote, tun);
+        return self.vtable.refresh.rebind(self.ptr, remote, tun);
     }
 
     pub fn shutdown(self: Connection, reason: ShutdownReason) void {
@@ -298,7 +272,7 @@ pub const Connection = struct {
         packets: io.Packets,
         sources: ?[]const io.SocketAddress,
     ) io.ReadAction {
-        return self.vtable.submit_packets(self.ptr, side, packets, sources);
+        return self.daemon_io.looper.submit_packets(self.ptr, side, packets, sources);
     }
 
     pub fn ioFailed(
@@ -306,7 +280,7 @@ pub const Connection = struct {
         side: io.Side,
         failure: io.Failure,
     ) void {
-        self.vtable.io_failed(self.ptr, side, failure);
+        self.daemon_io.looper.io_failed(self.ptr, side, failure);
     }
 
     pub fn networkChange(
@@ -323,4 +297,15 @@ pub const Connection = struct {
     pub fn destroy(self: Connection) void {
         self.vtable.destroy(self.ptr);
     }
+
+    ptr: *anyopaque,
+    vtable: *const VTable,
+    /// Selects the daemon's responsibility for socket creation and packet I/O.
+    daemon_io: union(DaemonIO) {
+        none: Commit,
+        looper: LooperCallbacks,
+    },
+
+    /// Borrowed for the connection lifetime. Null selects unconnected UDP.
+    endpoints: ?[]const api.ExtendedEndpoint,
 };
