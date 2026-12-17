@@ -1336,8 +1336,8 @@ const ConnectionDaemon = struct {
 
     fn submitConnectionRequest(self: *ConnectionDaemon, action: ConnectionAction) !void {
         const connection = self.connection orelse @panic("submitConnectionRequest but no connection");
-        var owned = try action.clone(self.daemon.allocator);
-        errdefer owned.deinit(self.daemon.allocator);
+        var owned_action = try action.clone(self.daemon.allocator);
+        errdefer owned_action.deinit(self.daemon.allocator);
 
         const request_id = self.next_conn_request;
         self.next_conn_request += 1;
@@ -1350,7 +1350,7 @@ const ConnectionDaemon = struct {
             // Connections without daemon-owned I/O need no blocking preparation.
             try self.schedule(.{ .setupConnection = .{
                 .request_id = request_id,
-                .action = owned,
+                .action = owned_action,
                 .remote = .{},
             } });
             return;
@@ -1362,7 +1362,7 @@ const ConnectionDaemon = struct {
         const options = self.daemon.options.connection_options;
         try worker.submit(.{
             .request_id = request_id,
-            .action = owned,
+            .action = owned_action,
             .local_port = connection.local_port,
             .reachability = self.factory.currentReachability(),
             .connect_udp = options.connect_udp,
