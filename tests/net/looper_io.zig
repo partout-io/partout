@@ -422,8 +422,8 @@ test "initialization and owned read attachment roll back allocation failures" {
 
 test "failed copied batches preserve already queued writes" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
-    // Each packet owns its copied payload and queue node.
-    for (0..4) |successful_allocations| {
+    const batch = [_]io.Packet{ "one", "two" };
+    for (0..batch.len) |successful_allocations| {
         const fds = try pipe();
         defer closePipe(fds);
         const wake = try test_helpers.Mux.init();
@@ -437,7 +437,7 @@ test "failed copied batches preserve already queued writes" {
         try loop.attach(.{ .pair = try mock.pair() });
         try loop.write(&.{"head"}, .tun, null);
         failing.fail_index = failing.alloc_index + successful_allocations;
-        try std.testing.expectError(error.OutOfMemory, loop.write(&.{ "one", "two" }, .tun, null));
+        try std.testing.expectError(error.OutOfMemory, loop.write(&batch, .tun, null));
         failing.fail_index = std.math.maxInt(usize);
         try std.testing.expect(try test_helpers.poll(loop, 0));
         try std.testing.expectEqual(@as(usize, 1), mock.writes);

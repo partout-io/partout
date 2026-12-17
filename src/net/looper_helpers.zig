@@ -86,11 +86,29 @@ pub const PendingWrite = struct {
     offset: usize,
 };
 
-/// A node in `WriteQueue`.
+/// One aligned allocation holds the node followed by its packet bytes.
 const WriteNode = struct {
-    address: ?io.SocketAddress = null,
-    data: []u8,
+    address: ?io.SocketAddress,
+    allocation_len: usize,
     next: ?*WriteNode = null,
+
+    fn create(allocator: std.mem.Allocator, packet: io.Packet, address: ?io.SocketAddress) std.mem.Allocator.Error!*WriteNode {
+        const size = std.math.add(usize, @sizeOf(WriteNode), packet.len) catch return error.OutOfMemory;
+        const bytes = try allocator.alignedAlloc(u8, .of(WriteNode), size);
+        const node: *WriteNode = @ptrCast(bytes.ptr);
+        node.* = .{ .address = address, .allocation_len = size };
+        @memcpy(bytes[@sizeOf(WriteNode)..], packet);
+        return node;
+    }
+
+    fn allocation(self: *WriteNode) []align(@alignOf(WriteNode)) u8 {
+        const bytes: [*]align(@alignOf(WriteNode)) u8 = @ptrCast(self);
+        return bytes[0..self.allocation_len];
+    }
+
+    fn data(self: *WriteNode) []const u8 {
+        return self.allocation()[@sizeOf(WriteNode)..];
+    }
 };
 
 /// Owned FIFO of packet buffers with partial consumption of the head packet.
@@ -121,11 +139,7 @@ pub const WriteQueue = struct {
         errdefer destroyList(self.allocator, batch.takeAll());
 
         for (packets) |packet| {
-            const copy = try self.allocator.dupe(u8, packet);
-            errdefer self.allocator.free(copy);
-            const node = try self.allocator.create(WriteNode);
-            node.* = .{ .data = copy, .address = destination };
-            batch.append(node);
+            batch.append(try WriteNode.create(self.allocator, packet, destination));
         }
         self.packets.appendQueue(&batch);
     }
@@ -134,7 +148,7 @@ pub const WriteQueue = struct {
     pub fn pending(self: *const WriteQueue) ?PendingWrite {
         const first = self.packets.head orelse return null;
         return .{
-            .data = first.data,
+            .data = first.data(),
             .address = first.address,
             .offset = self.offset,
         };
@@ -146,7 +160,7 @@ pub const WriteQueue = struct {
             log.writeAndFailDebug("Ignoring advance on an empty WriteQueue");
             return true;
         };
-        const remaining = first.data.len - self.offset;
+        const remaining = first.data().len - self.offset;
         if (written > remaining)
             @panic("WriteQueue cannot advance past the pending packet");
         if (written < remaining) {
@@ -156,8 +170,7 @@ pub const WriteQueue = struct {
 
         _ = self.packets.take();
         self.offset = 0;
-        self.allocator.free(first.data);
-        self.allocator.destroy(first);
+        self.allocator.free(first.allocation());
         return true;
     }
 
@@ -165,8 +178,7 @@ pub const WriteQueue = struct {
         var current = head;
         while (current) |node| {
             const next = node.next;
-            allocator.free(node.data);
-            allocator.destroy(node);
+            allocator.free(node.allocation());
             current = next;
         }
     }
