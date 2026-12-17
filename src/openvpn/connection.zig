@@ -203,9 +203,12 @@ const OpenVPNConnection = struct {
         return .{
             .ptr = self,
             .vtable = &openvpn_connection_vtable,
-            .endpoints = self.endpoints,
             .daemon_io = openvpn_io,
         };
+    }
+
+    fn allEndpoints(self: *const OpenVPNConnection) []const api.ExtendedEndpoint {
+        return self.endpoints;
     }
 
     fn start(
@@ -472,6 +475,11 @@ fn sessionDataCount(ctx: ?*anyopaque, data_count: api.DataCount) void {
 
 // MARK: - Connection callbacks
 
+fn allEndpoints(ptr: *anyopaque) ?[]const api.ExtendedEndpoint {
+    const self: *OpenVPNConnection = @ptrCast(@alignCast(ptr));
+    return self.allEndpoints();
+}
+
 fn start(
     ptr: *anyopaque,
     remote: net.RemoteDescriptor,
@@ -542,6 +550,7 @@ const openvpn_io = net.Connection.DaemonIO{ .looper = .{
 } };
 
 const openvpn_connection_vtable = net.Connection.VTable{
+    .endpoints = allEndpoints,
     .start = start,
     .shutdown = shutdown,
     .stop = stop,

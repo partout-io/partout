@@ -1246,7 +1246,7 @@ const ConnectionDaemon = struct {
                 self.daemon.allocator,
                 self.resolver,
                 self.factory,
-                connection.endpoints,
+                connection.endpoints(),
                 .{
                     .context = self,
                     .call = onConnectionPrepared,

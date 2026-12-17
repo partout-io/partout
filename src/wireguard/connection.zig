@@ -420,6 +420,10 @@ fn cloneSubnet(
     };
 }
 
+fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
+    return null;
+}
+
 fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.start();
@@ -436,6 +440,7 @@ fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: net.TunDescriptor) net.
 }
 
 const wireguard_connection_vtable = net.Connection.VTable{
+    .endpoints = endpoints,
     .start = start,
     .shutdown = shutdown,
     .refresh = .{ .rebind = rebind },

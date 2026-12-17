@@ -180,8 +180,6 @@ pub const Connection = struct {
     vtable: *const VTable,
     /// Selects the daemon's responsibility for socket creation and packet I/O.
     daemon_io: DaemonIO,
-    /// Borrowed for the connection lifetime. Null selects unconnected UDP.
-    endpoints: ?[]const api.ExtendedEndpoint = null,
 
     pub const DaemonIO = union(enum) {
         /// The backend handles packet I/O. Commit takes TUN ownership even on failure.
@@ -214,6 +212,8 @@ pub const Connection = struct {
     pub const Events = events_mod.ConnectionEvents;
 
     pub const VTable = struct {
+        /// Null selects an unconnected UDP socket and skips endpoint resolution.
+        endpoints: *const fn (*anyopaque) ?[]const api.ExtendedEndpoint,
         /// Return established instead of emitting Events.established when startup
         /// completes synchronously; its info ownership transfers to the caller.
         start: *const fn (*anyopaque, RemoteDescriptor) StartError!StartResult,
@@ -239,6 +239,10 @@ pub const Connection = struct {
         /// Destroys this object. This is the very last step of the lifecycle.
         destroy: *const fn (*anyopaque) void,
     };
+
+    pub fn endpoints(self: Connection) ?[]const api.ExtendedEndpoint {
+        return self.vtable.endpoints(self.ptr);
+    }
 
     pub fn start(
         self: Connection,
