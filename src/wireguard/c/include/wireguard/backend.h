@@ -16,7 +16,8 @@ typedef void (*pp_wg_logger_fn)(const char *profile_id, int level, const char *m
 
 const char *pp_wg_version(void);
 #if PARTOUT_WINDOWS
-int pp_wg_turn_on(const char *settings, const char *ifname, pp_wg_logger_fn logger, const char *profile_id);
+#include "wg_go/active_io.h"
+int pp_wg_turn_on(const char *settings, const wg_active_io *io, pp_wg_logger_fn logger, const char *profile_id);
 #else
 int pp_wg_turn_on(const char *settings, int32_t tun_fd, pp_wg_logger_fn logger, const char *profile_id);
 #endif

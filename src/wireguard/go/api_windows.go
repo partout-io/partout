@@ -5,33 +5,25 @@
 
 package main
 
+// #include "include/wg_go/active_io.h"
 import "C"
 
 import (
-	"fmt"
-	"golang.org/x/sys/windows"
+	"unsafe"
+
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun"
-	"unsafe"
 )
 
 func init() {
 }
 
-//export wgTurnOn
-func wgTurnOn(settings *C.char, uuid *C.char, loggerFn unsafe.Pointer, profile *C.char) int32 {
+//export wgTurnOnWithTun
+func wgTurnOnWithTun(settings *C.char, callbacks *C.wg_active_io, loggerFn unsafe.Pointer, profile *C.char) int32 {
 	logger := newDeviceLogger(loggerFn, C.GoString(profile))
-	uuidString := C.GoString(uuid)
-	guidString := fmt.Sprintf("{%s}", uuidString)
-	guid, err := windows.GUIDFromString(guidString)
+	tun, err := wgCreateTun(callbacks)
 	if err != nil {
-		logger.Errorf("Unable to create GUID: %v", err)
-		return -1
-	}
-	tun, err := tun.CreateTUNWithRequestedGUID(uuidString, &guid, 0)
-	if err != nil {
-		logger.Errorf("Unable to create new tun device from ifname: %v", err)
+		logger.Errorf("Unable to attach to Partout TUN: %v", err)
 		return -1
 	}
 	logger.Verbosef("Attaching to interface")

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
+const builtin = @import("builtin");
 const std = @import("std");
 
 const ffi = @import("../../c/exports.zig");
@@ -9,7 +10,7 @@ const core = @import("../../core/exports.zig");
 const net = @import("../../net/exports.zig");
 const log = core.logging;
 const portable_c = ffi.portable;
-const util = core.util;
+const io_c = ffi.io;
 
 const wireguard_c = @import("wireguard_c");
 
@@ -144,7 +145,7 @@ const go_backend_vtable = Backend.VTable{
 
 fn cTurnOn(
     _: ?*anyopaque,
-    allocator: std.mem.Allocator,
+    _: std.mem.Allocator,
     settings: [:0]const u8,
     start: StartTunnel,
 ) Error!i32 {
@@ -155,17 +156,25 @@ fn cTurnOn(
         break :blk &profile_buffer;
     } else null;
 
-    if (@import("builtin").os.tag == .windows) {
-        // wireguard-go on Windows opens its own adapter by interface name;
-        // Unix-family builds consume the already-created native TUN fd.
-        var c_ifname: util.TemporaryCString = .{};
-        try c_ifname.init(allocator, start.ifname);
-        defer c_ifname.deinit();
-        return wireguard_c.pp_wg_turn_on(settings.ptr, c_ifname.ptr(), cLog, profile_id);
-    }
-
     const fd = start.descriptor() orelse return error.CannotLocateTunnelFileDescriptor;
+    if (builtin.os.tag == .windows) {
+        const io = wireguard_c.wg_active_io{
+            .tun = start.tun.tun,
+            .read_event = @intFromPtr(fd),
+            .read = cReadTun,
+            .write = cWriteTun,
+        };
+        return wireguard_c.pp_wg_turn_on(settings.ptr, &io, cLog, profile_id);
+    }
     return wireguard_c.pp_wg_turn_on(settings.ptr, fd, cLog, profile_id);
+}
+
+fn cReadTun(tun: ?*anyopaque, dst: [*c]u8, len: usize) callconv(.c) c_int {
+    return io_c.pp_tun_read(@ptrCast(tun), dst, len);
+}
+
+fn cWriteTun(tun: ?*anyopaque, src: [*c]const u8, len: usize) callconv(.c) c_int {
+    return io_c.pp_tun_write(@ptrCast(tun), src, len);
 }
 
 fn cLog(
