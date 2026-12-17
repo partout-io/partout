@@ -740,7 +740,7 @@ const ConnectionDaemon = struct {
         // Preparation owns the link until attachment or entry to protocol control.
         errdefer if (remote.link) |link| link.cleanup();
         if (remote.link) |link| {
-            // Passive protocols retain their bind across host socket replacement.
+            // Preserve the local port when replacing an unconnected socket.
             if (remote.endpoint == null) self.connection.?.local_port = remote.local_port;
             log.write(.notice, "Link is active");
             log.writef(.info, "Link type is {s}", .{

@@ -11,7 +11,3 @@ wgBumpSocketsAndWait
 wgDisableSomeRoamingForBrokenMobileSemantics
 wgSendKeepalives
 wgVersion
-wgTurnOnWithPassiveIO
-wgTurnOffWithPassiveIO
-wgSetEndpointsWithPassiveIO
-wgCompleteIO

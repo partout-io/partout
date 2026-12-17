@@ -16,7 +16,8 @@
  * else.
  */
 #include <wg_go/wg_go.h>
-#include <stdatomic.h>
+
+/* Serialize device ABI calls to protect the Go handle map. */
 #if PARTOUT_WINDOWS
 #include <windows.h>
 static SRWLOCK device_mutex = SRWLOCK_INIT;
@@ -28,11 +29,6 @@ static pthread_mutex_t device_mutex = PTHREAD_MUTEX_INITIALIZER;
 static void lock_devices(void) { pthread_mutex_lock(&device_mutex); }
 static void unlock_devices(void) { pthread_mutex_unlock(&device_mutex); }
 #endif
-
-/* One backend mode is active at a time. Drain previous-mode calls before
- * switching. Serialize device ABI calls to protect the original Go handle map.
- * I/O completion must remain unlocked: device calls may wait for callbacks. */
-static atomic_bool passive_mode = false;
 
 int pp_wg_init(void) {
     pp_clog_v(PPLogLevelInfo, "wg-go version: %s", pp_wg_version());
@@ -46,26 +42,19 @@ const char *pp_wg_version(void) {
 int pp_wg_turn_on(const char *settings, pp_wg_tun tun, pp_wg_logger_fn logger, const char *profile_id) {
     lock_devices();
     int handle = wgTurnOn(settings, tun, logger, profile_id);
-    if (handle >= 0) atomic_store(&passive_mode, false);
     unlock_devices();
     return handle;
 }
 
 void pp_wg_turn_off(int handle) {
     lock_devices();
-    if (atomic_load(&passive_mode)) {
-        wgTurnOffWithPassiveIO(handle);
-    } else {
-        wgTurnOff(handle);
-    }
+    wgTurnOff(handle);
     unlock_devices();
 }
 
 int64_t pp_wg_set_config(int handle, const char *settings) {
     lock_devices();
-    int64_t result = atomic_load(&passive_mode)
-        ? wgSetEndpointsWithPassiveIO(handle, settings)
-        : wgSetConfig(handle, settings);
+    int64_t result = wgSetConfig(handle, settings);
     unlock_devices();
     return result;
 }
@@ -79,10 +68,6 @@ char *pp_wg_get_config(int handle) {
 
 void pp_wg_bump_sockets(int handle, bool sync) {
     lock_devices();
-    if (atomic_load(&passive_mode)) {
-        unlock_devices();
-        return;
-    }
     if (sync) {
         wgBumpSocketsAndWait(handle);
     } else {
@@ -100,35 +85,23 @@ void pp_wg_tweak_mobile_roaming(int handle) {
 #if PARTOUT_ANDROID
 int pp_wg_get_socket_v4(int handle) {
     lock_devices();
-    int socket = atomic_load(&passive_mode) ? -1 : wgGetSocketV4(handle);
+    int socket = wgGetSocketV4(handle);
     unlock_devices();
     return socket;
 }
 
 int pp_wg_get_socket_v6(int handle) {
     lock_devices();
-    int socket = atomic_load(&passive_mode) ? -1 : wgGetSocketV6(handle);
+    int socket = wgGetSocketV6(handle);
     unlock_devices();
     return socket;
 }
 #endif
 
-int32_t pp_wg_turn_on_passive(const char *settings, const wg_passive_link *link, const wg_passive_tun *tun, void *context, pp_wg_logger_fn logger, const char *profile_id) {
-    lock_devices();
-    int32_t handle = wgTurnOnWithPassiveIO(settings, link, tun, context, logger, profile_id);
-    if (handle >= 0) atomic_store(&passive_mode, true);
-    unlock_devices();
-    return handle;
-}
-
 void pp_wg_send_keepalives(int handle) {
     lock_devices();
     wgSendKeepalives(handle);
     unlock_devices();
-}
-
-void pp_wg_complete_io(uintptr_t request, uint32_t count, int32_t status) {
-    wgCompleteIO(request, count, status);
 }
 
 #else
@@ -184,18 +157,8 @@ int pp_wg_get_socket_v6(int handle) {
 }
 #endif
 
-int32_t pp_wg_turn_on_passive(const char *settings, const wg_passive_link *link, const wg_passive_tun *tun, void *context, pp_wg_logger_fn logger, const char *profile_id) {
-    (void)logger; (void)profile_id;
-    (void)settings; (void)link; (void)tun; (void)context;
-    return -1;
-}
-
 void pp_wg_send_keepalives(int handle) {
     (void)handle;
-}
-
-void pp_wg_complete_io(uintptr_t request, uint32_t count, int32_t status) {
-    (void)request; (void)count; (void)status;
 }
 
 #endif

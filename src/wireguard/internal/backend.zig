@@ -17,24 +17,15 @@ const wireguard_c = @import("wireguard_c");
 pub const Error = std.mem.Allocator.Error || error{
     BackendUnavailable,
     CannotLocateTunnelFileDescriptor,
-    TransportFailure,
 };
 
 pub const StartTunnel = struct {
     profile_id: ?core.api.UUID = null,
     tun: *net.TunWrapper,
-    ifname: []const u8,
 
     pub fn descriptor(self: StartTunnel) ?net.FileDescriptor {
         return self.tun.muxDescriptor();
     }
-};
-
-pub const StartTunnelPassive = struct {
-    profile_id: ?core.api.UUID = null,
-    link: wireguard_c.wg_passive_link,
-    tun: wireguard_c.wg_passive_tun,
-    context: *anyopaque,
 };
 
 pub const Backend = struct {
@@ -42,16 +33,7 @@ pub const Backend = struct {
     vtable: *const VTable,
 
     pub const VTable = struct {
-        turn_on: *const fn (?*anyopaque, std.mem.Allocator, [:0]const u8, StartTunnel) Error!i32 = struct {
-            fn call(_: ?*anyopaque, _: std.mem.Allocator, _: [:0]const u8, _: StartTunnel) Error!i32 {
-                return error.TransportFailure;
-            }
-        }.call,
-        turn_on_passive: *const fn (?*anyopaque, std.mem.Allocator, [:0]const u8, StartTunnelPassive) Error!i32 = struct {
-            fn call(_: ?*anyopaque, _: std.mem.Allocator, _: [:0]const u8, _: StartTunnelPassive) Error!i32 {
-                return error.TransportFailure;
-            }
-        }.call,
+        turn_on: *const fn (?*anyopaque, std.mem.Allocator, [:0]const u8, StartTunnel) Error!i32,
         turn_off: *const fn (?*anyopaque, i32) void,
         get_config: *const fn (?*anyopaque, std.mem.Allocator, i32) Error!?[]u8,
         set_config: *const fn (?*anyopaque, std.mem.Allocator, i32, [:0]const u8) Error!i64,
@@ -63,7 +45,6 @@ pub const Backend = struct {
             }
         }.call,
         disable_roaming: *const fn (?*anyopaque, i32) void,
-        complete_io: ?*const fn (usize, u32, i32) callconv(.c) void = null,
     };
 
     pub fn turnOn(
@@ -73,15 +54,6 @@ pub const Backend = struct {
         start: StartTunnel,
     ) Error!i32 {
         return self.vtable.turn_on(self.ptr, allocator, settings, start);
-    }
-
-    pub fn turnOnPassive(
-        self: Backend,
-        allocator: std.mem.Allocator,
-        settings: [:0]const u8,
-        start: StartTunnelPassive,
-    ) Error!i32 {
-        return self.vtable.turn_on_passive(self.ptr, allocator, settings, start);
     }
 
     pub fn turnOff(self: Backend, handle: i32) void {
@@ -132,7 +104,6 @@ pub fn goBackend() Backend {
 
 const go_backend_vtable = Backend.VTable{
     .turn_on = cTurnOn,
-    .turn_on_passive = cTurnOnPassive,
     .turn_off = cTurnOff,
     .get_config = cGetConfig,
     .set_config = cSetConfig,
@@ -140,7 +111,6 @@ const go_backend_vtable = Backend.VTable{
     .bump_sockets = cBumpSockets,
     .send_keepalives = cSendKeepalives,
     .disable_roaming = cDisableRoaming,
-    .complete_io = wireguard_c.pp_wg_complete_io,
 };
 
 fn cTurnOn(
@@ -236,16 +206,6 @@ fn cBumpSockets(_: ?*anyopaque, handle: i32, sync: bool) void {
 
 fn cDisableRoaming(_: ?*anyopaque, handle: i32) void {
     wireguard_c.pp_wg_tweak_mobile_roaming(handle);
-}
-
-fn cTurnOnPassive(_: ?*anyopaque, _: std.mem.Allocator, settings: [:0]const u8, start: StartTunnelPassive) Error!i32 {
-    if (wireguard_c.pp_wg_init() != 0) return error.BackendUnavailable;
-    var profile_buffer: [36:0]u8 = @splat(0);
-    const profile_id: ?[*:0]const u8 = if (start.profile_id) |id| blk: {
-        @memcpy(&profile_buffer, &id);
-        break :blk &profile_buffer;
-    } else null;
-    return wireguard_c.pp_wg_turn_on_passive(settings.ptr, &start.link, &start.tun, start.context, cLog, profile_id);
 }
 
 fn cSendKeepalives(_: ?*anyopaque, handle: i32) void {
