@@ -718,7 +718,6 @@ const ConnectionDaemon = struct {
             if (setup.action == .start and !self.monitor.isReachable()) {
                 self.trackConnectionStatus(.disconnected);
             } else {
-                // The replacement socket may need the same local port.
                 setup.releaseLink();
                 self.requestConnection(setup.action);
             }
@@ -737,8 +736,6 @@ const ConnectionDaemon = struct {
         // Protocol callbacks borrow the link after the looper takes ownership.
         const remote = owned_remote.*;
         if (remote.link) |link| {
-            // Preserve the local port when replacing an unconnected socket.
-            if (remote.endpoint == null) self.connection.?.local_port = remote.local_port;
             log.write(.notice, "Link is active");
             log.writef(.info, "Link type is {s}", .{
                 if (remote.endpoint) |value| value.type.raw() else api.IPSocketType.udp.raw(),
@@ -1326,7 +1323,7 @@ const ConnectionDaemon = struct {
     }
 
     fn submitConnectionRequest(self: *ConnectionDaemon, action: ConnectionAction) !void {
-        const connection = self.connection orelse @panic("submitConnectionRequest but no connection");
+        if (self.connection == null) @panic("submitConnectionRequest but no connection");
         var owned_action = try action.clone(self.daemon.allocator);
         errdefer owned_action.deinit(self.daemon.allocator);
 
@@ -1354,7 +1351,6 @@ const ConnectionDaemon = struct {
         try worker.submit(.{
             .request_id = request_id,
             .action = owned_action,
-            .local_port = connection.local_port,
             .reachability = self.factory.currentReachability(),
             .connect_udp = options.connect_udp,
             .dns_timeout = options.dns_timeout,

@@ -727,7 +727,6 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 const link = remote.link orelse return error.UnableToStart;
                 const address = link.localAddress() catch return error.UnableToStart;
                 std.debug.assert(address.port != 0);
-                if (!self.socket_connected.?) std.debug.assert(remote.local_port == address.port);
                 self.peer = remote.endpoint;
                 return .failed;
             }
@@ -802,12 +801,12 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             if (self.established_tun) |tun| tun.cleanup();
             self.established_tun = null;
         }
-        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, endpoint: ?api.ExtendedEndpoint, port: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, endpoint: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.socket_connected = endpoint != null;
             // The factory probe records the requested mode; use a real local UDP
             // descriptor so daemon attachment and cleanup also execute.
-            const wrapper = try io.SocketWrapper.create(allocator, null, .{ .port = port }) orelse return error.LinkNotActive;
+            const wrapper = try io.SocketWrapper.create(allocator, null, .{}) orelse return error.LinkNotActive;
             return wrapper.linkDescriptor();
         }
         const vtable = blk: {
@@ -988,8 +987,8 @@ test "looper owns TUN across startup and rebind replacement" {
             const events = self.events;
             events.emit(.{ .needs_rebind = .{ .profile = self.profile.* } });
         }
-        fn socket(_: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, port: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
-            const wrapper = try io.SocketWrapper.create(allocator, null, .{ .port = port }) orelse return error.LinkNotActive;
+        fn socket(_: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+            const wrapper = try io.SocketWrapper.create(allocator, null, .{}) orelse return error.LinkNotActive;
             return wrapper.linkDescriptor();
         }
         const vtable = blk: {
@@ -1188,9 +1187,9 @@ test "looper releases the link on failed start or rebind" {
             const events = self.events;
             events.emit(.{ .needs_rebind = .{ .profile = self.profile.* } });
         }
-        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, port: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
-            const wrapper = try io.SocketWrapper.create(allocator, null, .{ .port = port }) orelse return error.LinkNotActive;
+            const wrapper = try io.SocketWrapper.create(allocator, null, .{}) orelse return error.LinkNotActive;
             const descriptor = wrapper.linkDescriptor();
             self.last_fd = descriptor.fd;
             self.socket_count += 1;
@@ -1335,7 +1334,7 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
             self.onActor();
             self.destroyed += 1;
         }
-        fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             std.debug.assert(!daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             return test_helpers.pipeDescriptor(self);
@@ -1821,7 +1820,7 @@ test "worker preserves loop progress and rejects stale preparation results" {
             std.debug.assert(std.mem.eql(u8, address, "127.0.0.1"));
             return allocator.dupe(u8, address);
         }
-        fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             const first = self.socket_calls.fetchAdd(1, .acq_rel) == 0;
             if (!first and self.expect_released_before_retry) std.debug.assert(self.cleaned.load(.acquire) == 1);
@@ -2023,7 +2022,6 @@ test "connection worker rolls back endpoint and thread allocations" {
             try std.testing.expectError(error.Closed, worker.submit(.{
                 .request_id = 1,
                 .action = .start,
-                .local_port = 0,
                 .reachability = null,
                 .connect_udp = true,
                 .dns_timeout = 1,

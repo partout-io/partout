@@ -15,7 +15,6 @@ const c = source.ffi.io;
 const request: Worker.Request = .{
     .request_id = 1,
     .action = .start,
-    .local_port = 0,
     .reachability = null,
     .connect_udp = false,
     .dns_timeout = 1000,
@@ -36,7 +35,7 @@ test "Windows links outlive the connection worker" {
             self.socket_thread = std.Thread.getCurrentId();
             return true;
         }
-        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.factory_thread = std.Thread.getCurrentId();
             return ((try io.SocketWrapper.create(allocator, null, .{
@@ -78,7 +77,6 @@ test "Windows links outlive the connection worker" {
     destroyed = true;
     // The descriptor no longer depends on the worker thread.
     const address = try remote.link.?.localAddress();
-    try std.testing.expectEqual(remote.local_port, address.port);
     try std.testing.expect(address.port != 0);
     try std.testing.expect(c.pp_fd_is_valid(remote.link.?.fd));
 }
@@ -90,7 +88,7 @@ test "Windows worker close drains each accepted completion and rejects new reque
         released: std.atomic.Value(bool) = .init(false),
         count: usize = 0,
         results: [2]?Worker.Completion = .{ null, null },
-        fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.started.store(true, .release);
             while (!self.released.load(.acquire)) core.sleepMs(1);
@@ -144,7 +142,7 @@ test "Windows transport teardown does not wait for a blocked rebind" {
         started: std.atomic.Value(bool) = .init(false),
         released: std.atomic.Value(bool) = .init(false),
 
-        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+        fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.calls += 1;
             if (self.calls == 1) return ((try io.SocketWrapper.create(allocator, null, .{ .ipv4 = true, .ipv6 = false })) orelse return error.LinkNotActive).linkDescriptor();

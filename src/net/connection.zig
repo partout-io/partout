@@ -170,7 +170,6 @@ pub const RemoteDescriptor = struct {
     /// Borrowed from the looper during start or rebind. Absent in none mode.
     link: ?io.LinkDescriptor = null,
     endpoint: ?io.SocketEndpoint = null,
-    local_port: u16 = 0,
 };
 
 /// A physical connection to a network service. A connection
@@ -181,9 +180,6 @@ pub const Connection = struct {
     vtable: *const VTable,
     /// Selects the daemon's responsibility for socket creation and packet I/O.
     daemon_io: DaemonIO = .looper,
-
-    /// Requested bind port for an unconnected link; zero selects an ephemeral port.
-    local_port: u16 = 0,
 
     pub const DaemonIO = enum {
         /// The connection/backend creates sockets and performs all packet I/O.

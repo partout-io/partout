@@ -38,7 +38,6 @@ pub const ConnectionWorker = struct {
     pub const Request = struct {
         request_id: u64,
         action: Action,
-        local_port: u16,
         reachability: ?io.ReachabilityInfo,
         connect_udp: bool,
         dns_timeout: u32,
@@ -174,16 +173,12 @@ pub const ConnectionWorker = struct {
             resolved.plainSocketType() == .udp and !request.connect_udp
         else
             true;
-        var descriptor = try self.factory.create(
+        remote.link = try self.factory.create(
             self.allocator,
             if (unconnected) null else endpoint,
-            request.local_port,
             request.reachability,
             request.link_activity_timeout,
         );
-        errdefer descriptor.cleanup();
-        if (unconnected) remote.local_port = (try descriptor.localAddress()).port;
-        remote.link = descriptor;
         return remote;
     }
 };

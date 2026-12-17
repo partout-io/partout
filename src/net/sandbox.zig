@@ -181,7 +181,6 @@ pub const SocketFactory = struct {
             ptr: ?*anyopaque,
             allocator: std.mem.Allocator,
             endpoint: ?api.ExtendedEndpoint,
-            local_port: u16,
             reachability: ?io.ReachabilityInfo,
             timeout: c_int,
         ) Error!io.LinkDescriptor,
@@ -202,7 +201,6 @@ pub const SocketFactory = struct {
         self: SocketFactory,
         allocator: std.mem.Allocator,
         endpoint: ?api.ExtendedEndpoint,
-        local_port: u16,
         reachability: ?io.ReachabilityInfo,
         timeout: u32,
     ) Error!io.LinkDescriptor {
@@ -214,7 +212,6 @@ pub const SocketFactory = struct {
             self.ptr,
             allocator,
             endpoint,
-            local_port,
             reachability,
             native_timeout,
         );
