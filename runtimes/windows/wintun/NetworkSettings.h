@@ -16,6 +16,7 @@ bool NetworkSettingsApply(void *context, NET_LUID luid, const char *json);
 void NetworkSettingsClear(void *context);
 bool NetworkSettingsConfigureSockets(void *context, const partout_socket_descriptor *sockets, size_t count);
 bool NetworkSettingsReachable(void *context);
+bool NetworkSettingsPhysicalInterfaces(void *context, uint32_t *ipv4, uint32_t *ipv6);
 #ifdef __cplusplus
 }
 #endif

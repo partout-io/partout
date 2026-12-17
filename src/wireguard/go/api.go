@@ -44,6 +44,10 @@ func wgTurnOnDevice(settings *C.char, dev *device.Device, logger *device.Logger)
 	}
 
 	dev.Up()
+	return registerDevice(dev, logger)
+}
+
+func registerDevice(dev *device.Device, logger *device.Logger) int32 {
 	logger.Verbosef("Device started")
 
 	var i int32

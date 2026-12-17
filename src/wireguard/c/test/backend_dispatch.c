@@ -17,7 +17,7 @@ static unsigned native_bump, roaming, keepalives;
 void pp_clog_v(pp_log_level level, const char *fmt, ...) { (void)level; (void)fmt; }
 const char *wgVersion(void) { return "test"; }
 #ifdef _WIN32
-int wgTurnOn(const char *settings, const char *ifname, logger_fn_t logger, const char *profile_id) { (void)ifname;
+int wgTurnOn(const char *settings, const wg_active_io *io, logger_fn_t logger, const char *profile_id) { assert(io);
 #else
 int wgTurnOn(const char *settings, int32_t fd, logger_fn_t logger, const char *profile_id) { (void)fd;
 #endif
@@ -54,7 +54,8 @@ int wgGetSocketV6(int handle) { assert(handle == 7); return 4; }
 
 static int start_native(const char *settings) {
 #if PARTOUT_WINDOWS
-    return pp_wg_turn_on(settings, "test", test_logger, test_profile);
+    const wg_active_io io = {0};
+    return pp_wg_turn_on(settings, &io, test_logger, test_profile);
 #else
     return pp_wg_turn_on(settings, -1, test_logger, test_profile);
 #endif

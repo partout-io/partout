@@ -1435,7 +1435,6 @@ const TimerEnvironment = struct {
     };
 };
 
-test "Windows defaults to callback WireGuard with controller-owned TUN settings" {
-    if (builtin.os.tag != .windows) return error.SkipZigTest;
-    try std.testing.expectEqual(.link, adapter.WireGuardAdapter.default_daemon_io);
+test "WireGuard defaults to active I/O on every platform" {
+    try std.testing.expectEqual(.none, adapter.WireGuardAdapter.default_daemon_io);
 }

@@ -11,7 +11,8 @@
 /* The profile UUID is copied at startup; callback strings are borrowed. */
 typedef void(*logger_fn_t)(const char *profile_id, int level, const char *msg);
 #ifdef _WIN32
-extern int wgTurnOn(const char *settings, const char *ifname, logger_fn_t logger, const char *profile_id);
+#include "active_io.h"
+extern int wgTurnOn(const char *settings, const wg_active_io *io, logger_fn_t logger, const char *profile_id);
 #else
 extern int wgTurnOn(const char *settings, int32_t tun_fd, logger_fn_t logger, const char *profile_id);
 #endif

@@ -101,6 +101,12 @@ public:
         return ConfigureSockets(sockets, count);
     }
 
+    void PhysicalInterfaces(uint32_t &ipv4, uint32_t &ipv6) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ipv4 = Physical(AF_INET).InterfaceIndex;
+        ipv6 = Physical(AF_INET6).InterfaceIndex;
+    }
+
     bool Reachable() {
         std::lock_guard<std::mutex> lock(mutex_);
         return Physical(AF_INET).InterfaceLuid.Value || Physical(AF_INET6).InterfaceLuid.Value;
@@ -543,6 +549,18 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
         return settings.Configure(sockets, count);
     } catch (...) {
         LogCurrentException("socket configuration");
+        return false;
+    }
+}
+
+extern "C" bool NetworkSettingsPhysicalInterfaces(void *context, uint32_t *ipv4, uint32_t *ipv6) {
+    if (!context || !ipv4 || !ipv6) return false;
+    try {
+        auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
+        settings.PhysicalInterfaces(*ipv4, *ipv6);
+        return true;
+    } catch (...) {
+        LogCurrentException("physical interfaces");
         return false;
     }
 }
