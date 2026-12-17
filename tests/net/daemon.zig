@@ -1790,6 +1790,7 @@ test "worker preserves loop progress and rejects stale preparation results" {
     const Probe = struct {
         stage: Stage,
         fail_first: bool,
+        expect_released_before_retry: bool,
         daemon: *Daemon = undefined,
         allocator: std.mem.Allocator = undefined,
         source_endpoints: ?[]api.ExtendedEndpoint = null,
@@ -1823,6 +1824,7 @@ test "worker preserves loop progress and rejects stale preparation results" {
         fn socket(raw: ?*anyopaque, _: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             const first = self.socket_calls.fetchAdd(1, .acq_rel) == 0;
+            if (!first and self.expect_released_before_retry) std.debug.assert(self.cleaned.load(.acquire) == 1);
             if (first and self.stage == .socket) self.block();
             if (first and self.fail_first) return error.LinkNotActive;
             return test_helpers.pipeDescriptor(self);
@@ -1897,7 +1899,12 @@ test "worker preserves loop progress and rejects stale preparation results" {
             try std.testing.expectEqual(0, std.c.pipe(&link_fds));
             defer _ = std.c.close(link_fds[0]);
             defer _ = std.c.close(link_fds[1]);
-            var probe = Probe{ .stage = stage, .fail_first = ending == .replace_failed or ending == .preparation_failed, .fd = link_fds[0] };
+            var probe = Probe{
+                .stage = stage,
+                .fail_first = ending == .replace_failed or ending == .preparation_failed,
+                .expect_released_before_retry = ending == .network_changed or ending == .better_path,
+                .fd = link_fds[0],
+            };
             const allocator = std.testing.allocator;
             var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
             defer registry.deinit(allocator);

@@ -51,10 +51,16 @@ pub const ConnectionWorker = struct {
 
         /// Releases the action and any link still owned by the completion.
         pub fn deinit(self: Completion, allocator: std.mem.Allocator) void {
-            var action = self.action;
-            action.deinit(allocator);
-            const remote = self.remote catch return;
-            if (remote.link) |link| link.cleanup();
+            var completion = self;
+            completion.releaseLink();
+            completion.action.deinit(allocator);
+        }
+
+        pub fn releaseLink(self: *Completion) void {
+            const remote = if (self.remote) |*value| value else |_| return;
+            const link = remote.link orelse return;
+            remote.link = null;
+            link.cleanup();
         }
     };
     pub const Callback = struct {

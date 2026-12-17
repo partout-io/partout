@@ -718,6 +718,8 @@ const ConnectionDaemon = struct {
             if (setup.action == .start and !self.monitor.isReachable()) {
                 self.trackConnectionStatus(.disconnected);
             } else {
+                // The replacement socket may need the same local port.
+                setup.releaseLink();
                 self.requestConnection(setup.action);
             }
             return;
