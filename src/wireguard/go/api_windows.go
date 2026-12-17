@@ -18,8 +18,8 @@ import (
 func init() {
 }
 
-//export wgTurnOnWithTun
-func wgTurnOnWithTun(settings *C.char, callbacks *C.wg_active_io, loggerFn unsafe.Pointer, profile *C.char) int32 {
+//export wgTurnOn
+func wgTurnOn(settings *C.char, callbacks *C.wg_active_io, loggerFn unsafe.Pointer, profile *C.char) int32 {
 	logger := newDeviceLogger(loggerFn, C.GoString(profile))
 	tun, err := wgCreateTun(callbacks)
 	if err != nil {

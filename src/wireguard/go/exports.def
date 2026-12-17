@@ -1,6 +1,6 @@
 LIBRARY wg-go.dll
 EXPORTS
-wgTurnOnWithTun
+wgTurnOn
 wgGetSocketV4
 wgGetSocketV6
 wgTurnOff

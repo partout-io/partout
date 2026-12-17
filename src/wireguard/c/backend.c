@@ -46,7 +46,7 @@ const char *pp_wg_version(void) {
 #if PARTOUT_WINDOWS
 int pp_wg_turn_on(const char *settings, const wg_active_io *io, pp_wg_logger_fn logger, const char *profile_id) {
     lock_devices();
-    int handle = wgTurnOnWithTun(settings, io, logger, profile_id);
+    int handle = wgTurnOn(settings, io, logger, profile_id);
     if (handle >= 0) atomic_store(&passive_mode, false);
     unlock_devices();
     return handle;
