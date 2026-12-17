@@ -17,10 +17,12 @@ typedef void (*pp_wg_logger_fn)(const char *profile_id, int level, const char *m
 const char *pp_wg_version(void);
 #if PARTOUT_WINDOWS
 #include "wg_go/active_io.h"
-int pp_wg_turn_on(const char *settings, const wg_active_io *io, pp_wg_logger_fn logger, const char *profile_id);
+typedef const wg_active_io *pp_wg_tun;
 #else
-int pp_wg_turn_on(const char *settings, int32_t tun_fd, pp_wg_logger_fn logger, const char *profile_id);
+typedef int32_t pp_wg_tun;
 #endif
+
+int pp_wg_turn_on(const char *settings, pp_wg_tun tun, pp_wg_logger_fn logger, const char *profile_id);
 void pp_wg_turn_off(int handle);
 int64_t pp_wg_set_config(int handle, const char *settings);
 char *pp_wg_get_config(int handle);
