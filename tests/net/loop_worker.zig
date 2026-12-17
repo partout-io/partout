@@ -119,7 +119,7 @@ test "Windows worker close drains each accepted completion and rejects new reque
     }
     var second = request;
     second.request_id = 2;
-    second.action = .rebind;
+    second.action = .{ .rebind = .{} };
     try worker.submit(second, &probe);
     worker.close();
     try std.testing.expectError(error.Closed, worker.submit(request, &probe));
@@ -130,7 +130,7 @@ test "Windows worker close drains each accepted completion and rejects new reque
     try std.testing.expectEqual(@as(u64, 1), probe.results[0].?.request_id);
     try std.testing.expectError(error.LinkNotActive, probe.results[0].?.remote);
     try std.testing.expectEqual(@as(u64, 2), probe.results[1].?.request_id);
-    try std.testing.expectEqual(Worker.Action.rebind, probe.results[1].?.action);
+    try std.testing.expect(probe.results[1].?.action == .rebind);
     try std.testing.expectError(error.Closed, probe.results[1].?.remote);
 }
 
@@ -184,7 +184,7 @@ test "Windows transport teardown does not wait for a blocked rebind" {
     defer if (owned_link) |link| link.cleanup();
     var second = request;
     second.request_id = 2;
-    second.action = .rebind;
+    second.action = .{ .rebind = .{} };
     try worker.submit(second, &probe);
     while (!probe.started.load(.acquire)) {
         if (core.monotonicNs() >= deadline) return error.Timeout;

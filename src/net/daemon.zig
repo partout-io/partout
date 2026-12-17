@@ -723,7 +723,7 @@ const ConnectionDaemon = struct {
             if (setup.action == .start and !self.monitor.isReachable()) {
                 self.trackConnectionStatus(.disconnected);
             } else {
-                self.requestConnection(setup.action, setup.tun_info);
+                self.requestConnection(setup.action);
             }
             return;
         }
@@ -754,8 +754,7 @@ const ConnectionDaemon = struct {
         }
         switch (setup.action) {
             .start => self.startConnection(remote),
-            .rebind => {
-                const info = setup.tun_info orelse @panic("rebind requires tunnel settings");
+            .rebind => |info| {
                 const tun = self.createConnectionTun(info) catch |err| {
                     self.handleConnectionLinkFailed(err);
                     return;
@@ -830,16 +829,17 @@ const ConnectionDaemon = struct {
             .connecting, .connected => {},
             else => return,
         }
-        if (connection.vtable.rebind == null or info == null) {
+        const settings = if (connection.vtable.rebind != null) info else null;
+        const replacement = settings orelse {
             log.write(.info, "Refresh LINK with a graceful session restart");
             try self.stopConnection(0, .rebind);
             self.clearConnectionTunnel();
             self.trackConnectionStatus(.disconnected);
             return;
-        }
+        };
         log.write(.info, "Refresh LINK and TUN");
         if (self.looper.isAttached(.link)) try self.looper.detach(.link);
-        self.requestConnection(.rebind, info);
+        self.requestConnection(.{ .rebind = replacement });
     }
 
     fn handleConnectionLinkFailed(self: *ConnectionDaemon, err: anyerror) void {
@@ -1029,7 +1029,10 @@ const ConnectionDaemon = struct {
         // Accepted deferred messages own their payload until job completion.
         fn deinit(self: Message, allocator: std.mem.Allocator) void {
             switch (self) {
-                .setupConnection => |setup| deinitTunnelInfo(allocator, setup.tun_info),
+                .setupConnection => |setup| {
+                    var action = setup.action;
+                    action.deinit(allocator);
+                },
                 .onConnectionEvent => |event| switch (event) {
                     .established => |success| deinitTunnelInfo(allocator, success.info),
                     .needs_rebind => |info| deinitTunnelInfo(allocator, info),
@@ -1323,18 +1326,18 @@ const ConnectionDaemon = struct {
         _ = self.gate.setEnabled(false);
 
         log.write(.notice, "Start connection");
-        self.requestConnection(.start, null);
+        self.requestConnection(.start);
     }
 
-    fn requestConnection(self: *ConnectionDaemon, action: ConnectionAction, tun_info: ?api.TunnelRemoteInfoWrapper) void {
+    fn requestConnection(self: *ConnectionDaemon, action: ConnectionAction) void {
         if (self.conn_request != null) return;
-        self.submitConnectionRequest(action, tun_info) catch |err| self.handleConnectionRequestFailed(action, err);
+        self.submitConnectionRequest(action) catch |err| self.handleConnectionRequestFailed(action, err);
     }
 
-    fn submitConnectionRequest(self: *ConnectionDaemon, action: ConnectionAction, tun_info: ?api.TunnelRemoteInfoWrapper) !void {
+    fn submitConnectionRequest(self: *ConnectionDaemon, action: ConnectionAction) !void {
         const connection = self.connection orelse @panic("submitConnectionRequest but no connection");
-        const info = try cloneTunnelInfo(self.daemon.allocator, tun_info);
-        errdefer deinitTunnelInfo(self.daemon.allocator, info);
+        var owned = try action.clone(self.daemon.allocator);
+        errdefer owned.deinit(self.daemon.allocator);
 
         const request_id = self.next_conn_request;
         self.next_conn_request += 1;
@@ -1347,9 +1350,8 @@ const ConnectionDaemon = struct {
             // Connections without daemon-owned I/O need no blocking preparation.
             try self.schedule(.{ .setupConnection = .{
                 .request_id = request_id,
-                .action = action,
+                .action = owned,
                 .remote = .{},
-                .tun_info = info,
             } });
             return;
         };
@@ -1360,13 +1362,12 @@ const ConnectionDaemon = struct {
         const options = self.daemon.options.connection_options;
         try worker.submit(.{
             .request_id = request_id,
-            .action = action,
+            .action = owned,
             .local_port = connection.local_port,
             .reachability = self.factory.currentReachability(),
             .connect_udp = options.connect_udp,
             .dns_timeout = options.dns_timeout,
             .link_activity_timeout = options.link_activity_timeout,
-            .tun_info = info,
         }, job);
     }
 
