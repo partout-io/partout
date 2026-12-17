@@ -707,7 +707,6 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         commit_count: usize = 0,
         commit_error: ?net.ConnectionStartError = null,
         rebind_count: usize = 0,
-        recreate_tun: bool = false,
         fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
             const self: *@This() = @ptrCast(@alignCast(raw));
             return &self.endpoint_list;
@@ -768,18 +767,15 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             if (self.commit_error) |err| return err;
             self.established_tun = tun;
         }
-        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
+        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: net.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
             std.debug.assert(self.established_tun != null);
             std.debug.assert(remote.link == null and remote.endpoint == null);
-            std.debug.assert((tun != null) == self.recreate_tun);
-            if (tun) |descriptor| {
-                self.established_tun.?.cleanup();
-                self.established_tun = descriptor;
-            }
+            self.established_tun.?.cleanup();
+            self.established_tun = tun;
             self.rebind_count += 1;
             // Requests arriving during the handoff must also be coalesced.
-            self.events.emit(.{ .needs_rebind = null });
+            self.events.emit(.{ .needs_rebind = .{ .profile = self.profile.* } });
             return true;
         }
         fn betterPath(raw: *anyopaque) void {
@@ -789,9 +785,8 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             var info = api.TunnelRemoteInfoWrapper{ .profile = self.profile.* };
             info = info.clone(std.testing.allocator) catch unreachable;
             defer info.deinit(std.testing.allocator);
-            const payload: ?api.TunnelRemoteInfoWrapper = if (self.recreate_tun) info else null;
-            events.emit(.{ .needs_rebind = payload });
-            events.emit(.{ .needs_rebind = payload });
+            events.emit(.{ .needs_rebind = info });
+            events.emit(.{ .needs_rebind = info });
         }
         fn networkChange(raw: *anyopaque, _: net.ReachabilityInfo) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -832,10 +827,9 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         };
     };
     const allocator = std.testing.allocator;
-    const scenarios = [_]struct { mode: net.Connection.DaemonIO, sync_establish: bool = true, recreate_tun: bool = false, err: ?net.ConnectionStartError = null }{
+    const scenarios = [_]struct { mode: net.Connection.DaemonIO, sync_establish: bool = true, err: ?net.ConnectionStartError = null }{
         .{ .mode = .none },
         .{ .mode = .looper },
-        .{ .mode = .none, .recreate_tun = true },
         .{ .mode = .none, .sync_establish = false },
         .{ .mode = .none, .sync_establish = false, .err = error.UnableToStart },
         .{ .mode = .none, .err = error.UnableToStart },
@@ -849,7 +843,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         const udp_options: []const bool = if (daemon_io == .looper) &.{ true, false } else &.{false};
         for (protocols) |proto| {
             for (udp_options) |connect_udp| {
-                var probe = Probe{ .recreate_tun = scenario.recreate_tun, .daemon_io = daemon_io, .sync_establish = scenario.sync_establish, .commit_error = commit_error, .endpoint = api.ExtendedEndpoint.init(if (proto == .udp6 or proto == .tcp6) "::1" else "127.0.0.1", .init(proto, 1194)).? };
+                var probe = Probe{ .daemon_io = daemon_io, .sync_establish = scenario.sync_establish, .commit_error = commit_error, .endpoint = api.ExtendedEndpoint.init(if (proto == .udp6 or proto == .tcp6) "::1" else "127.0.0.1", .init(proto, 1194)).? };
                 var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
                 defer registry.deinit(allocator);
                 var profile = try api.Profile.parse(allocator, mock_mod.connectionProfileJson());
@@ -916,11 +910,11 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 try std.testing.expect(probe.socket_connected == null);
                 try std.testing.expectEqual(@as(usize, 1), probe.start_count);
                 try std.testing.expectEqual(@as(usize, 1), probe.commit_count);
-                try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.set_tunnel_settings_count);
-                try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 2 else 0), probe.controller.tun.cleanups);
+                try std.testing.expectEqual(@as(usize, 3), probe.controller.set_tunnel_settings_count);
+                try std.testing.expectEqual(@as(usize, 2), probe.controller.tun.cleanups);
                 try std.testing.expectEqual(tun.fd, probe.established_tun.?.fd);
                 try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
-                if (scenario.recreate_tun) {
+                if (scenario.sync_establish) {
                     try daemon.testing.onLoop(owner, &probe, struct {
                         fn run(_: anytype, value: *Probe) daemon.Error!void {
                             value.controller.set_tunnel_settings_error = error.TunNotAvailable;
@@ -947,13 +941,13 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 }
                 sut.stop();
                 try std.testing.expect(probe.established_tun == null);
-                try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.tun.cleanups);
+                try std.testing.expectEqual(@as(usize, 3), probe.controller.tun.cleanups);
             }
         }
     }
 }
 
-test "looper owns TUN across startup and optional rebind replacement" {
+test "looper owns TUN across startup and rebind replacement" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Probe = struct {
         events: net.Connection.Events = undefined,
@@ -961,7 +955,6 @@ test "looper owns TUN across startup and optional rebind replacement" {
         profile: *const api.Profile = undefined,
         allocator: std.mem.Allocator = undefined,
         controller: mock_mod.MockTunnelController = .{},
-        recreate_tun: bool = false,
         rebind_count: usize = 0,
 
         fn create(raw: ?*anyopaque, allocator: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
@@ -979,22 +972,21 @@ test "looper owns TUN across startup and optional rebind replacement" {
         fn commit(_: *anyopaque, _: io.TunDescriptor) net.ConnectionStartError!void {
             @panic("looper-owned TUN must not be committed to the connection");
         }
-        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: ?io.TunDescriptor) net.ConnectionStartError!bool {
+        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: io.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const looper = self.daemon.implementation.connection.looper;
             std.debug.assert(looper.isAttached(.link) and looper.isAttached(.tun));
             std.debug.assert(remote.link != null);
-            std.debug.assert((tun != null) == self.recreate_tun);
-            if (tun) |descriptor| std.debug.assert(descriptor.fd == self.controller.tun.last_fd.?);
+            std.debug.assert(tun.fd == self.controller.tun.last_fd.?);
             // Replacing TUN releases its predecessor before borrowing the new one.
-            std.debug.assert(self.controller.tun.cleanups == @intFromBool(self.recreate_tun));
+            std.debug.assert(self.controller.tun.cleanups == 1);
             self.rebind_count += 1;
             return true;
         }
         fn betterPath(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const events = self.events;
-            events.emit(.{ .needs_rebind = if (self.recreate_tun) .{ .profile = self.profile.* } else null });
+            events.emit(.{ .needs_rebind = .{ .profile = self.profile.* } });
         }
         fn socket(_: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, port: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const wrapper = try io.SocketWrapper.create(allocator, null, .{ .port = port }) orelse return error.LinkNotActive;
@@ -1040,19 +1032,11 @@ test "looper owns TUN across startup and optional rebind replacement" {
     try waitForConnectionRequest(owner);
     try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
     try std.testing.expectEqual(@as(usize, 1), probe.controller.set_tunnel_settings_count);
-    for ([_]bool{ false, true }, 1..) |recreate, expected| {
-        try daemon.testing.onLoop(owner, recreate, struct {
-            fn run(loop: anytype, value: bool) daemon.Error!void {
-                const context: *Probe = @ptrCast(@alignCast(loop.connection.?.ptr));
-                context.recreate_tun = value;
-            }
-        }.run);
-        try daemon.testing.perform(owner, .onBetterPath);
-        try waitForRebind(owner, &probe, expected);
-        try std.testing.expectEqual(@as(usize, 1) + @intFromBool(recreate), probe.controller.set_tunnel_settings_count);
-        try std.testing.expectEqual(@as(usize, @intFromBool(recreate)), probe.controller.tun.cleanups);
-        try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
-    }
+    try daemon.testing.perform(owner, .onBetterPath);
+    try waitForRebind(owner, &probe, 1);
+    try std.testing.expectEqual(@as(usize, 2), probe.controller.set_tunnel_settings_count);
+    try std.testing.expectEqual(@as(usize, 1), probe.controller.tun.cleanups);
+    try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
     sut.stop();
     try std.testing.expectEqual(@as(usize, 2), probe.controller.tun.cleanups);
     try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
@@ -1162,6 +1146,7 @@ test "looper releases the link on failed start or rebind" {
     const Probe = struct {
         events: net.Connection.Events = undefined,
         scenario: Scenario,
+        profile: *const api.Profile = undefined,
         socket_count: usize = 0,
         start_count: usize = 0,
         rebind_count: usize = 0,
@@ -1177,6 +1162,7 @@ test "looper releases the link on failed start or rebind" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
+            self.profile = sb.profile;
             return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
         }
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
@@ -1188,9 +1174,8 @@ test "looper releases the link on failed start or rebind" {
                 else => .started,
             };
         }
-        fn rebind(raw: *anyopaque, _: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
+        fn rebind(raw: *anyopaque, _: net.RemoteDescriptor, _: net.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
-            std.debug.assert(tun == null);
             self.rebind_count += 1;
             return switch (self.scenario) {
                 .rebind_false => false,
@@ -1201,7 +1186,7 @@ test "looper releases the link on failed start or rebind" {
         fn betterPath(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const events = self.events;
-            events.emit(.{ .needs_rebind = null });
+            events.emit(.{ .needs_rebind = .{ .profile = self.profile.* } });
         }
         fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, port: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));

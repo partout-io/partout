@@ -235,11 +235,11 @@ pub const Connection = struct {
                 owned.cleanup();
             }
         }.call,
-        /// Replaces the link and optional TUN, retaining session state.
+        /// Replaces the link and TUN, retaining session state.
         /// Null requests a graceful session restart instead of an in-place rebind.
         /// In none mode, takes TUN ownership on entry, including on failure.
         /// In looper mode, both descriptors are borrowed.
-        rebind: ?*const fn (*anyopaque, RemoteDescriptor, ?io.TunDescriptor) StartError!bool = null,
+        rebind: ?*const fn (*anyopaque, RemoteDescriptor, io.TunDescriptor) StartError!bool = null,
         /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
         submit_packets: *const fn (*anyopaque, io.Side, io.Packets, ?[]const io.SocketAddress) io.ReadAction = struct {
             fn call(_: *anyopaque, _: io.Side, _: io.Packets, _: ?[]const io.SocketAddress) io.ReadAction {
@@ -259,7 +259,7 @@ pub const Connection = struct {
         stop: *const fn (*anyopaque) void,
 
         /// A refresh pauses link submissions and receives a replacement through
-        /// rebind, retaining TUN without re-establishing the connection when supported.
+        /// rebind when supported.
         network_change: *const fn (*anyopaque, io.ReachabilityInfo) void,
         better_path: *const fn (*anyopaque) void,
         /// Destroys this object. This is the very last step of the lifecycle.
@@ -281,7 +281,7 @@ pub const Connection = struct {
         return self.vtable.commit(self.ptr, tun);
     }
 
-    pub fn rebind(self: Connection, remote: RemoteDescriptor, tun: ?io.TunDescriptor) StartError!bool {
+    pub fn rebind(self: Connection, remote: RemoteDescriptor, tun: io.TunDescriptor) StartError!bool {
         const callback = self.vtable.rebind orelse return false;
         return callback(self.ptr, remote, tun);
     }

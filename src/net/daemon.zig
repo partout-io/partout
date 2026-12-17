@@ -755,10 +755,11 @@ const ConnectionDaemon = struct {
         switch (setup.action) {
             .start => self.startConnection(remote),
             .rebind => {
-                const tun = if (setup.tun_info) |info| self.createConnectionTun(info) catch |err| {
+                const info = setup.tun_info orelse @panic("rebind requires tunnel settings");
+                const tun = self.createConnectionTun(info) catch |err| {
                     self.handleConnectionLinkFailed(err);
                     return;
-                } else null;
+                };
                 const rebound = connection.rebind(remote, tun) catch |err| {
                     self.handleConnectionLinkFailed(err);
                     return;
@@ -829,14 +830,14 @@ const ConnectionDaemon = struct {
             .connecting, .connected => {},
             else => return,
         }
-        if (connection.vtable.rebind == null) {
+        if (connection.vtable.rebind == null or info == null) {
             log.write(.info, "Refresh LINK with a graceful session restart");
             try self.stopConnection(0, .rebind);
             self.clearConnectionTunnel();
             self.trackConnectionStatus(.disconnected);
             return;
         }
-        log.write(.info, if (info != null) "Refresh LINK and TUN" else "Refresh LINK, retaining TUN and tunnel settings");
+        log.write(.info, "Refresh LINK and TUN");
         if (self.looper.isAttached(.link)) try self.looper.detach(.link);
         self.requestConnection(.rebind, info);
     }
