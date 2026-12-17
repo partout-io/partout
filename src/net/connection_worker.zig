@@ -49,9 +49,10 @@ pub const ConnectionWorker = struct {
         action: Action,
         remote: anyerror!connection.RemoteDescriptor,
 
-        /// Releases a link that was not attached to the looper.
-        /// The receiver releases the action separately, including after successful handoff.
-        pub fn deinit(self: Completion) void {
+        /// Releases the action and any link still owned by the completion.
+        pub fn deinit(self: Completion, allocator: std.mem.Allocator) void {
+            var action = self.action;
+            action.deinit(allocator);
             const remote = self.remote catch return;
             if (remote.link) |link| link.cleanup();
         }

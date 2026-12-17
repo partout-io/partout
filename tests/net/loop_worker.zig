@@ -67,7 +67,7 @@ test "Windows links outlive the connection worker" {
         core.sleepMs(1);
     }
     const result = probe.result.?;
-    defer result.deinit();
+    defer result.deinit(std.testing.allocator);
     const remote = try result.remote;
     try std.testing.expectEqual(request.request_id, result.request_id);
     try std.testing.expectEqual(request.action, result.action);
@@ -126,6 +126,7 @@ test "Windows worker close drains each accepted completion and rejects new reque
     probe.released.store(true, .release);
     worker.destroy();
     destroyed = true;
+    defer for (probe.results[0..probe.count]) |result| result.?.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 2), probe.count);
     try std.testing.expectEqual(@as(u64, 1), probe.results[0].?.request_id);
     try std.testing.expectError(error.LinkNotActive, probe.results[0].?.remote);
@@ -153,7 +154,11 @@ test "Windows transport teardown does not wait for a blocked rebind" {
         }
         fn completed(raw: *anyopaque, _: *anyopaque, completion: Worker.Completion) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
-            if (completion.request_id == 1) self.first = completion else completion.deinit();
+            if (completion.request_id == 1) {
+                self.first = completion;
+            } else {
+                completion.deinit(std.testing.allocator);
+            }
             _ = self.completions.fetchAdd(1, .release);
         }
     };
@@ -179,9 +184,8 @@ test "Windows transport teardown does not wait for a blocked rebind" {
         if (core.monotonicNs() >= deadline) return error.Timeout;
         core.sleepMs(1);
     }
+    defer probe.first.?.deinit(std.testing.allocator);
     const remote = try probe.first.?.remote;
-    var owned_link = remote.link;
-    defer if (owned_link) |link| link.cleanup();
     var second = request;
     second.request_id = 2;
     second.action = .{ .rebind = .{} };
@@ -195,7 +199,7 @@ test "Windows transport teardown does not wait for a blocked rebind" {
     try std.testing.expectEqual(@as(usize, 6), try remote.link.?.io.writePacket("queued", 0, destination));
     var stop = Stop{ .link = remote.link.? };
     const thread = try std.Thread.spawn(.{}, Stop.run, .{&stop});
-    owned_link = null; // The stopping caller owns the link from this point.
+    probe.first.?.remote = .{}; // The stopping caller now owns the link.
     while (!stop.done.load(.acquire) and core.monotonicNs() < deadline) core.sleepMs(1);
     const finished_while_blocked = stop.done.load(.acquire);
     // Release before joining so a regression reports a failure instead of hanging.

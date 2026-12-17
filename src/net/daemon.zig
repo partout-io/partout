@@ -586,7 +586,6 @@ const ConnectionDaemon = struct {
         const job: *Job = @ptrCast(@alignCast(context));
         job.* = .{ .message = .{ .setupConnection = setup }, .owned = true };
         self.enqueue(job) catch {
-            setup.deinit();
             job.message.deinit(self.daemon.allocator);
             self.daemon.allocator.destroy(job);
         };
@@ -710,15 +709,11 @@ const ConnectionDaemon = struct {
         self.daemon.finishStop();
     }
 
-    fn handleConnectionSetup(self: *ConnectionDaemon, setup: ConnectionSetup) !void {
-        if (self.conn_request != setup.request_id or self.daemon.state != .started) {
-            setup.deinit();
-            return;
-        }
+    fn handleConnectionSetup(self: *ConnectionDaemon, setup: *ConnectionSetup) !void {
+        if (self.conn_request != setup.request_id or self.daemon.state != .started) return;
         // A path notification can overtake DNS/socket preparation. Discard
         // its result and prepare for the latest path before handing off I/O.
         if (self.is_stale_conn_request) {
-            setup.deinit();
             self.conn_request = null;
             if (setup.action == .start and !self.monitor.isReachable()) {
                 self.trackConnectionStatus(.disconnected);
@@ -732,13 +727,14 @@ const ConnectionDaemon = struct {
         defer if (self.conn_request == setup.request_id) {
             self.conn_request = null;
         };
-        const remote = setup.remote catch |err| {
+        const owned_remote = if (setup.remote) |*value| value else |err| {
             self.handleConnectionRequestFailed(setup.action, err);
             return;
         };
         const connection = self.connection orelse @panic("handleConnectionSetup but no connection");
+        // Protocol callbacks borrow the link after the looper takes ownership.
+        const remote = owned_remote.*;
         if (remote.link) |link| {
-            errdefer link.cleanup();
             // Preserve the local port when replacing an unconnected socket.
             if (remote.endpoint == null) self.connection.?.local_port = remote.local_port;
             log.write(.notice, "Link is active");
@@ -751,6 +747,7 @@ const ConnectionDaemon = struct {
                 .on_read = .{ .context = self, .callback = onLinkRead },
                 .on_failure = .{ .context = self, .callback = onLinkFailure },
             });
+            owned_remote.link = null;
         }
         switch (setup.action) {
             .start => self.startConnection(remote),
@@ -1029,10 +1026,7 @@ const ConnectionDaemon = struct {
         // Accepted deferred messages own their payload until job completion.
         fn deinit(self: Message, allocator: std.mem.Allocator) void {
             switch (self) {
-                .setupConnection => |setup| {
-                    var action = setup.action;
-                    action.deinit(allocator);
-                },
+                .setupConnection => |setup| setup.deinit(allocator),
                 .onConnectionEvent => |event| switch (event) {
                     .established => |success| deinitTunnelInfo(allocator, success.info),
                     .needs_rebind => |info| deinitTunnelInfo(allocator, info),
@@ -1077,7 +1071,7 @@ const ConnectionDaemon = struct {
                 const was_last = job == last;
 
                 // Run jobs if thread is still running.
-                const result = if (running) self.dispatch(job.message) else error.Closed;
+                const result = if (running) self.dispatch(&job.message) else error.Closed;
                 result catch |err| {
                     switch (err) {
                         error.Closed => log.write(.debug, "Discard connection event loop job, loop closed"),
@@ -1150,11 +1144,6 @@ const ConnectionDaemon = struct {
     }
 
     fn completeJob(self: *ConnectionDaemon, job: *Job, result: Error!void) bool {
-        if (result) |_| {} else |err| {
-            if (job.owned and err == error.Closed and job.message == .setupConnection) {
-                job.message.setupConnection.deinit();
-            }
-        }
         const owned = job.owned;
         self.jobs_mutex.lock();
         const still_running = self.is_running;
@@ -1197,14 +1186,14 @@ const ConnectionDaemon = struct {
             self.jobs_mutex.unlock();
             return error.Closed;
         }
+        var job = Job{ .message = message };
         // Nested calls execute inline, outside the mailbox lock.
         if (self.isCurrentThread()) {
             self.jobs_mutex.unlock();
-            return self.dispatch(message);
+            return self.dispatch(&job.message);
         }
         defer self.jobs_mutex.unlock();
 
-        var job = Job{ .message = message };
         self.jobs.append(&job);
         _ = io_c.pp_mux_wake(self.mux);
         while (!job.done) self.jobs_condition.wait(&self.jobs_mutex);
@@ -1221,12 +1210,12 @@ const ConnectionDaemon = struct {
 
     // Controls use plain verbs; incoming on... callbacks enqueue messages.
     // Dispatch invokes handle... methods on the actor; helpers use ordinary names.
-    fn dispatch(self: *ConnectionDaemon, message: Message) Error!void {
-        switch (message) {
+    fn dispatch(self: *ConnectionDaemon, message: *Message) Error!void {
+        switch (message.*) {
             .start => try self.handleStart(),
             .hold => self.handleStop(.preserve_environment),
             .stop => self.handleStop(.clear_environment),
-            .setupConnection => |setup| self.handleConnectionSetup(setup) catch |err| self.handleConnectionRequestFailed(setup.action, err),
+            .setupConnection => |*setup| self.handleConnectionSetup(setup) catch |err| self.handleConnectionRequestFailed(setup.action, err),
             .onConnectionEvent => |event| self.handleConnectionEvent(event),
             .resumeGate => self.handleResumeGate(),
             .onReachability => |reachability| self.handleReachability(reachability),
