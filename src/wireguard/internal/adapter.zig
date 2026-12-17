@@ -171,17 +171,20 @@ pub const WireGuardAdapter = struct {
 
     pub fn stop(self: *WireGuardAdapter, allocator: std.mem.Allocator) void {
         if (!self.isStopped()) log.write(.info, "Stop adapter");
-        switch (self.state) {
-            .started => |handle| {
-                self.backend.turnOff(handle);
-                self.tunnel.cleanup();
-            },
-            .temporary_shutdown, .recommitting => self.tunnel.cleanup(),
-            .stopped, .awaiting_commit => {},
+        // A prepared connection can be stopped before commit starts Go.
+        const previous = self.state;
+        switch (previous) {
+            .started => |handle| self.backend.turnOff(handle),
+            .stopped, .awaiting_commit, .temporary_shutdown, .recommitting => {},
         }
         self.state = .stopped;
         self.last_reachable = false;
         self.endpoint_resolver.reset(allocator);
+        switch (previous) {
+            .started, .temporary_shutdown, .recommitting => self.tunnel.cleanup(),
+            .stopped, .awaiting_commit => {},
+        }
+        self.tunnel = undefined;
     }
 
     pub fn isStarted(self: *const WireGuardAdapter) bool {
@@ -234,6 +237,12 @@ pub const WireGuardAdapter = struct {
             },
             .stopped, .awaiting_commit => return .unchanged,
         }
+    }
+
+    pub fn prepareLinkRefresh(self: *WireGuardAdapter, info: api.TunnelRemoteInfoWrapper, events: net.Connection.Events) void {
+        if (self.state != .temporary_shutdown) return;
+        self.state = .recommitting;
+        events.emit(.{ .needs_rebind = info });
     }
 
     /// Retries only if no newer reachability event made the pending attempt
@@ -368,9 +377,7 @@ pub const WireGuardAdapter = struct {
         // changed while the backend was down.
         self.endpoint_resolver.reset(allocator);
         try self.endpoint_resolver.cacheAll(allocator);
-        const info = try self.buildTunnelInfo(allocator);
-        self.state = .recommitting;
-        return .{ .needs_rebind = info };
+        return .{ .needs_rebind = try self.buildTunnelInfo(allocator) };
     }
 };
 

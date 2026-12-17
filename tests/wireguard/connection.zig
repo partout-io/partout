@@ -976,6 +976,11 @@ test "WireGuard adapter supports startup and both reachability policies" {
     try std.testing.expect(result == .needs_rebind);
     var info = result.needs_rebind;
     defer info.deinit(allocator);
+    var recorder = EventRecorder{};
+    try std.testing.expect(sut.state == .temporary_shutdown);
+    sut.prepareLinkRefresh(info, recorder.events());
+    try std.testing.expect(sut.state == .recommitting);
+    try std.testing.expectEqual(@as(usize, 1), recorder.tun_request_count);
     var replacement = mock.TunStats{};
     try sut.commit(allocator, try replacement.descriptor(allocator));
     try std.testing.expectEqual(@as(usize, 2), fake_backend.turn_on_count);

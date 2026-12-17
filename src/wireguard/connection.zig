@@ -173,7 +173,7 @@ const WireGuardConnection = struct {
         self.cancelTemporaryShutdownRetry();
         switch (self.adapter.didUpdateReachable(self.allocator, reachability.reachable)) {
             .unchanged => {},
-            .needs_rebind => |info| self.requestTun(info),
+            .needs_rebind => |info| self.prepareLinkRefresh(info),
             .retry => |err| {
                 self.reportActivationFailure(err);
                 self.scheduleTemporaryShutdownRetry();
@@ -181,10 +181,10 @@ const WireGuardConnection = struct {
         }
     }
 
-    fn requestTun(self: *WireGuardConnection, info: api.TunnelRemoteInfoWrapper) void {
+    fn prepareLinkRefresh(self: *WireGuardConnection, info: api.TunnelRemoteInfoWrapper) void {
         var owned = info;
         defer owned.deinit(self.allocator);
-        self.events.emit(.{ .needs_rebind = info });
+        self.adapter.prepareLinkRefresh(info, self.events);
     }
 
     fn reportDataCount(self: *const WireGuardConnection) void {
@@ -287,7 +287,7 @@ const WireGuardConnection = struct {
         self.temporary_shutdown_retry_timer_active = false;
         switch (self.adapter.retryTemporaryShutdown(self.allocator)) {
             .unchanged => {},
-            .needs_rebind => |info| self.requestTun(info),
+            .needs_rebind => |info| self.prepareLinkRefresh(info),
             .retry => |err| {
                 self.reportActivationFailure(err);
                 self.scheduleTemporaryShutdownRetry();
