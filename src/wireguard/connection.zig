@@ -123,7 +123,7 @@ const WireGuardConnection = struct {
         return .{
             .ptr = self,
             .vtable = &wireguard_connection_vtable,
-            .daemon_io = .{ .none = .{ .commit = commitCallback } },
+            .daemon_io = wireguard_io,
         };
     }
 
@@ -429,7 +429,7 @@ fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.
     return self.start();
 }
 
-fn commitCallback(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartError!void {
+fn commit(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartError!void {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.commit(descriptor);
 }
@@ -438,6 +438,10 @@ fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: net.TunDescriptor) net.
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.rebind(tun);
 }
+
+const wireguard_io = net.Connection.DaemonIO{ .none = .{
+    .commit = commit,
+} };
 
 const wireguard_connection_vtable = net.Connection.VTable{
     .endpoints = endpoints,
