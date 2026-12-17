@@ -130,6 +130,7 @@ pub const WireGuardAdapter = struct {
         var info = try self.buildTunnelInfo(allocator);
         errdefer info.deinit(allocator);
 
+        log.write(.info, "Start adapter");
         // Cache hostnames before the daemon applies tunnel settings.
         try self.endpoint_resolver.cacheAll(allocator);
         self.state = .awaiting_commit;
@@ -290,6 +291,7 @@ pub const WireGuardAdapter = struct {
         allocator: std.mem.Allocator,
         wg_config: [:0]const u8,
     ) StartBackendError!i32 {
+        log.write(.debug, "Start wg-go backend");
         const handle = self.backend.turnOn(allocator, wg_config, .{
             .profile_id = self.profile.id,
             .tun = self.tunnel.tunWrapper() orelse return error.CannotLocateTunnelFileDescriptor,
