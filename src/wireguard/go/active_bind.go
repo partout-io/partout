@@ -5,7 +5,6 @@ package main
 
 import (
 	"errors"
-	"net"
 	"sync"
 
 	"golang.zx2c4.com/wireguard/conn"
@@ -58,9 +57,7 @@ func (b *activeBind) configure(families int) error {
 }
 
 func (b *activeBind) Send(bufs [][]byte, ep conn.Endpoint) error {
-	if !b.gate.TryRLock() {
-		return net.ErrClosed
-	}
+	b.gate.RLock()
 	defer b.gate.RUnlock()
 	return b.Bind.Send(bufs, ep)
 }
