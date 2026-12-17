@@ -123,7 +123,7 @@ const WireGuardConnection = struct {
         return .{
             .ptr = self,
             .vtable = &wireguard_connection_vtable,
-            .daemon_io = .{ .none = commitCallback },
+            .daemon_io = .{ .none = .{ .commit = commitCallback } },
         };
     }
 

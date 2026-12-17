@@ -490,7 +490,7 @@ fn pauseReads(_: *anyopaque, _: io.Side, _: io.Packets, _: ?[]const io.SocketAdd
 
 fn ignoreFailure(_: *anyopaque, _: io.Side, _: io.Failure) void {}
 
-const test_none = net.Connection.DaemonIO{ .none = discardTun };
+const test_none = net.Connection.DaemonIO{ .none = .{ .commit = discardTun } };
 const test_looper = net.Connection.DaemonIO{ .looper = .{ .submit_packets = pauseReads, .io_failed = ignoreFailure } };
 
 const FailingStartConnection = struct {
@@ -743,7 +743,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             return .{
                 .ptr = self,
                 .vtable = &vtable,
-                .daemon_io = if (self.daemon_io == .none) .{ .none = commit } else test_looper,
+                .daemon_io = if (self.daemon_io == .none) .{ .none = .{ .commit = commit } } else test_looper,
             };
         }
         fn start(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {

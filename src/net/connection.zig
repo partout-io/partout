@@ -182,8 +182,11 @@ pub const Connection = struct {
     daemon_io: DaemonIO,
 
     pub const DaemonIO = union(enum) {
-        /// The backend handles packet I/O. Commit takes TUN ownership even on failure.
-        none: *const fn (*anyopaque, io.TunDescriptor) StartError!void,
+        /// The backend handles packet I/O.
+        none: struct {
+            /// Takes TUN ownership on entry, including on failure.
+            commit: *const fn (*anyopaque, io.TunDescriptor) StartError!void,
+        },
         /// The daemon creates sockets and TUN; the looper owns their lifetime and I/O.
         looper: struct {
             /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
@@ -252,7 +255,7 @@ pub const Connection = struct {
     }
 
     pub fn commit(self: Connection, tun: io.TunDescriptor) StartError!void {
-        return self.daemon_io.none(self.ptr, tun);
+        return self.daemon_io.none.commit(self.ptr, tun);
     }
 
     pub fn rebind(self: Connection, remote: RemoteDescriptor, tun: io.TunDescriptor) StartError!bool {
