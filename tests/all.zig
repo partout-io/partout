@@ -54,7 +54,6 @@ const test_openvpn_internal_tls = @import("openvpn/internal/tls.zig");
 const test_openvpn_parser = @import("openvpn/parser.zig");
 const test_openvpn_serializer = @import("openvpn/serializer.zig");
 const test_wireguard_connection = @import("wireguard/connection.zig");
-const test_wireguard_passive_io = @import("wireguard/passive_io.zig");
 const test_wireguard_exports = @import("wireguard/exports.zig");
 const test_wireguard_parser = @import("wireguard/parser.zig");
 const test_wireguard_serializer = @import("wireguard/serializer.zig");
@@ -122,7 +121,6 @@ comptime {
     }
     if (source.wireguard_enabled) {
         _ = test_wireguard_connection;
-        _ = test_wireguard_passive_io;
         _ = test_wireguard_exports;
         _ = test_wireguard_parser;
         _ = test_wireguard_serializer;

@@ -33,8 +33,3 @@ void pp_wg_send_keepalives(int handle);
 int pp_wg_get_socket_v4(int handle);
 int pp_wg_get_socket_v6(int handle);
 #endif
-
-#include "wg_go/passive_io.h"
-int32_t pp_wg_turn_on_passive(const char *, const wg_passive_link *, const wg_passive_tun *, void *, pp_wg_logger_fn, const char *);
-
-void pp_wg_complete_io(uintptr_t, uint32_t, int32_t);

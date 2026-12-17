@@ -22,7 +22,7 @@ TunnelController::TunnelController(
     VpnChannel const &channel, Models::TunnelControllerOptions controller_options
 )
     : controller_options_(std::move(controller_options)), state_(channel) {
-    // Keep an implicit MTA available to the daemon actor and passive callers.
+    // Keep an implicit MTA available to the daemon actor and Go callbacks.
     // Activation factories can outlive an individual session.
     static const auto apartment = [] {
         CO_MTA_USAGE_COOKIE cookie{};

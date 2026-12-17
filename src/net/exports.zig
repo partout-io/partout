@@ -45,7 +45,6 @@ pub const LinkDescriptor = io.LinkDescriptor;
 pub const Looper = looper.Looper;
 pub const NetworkMonitor = sandbox.NetworkMonitor;
 pub const Packets = io.Packets;
-pub const CallbackTransport = io.CallbackTransport;
 pub const Platform = platform.Platform;
 pub const ReadAction = io.ReadAction;
 pub const ReachabilityInfo = io.ReachabilityInfo;
