@@ -147,15 +147,14 @@ const WireGuardConnection = struct {
         };
     }
 
-    fn rebind(self: *WireGuardConnection, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
-        const was_started = self.adapter.isStarted();
+    fn rebind(self: *WireGuardConnection, tun: net.TunDescriptor) net.ConnectionStartError!bool {
         const rebound = self.adapter.rebind(self.allocator, tun) catch |err| return activationError(err);
         if (!rebound) {
             self.scheduleTemporaryShutdownRetry();
             return true;
         }
-        if (!was_started and self.adapter.isStarted()) self.backendStarted();
-        return !self.adapter.isStopped();
+        self.backendStarted();
+        return true;
     }
 
     fn stop(self: *WireGuardConnection) void {
@@ -431,7 +430,7 @@ fn commit(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartErr
     return self.commit(descriptor);
 }
 
-fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
+fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: net.TunDescriptor) net.ConnectionStartError!bool {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.rebind(tun);
 }

@@ -16,30 +16,50 @@ const log = core.logging;
 /// Owns endpoint storage and DNS state until destroy() drains preparation.
 pub const ConnectionWorker = struct {
     const Self = @This();
-    pub const Action = enum { start, rebind };
+    pub const Action = union(enum) {
+        start,
+        /// Owned by the request until delivery, then by the completion receiver.
+        rebind: api.TunnelRemoteInfoWrapper,
+
+        pub fn clone(self: Action, allocator: std.mem.Allocator) !Action {
+            return switch (self) {
+                .start => .start,
+                .rebind => |info| .{ .rebind = try info.clone(allocator) },
+            };
+        }
+
+        pub fn deinit(self: *Action, allocator: std.mem.Allocator) void {
+            switch (self.*) {
+                .start => {},
+                .rebind => |*info| info.deinit(allocator),
+            }
+        }
+    };
     pub const Request = struct {
         request_id: u64,
         action: Action,
-        local_port: u16,
         reachability: ?io.ReachabilityInfo,
         connect_udp: bool,
         dns_timeout: u32,
         link_activity_timeout: u32,
-        /// Owned by the request until delivery, then by the completion receiver.
-        tun_info: ?api.TunnelRemoteInfoWrapper = null,
     };
     pub const Completion = struct {
         request_id: u64,
         action: Action,
         remote: anyerror!connection.RemoteDescriptor,
-        /// Owned by the completion receiver.
-        tun_info: ?api.TunnelRemoteInfoWrapper = null,
 
-        /// Releases a link that was not handed to the connection/looper.
-        /// The receiver releases tun_info separately, including after successful handoff.
-        pub fn deinit(self: Completion) void {
-            const remote = self.remote catch return;
-            if (remote.link) |link| link.cleanup();
+        /// Releases the action and any link still owned by the completion.
+        pub fn deinit(self: Completion, allocator: std.mem.Allocator) void {
+            var completion = self;
+            completion.releaseLink();
+            completion.action.deinit(allocator);
+        }
+
+        pub fn releaseLink(self: *Completion) void {
+            const remote = if (self.remote) |*value| value else |_| return;
+            const link = remote.link orelse return;
+            remote.link = null;
+            link.cleanup();
         }
     };
     pub const Callback = struct {
@@ -134,7 +154,6 @@ pub const ConnectionWorker = struct {
             .request_id = work.request.request_id,
             .action = work.request.action,
             .remote = remote,
-            .tun_info = work.request.tun_info,
         });
     }
 
@@ -154,16 +173,12 @@ pub const ConnectionWorker = struct {
             resolved.plainSocketType() == .udp and !request.connect_udp
         else
             true;
-        var descriptor = try self.factory.create(
+        remote.link = try self.factory.create(
             self.allocator,
             if (unconnected) null else endpoint,
-            request.local_port,
             request.reachability,
             request.link_activity_timeout,
         );
-        errdefer descriptor.cleanup();
-        if (unconnected) remote.local_port = (try descriptor.localAddress()).port;
-        remote.link = descriptor;
         return remote;
     }
 };

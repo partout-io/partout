@@ -159,8 +159,8 @@ pub const WireGuardAdapter = struct {
     }
 
     /// False means the suspended adapter needs a local retry.
-    pub fn rebind(self: *WireGuardAdapter, allocator: std.mem.Allocator, tun: ?net.TunDescriptor) ActivationError!bool {
-        if (tun) |descriptor| self.commit(allocator, descriptor) catch |err| {
+    pub fn rebind(self: *WireGuardAdapter, allocator: std.mem.Allocator, tun: net.TunDescriptor) ActivationError!bool {
+        self.commit(allocator, tun) catch |err| {
             if (self.state != .recommitting) return err;
             self.state = .temporary_shutdown;
             log.writef(.err, "Unable to resume WireGuard tunnel: {s}", .{@errorName(err)});
