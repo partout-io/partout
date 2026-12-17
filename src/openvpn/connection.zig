@@ -204,10 +204,7 @@ const OpenVPNConnection = struct {
             .ptr = self,
             .vtable = &openvpn_connection_vtable,
             .endpoints = self.endpoints,
-            .daemon_io = .{ .looper = .{
-                .submit_packets = submitPacketsCallback,
-                .io_failed = ioFailedCallback,
-            } },
+            .daemon_io = openvpn_io,
         };
     }
 
@@ -493,7 +490,7 @@ fn stop(ptr: *anyopaque) void {
     self.stop();
 }
 
-fn submitPacketsCallback(
+fn submitPackets(
     ptr: *anyopaque,
     side: net.Side,
     packets: net.Packets,
@@ -513,7 +510,7 @@ fn isPeerSource(source: net.SocketAddress, peer: net.SocketAddress) bool {
     return std.mem.eql(u8, source.address[0..size], peer.address[0..size]);
 }
 
-fn ioFailedCallback(
+fn ioFailed(
     ptr: *anyopaque,
     side: net.Side,
     failure: net.Failure,
@@ -538,6 +535,11 @@ fn destroy(ptr: *anyopaque) void {
 }
 
 // MARK: - Vtables
+
+const openvpn_io = net.Connection.DaemonIO{ .looper = .{
+    .submit_packets = submitPackets,
+    .io_failed = ioFailed,
+} };
 
 const openvpn_connection_vtable = net.Connection.VTable{
     .start = start,
