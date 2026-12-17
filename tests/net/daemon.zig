@@ -191,7 +191,7 @@ test "daemon dispatches controls to actor and owns queued establishment metadata
             self.events = sb.events;
             self.looper = @ptrCast(@alignCast(sb.writer.?.ptr));
             self.profile = sb.profile;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .link };
+            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
         }
         fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
             const list = struct {
@@ -700,9 +700,8 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         established_tun: ?io.TunDescriptor = null,
         controller: mock_mod.MockTunnelController = .{},
         link_attached: bool = false,
-        link_port: u16 = 0,
         socket_connected: ?bool = null,
-        remote: ?net.RemoteDescriptor = null,
+        peer: ?io.SocketEndpoint = null,
         start_count: usize = 0,
         startup_count_reports: usize = 0,
         commit_count: usize = 0,
@@ -724,10 +723,16 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             const self: *@This() = @ptrCast(@alignCast(raw));
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             self.start_count += 1;
-            self.remote = remote;
             self.link_attached = self.daemon.implementation.connection.looper.isAttached(.link);
-            self.link_port = if (remote.link) |link| (link.localAddress() catch return error.UnableToStart).port else 0;
-            if (self.daemon_io == .looper) return .failed;
+            if (self.daemon_io == .looper) {
+                const link = remote.link orelse return error.UnableToStart;
+                const address = link.localAddress() catch return error.UnableToStart;
+                std.debug.assert(address.port != 0);
+                if (!self.socket_connected.?) std.debug.assert(remote.local_port == address.port);
+                self.peer = remote.endpoint;
+                return .failed;
+            }
+            std.debug.assert(remote.link == null and remote.endpoint == null);
             const info = api.TunnelRemoteInfoWrapper{
                 .profile = self.profile.*,
                 .original_module_id = source.net_connection.activeConnectionModule(self.profile).?.id(),
@@ -766,8 +771,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
             std.debug.assert(self.established_tun != null);
-            if (self.remote.?.link) |link| link.cleanup();
-            self.remote = remote;
+            std.debug.assert(remote.link == null and remote.endpoint == null);
             std.debug.assert((tun != null) == self.recreate_tun);
             if (tun) |descriptor| {
                 self.established_tun.?.cleanup();
@@ -800,12 +804,8 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
         }
         fn stop(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
-            if (self.daemon_io != .looper) {
-                if (self.remote) |remote| if (remote.link) |link| link.cleanup();
-                self.remote = null;
-                if (self.established_tun) |tun| tun.cleanup();
-                self.established_tun = null;
-            }
+            if (self.established_tun) |tun| tun.cleanup();
+            self.established_tun = null;
         }
         fn socket(raw: ?*anyopaque, allocator: std.mem.Allocator, endpoint: ?api.ExtendedEndpoint, port: u16, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
@@ -834,24 +834,21 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
     const allocator = std.testing.allocator;
     const scenarios = [_]struct { mode: net.Connection.DaemonIO, sync_establish: bool = true, recreate_tun: bool = false, err: ?net.ConnectionStartError = null }{
         .{ .mode = .none },
-        .{ .mode = .link },
         .{ .mode = .looper },
         .{ .mode = .none, .recreate_tun = true },
-        .{ .mode = .link, .recreate_tun = true },
         .{ .mode = .none, .sync_establish = false },
-        .{ .mode = .link, .sync_establish = false },
         .{ .mode = .none, .sync_establish = false, .err = error.UnableToStart },
-        .{ .mode = .link, .sync_establish = false, .err = error.OutOfMemory },
         .{ .mode = .none, .err = error.UnableToStart },
-        .{ .mode = .link, .err = error.UnableToStart },
         .{ .mode = .none, .err = error.OutOfMemory },
-        .{ .mode = .link, .err = error.OutOfMemory },
     };
-    for ([_]api.IPSocketType{ .udp, .udp4, .udp6, .tcp, .tcp4, .tcp6 }) |proto| {
-        for (scenarios) |scenario| {
-            const daemon_io = scenario.mode;
-            const commit_error = scenario.err;
-            for ([_]bool{ true, false }) |connect_udp| {
+    for (scenarios) |scenario| {
+        const daemon_io = scenario.mode;
+        const commit_error = scenario.err;
+        // Only looper mode opens a socket.
+        const protocols: []const api.IPSocketType = if (daemon_io == .looper) &.{ .udp, .udp4, .udp6, .tcp, .tcp4, .tcp6 } else &.{.udp};
+        const udp_options: []const bool = if (daemon_io == .looper) &.{ true, false } else &.{false};
+        for (protocols) |proto| {
+            for (udp_options) |connect_udp| {
                 var probe = Probe{ .recreate_tun = scenario.recreate_tun, .daemon_io = daemon_io, .sync_establish = scenario.sync_establish, .commit_error = commit_error, .endpoint = api.ExtendedEndpoint.init(if (proto == .udp6 or proto == .tcp6) "::1" else "127.0.0.1", .init(proto, 1194)).? };
                 var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
                 defer registry.deinit(allocator);
@@ -872,16 +869,25 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 try std.testing.expectError(error.AlreadyStarted, sut.start());
                 try waitForConnectionRequest(sut.implementation.connection);
                 try std.testing.expectError(error.AlreadyStarted, sut.start());
-                if (scenario.sync_establish and daemon_io != .looper) {
+                try std.testing.expectEqual(daemon_io == .looper, probe.link_attached);
+                if (daemon_io == .looper) {
+                    const peer = probe.peer orelse return error.TestUnexpectedResult;
+                    try std.testing.expectEqual(proto, peer.type);
+                    try std.testing.expectEqual(@as(u16, 1194), peer.address.port);
+                    try std.testing.expectEqual(connect_udp or peer.plainSocketType() == .tcp, probe.socket_connected.?);
+                    try std.testing.expectEqual(@as(usize, 0), probe.startup_count_reports);
+                    continue;
+                }
+                try std.testing.expect(probe.socket_connected == null);
+                if (scenario.sync_establish) {
                     try std.testing.expect(probe.startup_reachability_saw_commit);
                 }
-                try std.testing.expectEqual(@as(usize, if (daemon_io != .looper and commit_error == null) 1 else 0), probe.startup_count_reports);
+                try std.testing.expectEqual(@as(usize, if (commit_error == null) 1 else 0), probe.startup_count_reports);
                 if (commit_error) |err| {
                     try std.testing.expectEqual(@as(u64, 0), sut.snapshot_publisher.environment.data_count.received);
                     try std.testing.expectEqual(@as(usize, 1), probe.commit_count);
                     try std.testing.expectEqual(@as(usize, 1), probe.controller.tun.cleanups);
                     try std.testing.expect(probe.established_tun == null);
-                    try std.testing.expect(probe.remote == null);
                     try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);
                     try std.testing.expectEqual(daemon.testing.codeForDaemonStartError(err), sut.snapshot_publisher.last_error.?.code);
                     for (sut.test_status_history[0..sut.test_status_count]) |status| {
@@ -889,86 +895,59 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                     }
                     continue;
                 }
-                try std.testing.expectEqual(daemon_io == .looper, probe.link_attached);
-                if (daemon_io == .none) {
-                    try std.testing.expect(probe.remote.?.link == null);
-                    try std.testing.expect(probe.remote.?.endpoint == null);
-                    try std.testing.expectEqual(@as(u16, 0), probe.link_port);
-                    try std.testing.expect(probe.socket_connected == null);
-                } else {
-                    try std.testing.expect(probe.link_port != 0);
-                }
-                if (daemon_io != .looper) {
-                    const owner = sut.implementation.connection;
-                    try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
-                    try std.testing.expectEqual(@as(u64, 123), sut.snapshot_publisher.environment.data_count.received);
-                    try std.testing.expectEqual(@as(u64, 456), sut.snapshot_publisher.environment.data_count.sent);
-                    try std.testing.expect(probe.established_tun != null);
-                    try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
-                }
-                if (daemon_io != .none) {
-                    const peer = probe.remote.?.endpoint.?;
-                    try std.testing.expectEqual(proto, peer.type);
-                    try std.testing.expectEqual(@as(u16, 1194), peer.address.port);
-                    try std.testing.expectEqual(connect_udp or peer.plainSocketType() == .tcp, probe.socket_connected.?);
-                    if (!probe.socket_connected.?) try std.testing.expect(probe.remote.?.local_port != 0);
-                }
-                if (daemon_io != .looper) {
-                    const owner = sut.implementation.connection;
-                    const tun = probe.established_tun.?;
-                    try daemon.testing.perform(owner, .onBetterPath);
-                    // Duplicate queued requests and requests during handoff share one rebind.
-                    try waitForConnectionRequest(sut.implementation.connection);
-                    try std.testing.expectError(error.AlreadyStarted, sut.start());
-                    try waitForRebind(owner, &probe, 1);
-                    try std.testing.expectEqual(@as(usize, 1), probe.rebind_count);
-                    try daemon.testing.perform(owner, .{ .onReachability = .{ .reachable = true } });
-                    try waitForConnectionRequest(sut.implementation.connection);
-                    try std.testing.expectError(error.AlreadyStarted, sut.start());
-                    try waitForRebind(owner, &probe, 2);
-                    try std.testing.expectEqual(@as(usize, 2), probe.rebind_count);
-                    if (daemon_io == .none) {
-                        try std.testing.expect(probe.remote.?.link == null);
-                        try std.testing.expect(probe.socket_connected == null);
-                    }
-                    try std.testing.expectEqual(@as(usize, 1), probe.start_count);
-                    try std.testing.expectEqual(@as(usize, 1), probe.commit_count);
-                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.set_tunnel_settings_count);
-                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 2 else 0), probe.controller.tun.cleanups);
-                    try std.testing.expectEqual(tun.fd, probe.established_tun.?.fd);
-                    try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
-                    if (scenario.recreate_tun) {
-                        try daemon.testing.onLoop(owner, &probe, struct {
-                            fn run(_: anytype, value: *Probe) daemon.Error!void {
-                                value.controller.set_tunnel_settings_error = error.TunNotAvailable;
-                                Probe.betterPath(value);
+                const owner = sut.implementation.connection;
+                try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
+                try std.testing.expectEqual(@as(u64, 123), sut.snapshot_publisher.environment.data_count.received);
+                try std.testing.expectEqual(@as(u64, 456), sut.snapshot_publisher.environment.data_count.sent);
+                try std.testing.expect(probe.established_tun != null);
+                try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
+                const tun = probe.established_tun.?;
+                try daemon.testing.perform(owner, .onBetterPath);
+                // Duplicate queued requests and requests during handoff share one rebind.
+                try waitForConnectionRequest(sut.implementation.connection);
+                try std.testing.expectError(error.AlreadyStarted, sut.start());
+                try waitForRebind(owner, &probe, 1);
+                try std.testing.expectEqual(@as(usize, 1), probe.rebind_count);
+                try daemon.testing.perform(owner, .{ .onReachability = .{ .reachable = true } });
+                try waitForConnectionRequest(sut.implementation.connection);
+                try std.testing.expectError(error.AlreadyStarted, sut.start());
+                try waitForRebind(owner, &probe, 2);
+                try std.testing.expectEqual(@as(usize, 2), probe.rebind_count);
+                try std.testing.expect(probe.socket_connected == null);
+                try std.testing.expectEqual(@as(usize, 1), probe.start_count);
+                try std.testing.expectEqual(@as(usize, 1), probe.commit_count);
+                try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.set_tunnel_settings_count);
+                try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 2 else 0), probe.controller.tun.cleanups);
+                try std.testing.expectEqual(tun.fd, probe.established_tun.?.fd);
+                try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
+                if (scenario.recreate_tun) {
+                    try daemon.testing.onLoop(owner, &probe, struct {
+                        fn run(_: anytype, value: *Probe) daemon.Error!void {
+                            value.controller.set_tunnel_settings_error = error.TunNotAvailable;
+                            Probe.betterPath(value);
+                        }
+                    }.run);
+                    const deadline = core.monotonicNs() + 2 * std.time.ns_per_s;
+                    while (core.monotonicNs() < deadline) {
+                        var failed = false;
+                        try daemon.testing.onLoop(owner, &failed, struct {
+                            fn run(loop: anytype, out: *bool) daemon.Error!void {
+                                out.* = loop.daemon.snapshot_publisher.last_error != null;
                             }
                         }.run);
-                        const deadline = core.monotonicNs() + 2 * std.time.ns_per_s;
-                        while (core.monotonicNs() < deadline) {
-                            var failed = false;
-                            try daemon.testing.onLoop(owner, &failed, struct {
-                                fn run(loop: anytype, out: *bool) daemon.Error!void {
-                                    out.* = loop.daemon.snapshot_publisher.last_error != null;
-                                }
-                            }.run);
-                            if (failed) break;
-                            core.sleepMs(1);
-                        }
-                        try std.testing.expectEqual(@as(usize, 4), probe.controller.set_tunnel_settings_count);
-                        try std.testing.expectEqual(@as(usize, 2), probe.rebind_count);
-                        try std.testing.expectEqual(@as(usize, 3), probe.controller.tun.cleanups);
-                        try std.testing.expect(probe.established_tun == null);
-                        try std.testing.expect(probe.remote == null);
-                        try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);
-                        try std.testing.expectEqual(api.PartoutErrorCode.tunNotAvailable, sut.snapshot_publisher.last_error.?.code);
+                        if (failed) break;
+                        core.sleepMs(1);
                     }
+                    try std.testing.expectEqual(@as(usize, 4), probe.controller.set_tunnel_settings_count);
+                    try std.testing.expectEqual(@as(usize, 2), probe.rebind_count);
+                    try std.testing.expectEqual(@as(usize, 3), probe.controller.tun.cleanups);
+                    try std.testing.expect(probe.established_tun == null);
+                    try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);
+                    try std.testing.expectEqual(api.PartoutErrorCode.tunNotAvailable, sut.snapshot_publisher.last_error.?.code);
                 }
                 sut.stop();
                 try std.testing.expect(probe.established_tun == null);
-                if (daemon_io != .looper) {
-                    try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.tun.cleanups);
-                }
+                try std.testing.expectEqual(@as(usize, if (scenario.recreate_tun) 3 else 1), probe.controller.tun.cleanups);
             }
         }
     }
@@ -1177,7 +1156,7 @@ test "needs_rebind restarts sessions without reporting a failure" {
     }
 }
 
-test "daemon-created link is released on failed start or rebind" {
+test "looper releases the link on failed start or rebind" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Scenario = enum { start_false, start_error, rebind_false, rebind_error };
     const Probe = struct {
@@ -1187,7 +1166,6 @@ test "daemon-created link is released on failed start or rebind" {
         start_count: usize = 0,
         rebind_count: usize = 0,
         last_fd: io.FileDescriptor = undefined,
-        remote: ?net.RemoteDescriptor = null,
         const endpoint_list = [_]api.ExtendedEndpoint{
             api.ExtendedEndpoint.init("127.0.0.1", .init(.udp, 1194)).?,
             api.ExtendedEndpoint.init("127.0.0.1", .init(.udp, 1195)).?,
@@ -1199,22 +1177,19 @@ test "daemon-created link is released on failed start or rebind" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .link };
+            return .{ .ptr = self, .vtable = &vtable, .daemon_io = .looper };
         }
-        fn start(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.start_count += 1;
-            self.remote = remote;
             return switch (self.scenario) {
                 .start_false => .failed,
                 .start_error => error.UnableToStart,
                 else => .started,
             };
         }
-        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
+        fn rebind(raw: *anyopaque, _: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
-            self.remote.?.link.?.cleanup();
-            self.remote = remote;
             std.debug.assert(tun == null);
             self.rebind_count += 1;
             return switch (self.scenario) {
@@ -1222,14 +1197,6 @@ test "daemon-created link is released on failed start or rebind" {
                 .rebind_error => error.UnableToStart,
                 else => true,
             };
-        }
-        fn destroy(raw: *anyopaque) void {
-            const self: *@This() = @ptrCast(@alignCast(raw));
-            if (self.remote) |remote| remote.link.?.cleanup();
-            self.remote = null;
-        }
-        fn stop(raw: *anyopaque) void {
-            destroy(raw);
         }
         fn betterPath(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -1249,8 +1216,6 @@ test "daemon-created link is released on failed start or rebind" {
             value.endpoints = endpoints;
             value.start = start;
             value.rebind = rebind;
-            value.stop = stop;
-            value.destroy = destroy;
             value.better_path = betterPath;
             break :blk value;
         };
@@ -1292,7 +1257,6 @@ test "daemon-created link is released on failed start or rebind" {
         try std.testing.expectEqual(@as(usize, if (refresh) 2 else 1), probe.socket_count);
         try std.testing.expectEqual(@as(usize, 1), probe.start_count);
         try std.testing.expectEqual(@as(usize, if (scenario == .rebind_false or scenario == .rebind_error) 1 else 0), probe.rebind_count);
-        try std.testing.expect(probe.remote == null);
         try std.testing.expectEqual(@as(c_int, -1), std.c.fcntl(probe.last_fd, std.c.F.GETFD));
     }
 }

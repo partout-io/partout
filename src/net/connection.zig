@@ -167,7 +167,7 @@ pub fn activeConnectionModule(profile: *const api.Profile) ?ConnectionModule {
 }
 
 pub const RemoteDescriptor = struct {
-    /// Absent in none mode, transferred in link mode, borrowed in looper mode.
+    /// Borrowed from the looper during start or rebind. Absent in none mode.
     link: ?io.LinkDescriptor = null,
     endpoint: ?io.SocketEndpoint = null,
     local_port: u16 = 0,
@@ -189,8 +189,6 @@ pub const Connection = struct {
         /// The connection/backend creates sockets and performs all packet I/O.
         /// The daemon creates TUN when required and transfers it through commit().
         none,
-        /// The daemon creates sockets and TUN, then transfers them to the connection.
-        link,
         /// The daemon creates sockets and TUN; the looper owns their lifetime and I/O.
         looper,
     };
@@ -221,7 +219,6 @@ pub const Connection = struct {
                 return null;
             }
         }.call,
-        /// In link mode, takes link ownership on entry, including on failure.
         /// Return established instead of emitting Events.established when startup
         /// completes synchronously; its info ownership transfers to the caller.
         start: *const fn (*anyopaque, RemoteDescriptor) StartError!StartResult = struct {
@@ -231,7 +228,7 @@ pub const Connection = struct {
         }.call,
         /// Commits TUN after synchronous establishment or the established event.
         /// Takes TUN ownership on entry, including on failure. The daemon calls
-        /// this only when the connection performs packet I/O, outside looper mode.
+        /// this only in none mode.
         commit: *const fn (*anyopaque, io.TunDescriptor) StartError!void = struct {
             fn call(_: *anyopaque, tun: io.TunDescriptor) StartError!void {
                 var owned = tun;
@@ -240,8 +237,8 @@ pub const Connection = struct {
         }.call,
         /// Replaces the link and optional TUN, retaining session state.
         /// Null requests a graceful session restart instead of an in-place rebind.
-        /// Takes optional TUN ownership on entry, including on failure, except in
-        /// looper mode where it is borrowed. In link mode, also takes link ownership.
+        /// In none mode, takes TUN ownership on entry, including on failure.
+        /// In looper mode, both descriptors are borrowed.
         rebind: ?*const fn (*anyopaque, RemoteDescriptor, ?io.TunDescriptor) StartError!bool = null,
         /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
         submit_packets: *const fn (*anyopaque, io.Side, io.Packets, ?[]const io.SocketAddress) io.ReadAction = struct {

@@ -35,7 +35,7 @@ pub const ConnectionWorker = struct {
         /// Owned by the completion receiver.
         tun_info: ?api.TunnelRemoteInfoWrapper = null,
 
-        /// Releases a link that was not handed to the connection/looper.
+        /// Releases a link that was not attached to the looper.
         /// The receiver releases tun_info separately, including after successful handoff.
         pub fn deinit(self: Completion) void {
             const remote = self.remote catch return;

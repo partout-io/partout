@@ -737,30 +737,25 @@ const ConnectionDaemon = struct {
             return;
         };
         const connection = self.connection orelse @panic("handleConnectionSetup but no connection");
-        // Preparation owns the link until attachment or entry to protocol control.
-        errdefer if (remote.link) |link| link.cleanup();
         if (remote.link) |link| {
+            errdefer link.cleanup();
             // Preserve the local port when replacing an unconnected socket.
             if (remote.endpoint == null) self.connection.?.local_port = remote.local_port;
             log.write(.notice, "Link is active");
             log.writef(.info, "Link type is {s}", .{
                 if (remote.endpoint) |value| value.type.raw() else api.IPSocketType.udp.raw(),
             });
-            if (connection.daemon_io == .looper) {
-                log.write(.info, "Attach LINK");
-                try self.looper.attach(.{
-                    .pair = .{ .link = link },
-                    .on_read = .{ .context = self, .callback = onLinkRead },
-                    .on_failure = .{ .context = self, .callback = onLinkFailure },
-                });
-            }
+            log.write(.info, "Attach LINK");
+            try self.looper.attach(.{
+                .pair = .{ .link = link },
+                .on_read = .{ .context = self, .callback = onLinkRead },
+                .on_failure = .{ .context = self, .callback = onLinkFailure },
+            });
         }
         switch (setup.action) {
             .start => self.startConnection(remote),
             .rebind => {
                 const tun = if (setup.tun_info) |info| self.createConnectionTun(info) catch |err| {
-                    // Protocol control has not taken ownership of the prepared link.
-                    if (connection.daemon_io != .looper) setup.deinit();
                     self.handleConnectionLinkFailed(err);
                     return;
                 } else null;
@@ -820,7 +815,7 @@ const ConnectionDaemon = struct {
         const descriptor = try self.createConnectionTun(success.info);
         // In looper mode the helper already attached TUN. Otherwise commit()
         // takes ownership on entry, including on failure.
-        if (connection.daemon_io != .looper) try connection.commit(descriptor);
+        if (connection.daemon_io == .none) try connection.commit(descriptor);
 
         self.trackConnectionStatus(.connected);
     }
@@ -1254,7 +1249,7 @@ const ConnectionDaemon = struct {
             .factory = self.factory,
         });
         errdefer connection.destroy();
-        const worker = if (connection.daemon_io != .none)
+        const worker = if (connection.daemon_io == .looper)
             try ConnectionWorker.create(
                 self.daemon.allocator,
                 self.resolver,
@@ -1397,8 +1392,6 @@ const ConnectionDaemon = struct {
 
     fn startConnection(self: *ConnectionDaemon, remote: RemoteDescriptor) void {
         const connection = self.connection orelse @panic("startConnection but no connection");
-        // Start on the actor, detaching any looper-owned link on failure.
-        // Entering start transfers a connection-owned link, even on failure.
         const result = connection.start(remote) catch |err| {
             log.writef(.err, "Unable to start connection: {s}", .{@errorName(err)});
             _ = self.daemon.handleStartError(switch (err) {
