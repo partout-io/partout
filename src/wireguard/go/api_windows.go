@@ -27,14 +27,20 @@ func wgTurnOnWithTun(settings *C.char, callbacks *C.wg_active_io, loggerFn unsaf
 		return -1
 	}
 	logger.Verbosef("Attaching to interface")
-	dev := device.NewDevice(tun, conn.NewStdNetBind(), logger)
+	bind := &activeBind{Bind: conn.NewStdNetBind(), interfaces: tun.physicalInterfaces}
+	dev := device.NewDevice(tun, bind, logger)
 	err = dev.IpcSet(C.GoString(settings))
 	if err != nil {
 		logger.Errorf("Unable to set IPC settings: %v", err)
 		dev.Close()
 		return -1
 	}
-	handle := wgTurnOnDevice(settings, dev, logger)
+	if err := dev.Up(); err != nil {
+		logger.Errorf("Unable to start device: %v", err)
+		dev.Close()
+		return -1
+	}
+	handle := registerDevice(dev, logger)
 	if handle < 0 {
 		dev.Close()
 	}

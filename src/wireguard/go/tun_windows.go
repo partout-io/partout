@@ -12,6 +12,9 @@ static inline int readPacket(wg_active_io *io, uint8_t *buf, size_t len) {
 static inline int writePacket(wg_active_io *io, const uint8_t *buf, size_t len) {
     return io->write(io->tun, buf, len);
 }
+static inline bool physicalInterfaces(wg_active_io *io, uint32_t *v4, uint32_t *v6) {
+    return io->physical_interfaces(io->tun, v4, v6);
+}
 */
 import "C"
 
@@ -34,9 +37,9 @@ type activeTun struct {
 	closeOnce      sync.Once
 }
 
-func wgCreateTun(callbacks *C.wg_active_io) (tun.Device, error) {
+func wgCreateTun(callbacks *C.wg_active_io) (*activeTun, error) {
 	if callbacks == nil || callbacks.tun == nil || callbacks.read == nil || callbacks.write == nil ||
-		callbacks.read_event == 0 || windows.Handle(callbacks.read_event) == windows.InvalidHandle {
+		callbacks.physical_interfaces == nil || callbacks.read_event == 0 || windows.Handle(callbacks.read_event) == windows.InvalidHandle {
 		return nil, os.ErrInvalid
 	}
 	cancel, err := windows.CreateEvent(nil, 1, 0, nil)
@@ -51,6 +54,14 @@ func (*activeTun) Name() (string, error)      { return "Partout", nil }
 func (*activeTun) MTU() (int, error)          { return device.DefaultMTU, nil }
 func (*activeTun) BatchSize() int             { return 1 }
 func (t *activeTun) Events() <-chan tun.Event { return t.events }
+
+func (t *activeTun) physicalInterfaces() (uint32, uint32) {
+	var v4, v6 C.uint32_t
+	if !C.physicalInterfaces(&t.callbacks, &v4, &v6) {
+		return 0, 0
+	}
+	return uint32(v4), uint32(v6)
+}
 
 func (t *activeTun) Close() error {
 	t.closeOnce.Do(func() {

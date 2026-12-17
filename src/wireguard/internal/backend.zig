@@ -163,6 +163,7 @@ fn cTurnOn(
             .read_event = @intFromPtr(fd),
             .read = cReadTun,
             .write = cWriteTun,
+            .physical_interfaces = io_c.pp_tun_physical_interfaces,
         };
         return wireguard_c.pp_wg_turn_on(settings.ptr, &io, cLog, profile_id);
     }

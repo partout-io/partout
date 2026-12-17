@@ -368,12 +368,17 @@ int main() {
     assert(NetworkSettingsConfigureSockets(context, &socket, 1));
     assert(socketWrites == 4);
     route_status6 = ERROR_NOT_FOUND;
+    uint32_t ipv4_index, ipv6_index;
+    assert(NetworkSettingsPhysicalInterfaces(context, &ipv4_index, &ipv6_index));
+    assert(ipv4_index == 7 && ipv6_index == 0);
     assert(!NetworkSettingsConfigureSockets(context, &socket, 1));
     assert(socketWrites == 4);
     ipv6_only = 0;
     assert(NetworkSettingsConfigureSockets(context, &socket, 1));
     assert(socketWrites == 5); // IPv4 fallback on a dual-stack socket.
     route_status4 = ERROR_NOT_FOUND;
+    assert(NetworkSettingsPhysicalInterfaces(context, &ipv4_index, &ipv6_index));
+    assert(ipv4_index == 0 && ipv6_index == 0);
     assert(!NetworkSettingsConfigureSockets(context, &socket, 1));
     assert(socketWrites == 5);
     route_status4 = route_status6 = NO_ERROR;
