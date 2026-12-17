@@ -203,6 +203,7 @@ const OpenVPNConnection = struct {
         return .{
             .ptr = self,
             .vtable = &openvpn_connection_vtable,
+            .daemon_io = openvpn_io,
         };
     }
 
@@ -543,13 +544,17 @@ fn destroy(ptr: *anyopaque) void {
 
 // MARK: - Vtables
 
+const openvpn_io = net.Connection.DaemonIO{ .looper = .{
+    .submit_packets = submitPackets,
+    .io_failed = ioFailed,
+} };
+
 const openvpn_connection_vtable = net.Connection.VTable{
     .endpoints = allEndpoints,
     .start = start,
     .shutdown = shutdown,
     .stop = stop,
-    .submit_packets = submitPackets,
-    .io_failed = ioFailed,
+    .refresh = .restart,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,

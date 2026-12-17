@@ -123,7 +123,7 @@ const WireGuardConnection = struct {
         return .{
             .ptr = self,
             .vtable = &wireguard_connection_vtable,
-            .daemon_io = .none,
+            .daemon_io = wireguard_io,
         };
     }
 
@@ -420,6 +420,10 @@ fn cloneSubnet(
     };
 }
 
+fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
+    return null;
+}
+
 fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.start();
@@ -435,15 +439,23 @@ fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: net.TunDescriptor) net.
     return self.rebind(tun);
 }
 
-const wireguard_connection_vtable = net.Connection.VTable{
-    .start = start,
+const wireguard_io = net.Connection.DaemonIO{ .none = .{
     .commit = commit,
-    .rebind = rebind,
+} };
+
+const wireguard_connection_vtable = net.Connection.VTable{
+    .endpoints = endpoints,
+    .start = start,
+    .shutdown = shutdown,
+    .refresh = .{ .rebind = rebind },
     .stop = stop,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,
 };
+
+// WireGuard has no exit notification. The adapter closes its I/O in stop.
+fn shutdown(_: *anyopaque, _: net.Connection.ShutdownReason) void {}
 
 fn stop(ptr: *anyopaque) void {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
