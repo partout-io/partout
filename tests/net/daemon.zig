@@ -707,6 +707,137 @@ test "daemon defers reporting with owned payloads and permits reentrant stop" {
     try std.testing.expect(controller.valid_payload);
 }
 
+test "reentrant teardown during tunnel settings discards the returned TUN" {
+    const Probe = struct {
+        controller: mock_mod.MockTunnelController = .{},
+        daemon: *Daemon = undefined,
+        mode: std.meta.Tag(net.Connection.DaemonIO),
+        interrupt_rebind: bool,
+        handoffs: usize = 0,
+        tun: ?net.TunDescriptor = null,
+
+        fn settings(raw: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) net.TunnelController.Error!*net.TunWrapper {
+            const controller: *mock_mod.MockTunnelController = @ptrCast(@alignCast(raw.?));
+            const self: *@This() = @fieldParentPtr("controller", controller);
+            const tunnel = try controller.interface().setTunnelSettings(info);
+            if (!self.interrupt_rebind) {
+                self.daemon.hold();
+            } else if (controller.set_tunnel_settings_count == 2) {
+                self.daemon.stop();
+            }
+            return tunnel;
+        }
+
+        fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, _: net.Sandbox) net.ConnectionCreateError!net.Connection {
+            const self: *@This() = @ptrCast(@alignCast(raw.?));
+            return .{
+                .ptr = self,
+                .vtable = &vtable,
+                .daemon_io = switch (self.mode) {
+                    .connection => .{ .connection = .{ .commit = commit, .refresh = .{ .rebind = rebind } } },
+                    .looper => .{ .looper = .{
+                        .refresh = .{ .rebind = rebindLooper },
+                        .submit_packets = pauseReads,
+                        .io_failed = ignoreFailure,
+                    } },
+                },
+            };
+        }
+
+        fn start(_: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
+            return .started;
+        }
+
+        fn commit(raw: *anyopaque, tun: net.TunDescriptor) net.ConnectionStartError!void {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            self.handoffs += 1;
+            self.tun = tun;
+        }
+
+        fn rebind(raw: *anyopaque, tun: net.TunDescriptor) net.ConnectionStartError!bool {
+            try commit(raw, tun);
+            return true;
+        }
+
+        fn rebindLooper(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!bool {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            self.handoffs += 1;
+            return true;
+        }
+
+        fn stop(raw: *anyopaque) void {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            if (self.tun) |tun| tun.cleanup();
+            self.tun = null;
+        }
+
+        fn socket(_: ?*anyopaque, allocator: std.mem.Allocator, _: ?api.ExtendedEndpoint, _: ?io.ReachabilityInfo, _: c_int) net.SocketFactory.Error!io.LinkDescriptor {
+            const wrapper = try io.SocketWrapper.create(allocator, null, .{ .ipv4 = true, .ipv6 = false }) orelse return error.LinkNotActive;
+            return wrapper.linkDescriptor();
+        }
+
+        const vtable = blk: {
+            var table = FailingStartConnection.vtable;
+            table.start = start;
+            table.stop = stop;
+            break :blk table;
+        };
+        const implementation = net.ConnectionImplementation.VTable{
+            .module_type = FailingStartConnection.moduleType,
+            .create_connection = create,
+        };
+    };
+    const allocator = std.testing.allocator;
+    var profile = try api.Profile.parse(allocator, mock_mod.connectionProfileJson());
+    defer profile.deinit(allocator);
+    const info = api.TunnelRemoteInfoWrapper{ .profile = profile };
+    for ([_]std.meta.Tag(net.Connection.DaemonIO){ .connection, .looper }) |mode| {
+        for ([_]bool{ false, true }) |interrupt_rebind| {
+            var probe = Probe{ .mode = mode, .interrupt_rebind = interrupt_rebind };
+            errdefer Probe.stop(&probe);
+            var registry = try net.ConnectionRegistry.init(allocator, &.{.{ .ptr = &probe, .vtable = &Probe.implementation }});
+            defer registry.deinit(allocator);
+            var controller = probe.controller.interface();
+            var table = controller.vtable.*;
+            table.set_tunnel_settings = Probe.settings;
+            controller.vtable = &table;
+            var factory = mock_mod.noopSocketFactory().vtable.*;
+            factory.create = Probe.socket;
+            var monitor = mock_mod.MockNetworkMonitor{};
+            const sut = try Daemon.create(allocator, &profile, .{
+                .objects = .{
+                    .registry = &registry,
+                    .controller = controller,
+                    .resolver = mock_mod.noopDNSResolver(),
+                    .factory = .{ .vtable = &factory },
+                    .monitor = monitor.interface(),
+                },
+                .options = .{ .starts_immediately = true },
+            });
+            defer sut.destroy();
+            probe.daemon = sut;
+            const owner = sut.implementation.connection;
+            try sut.start();
+            defer sut.stop();
+            try waitForConnectionRequest(owner);
+            try daemon.testing.perform(owner, .{ .onConnectionEvent = .{ .established = .{ .info = info } } });
+            if (interrupt_rebind) {
+                try std.testing.expectEqual(api.ConnectionStatus.connected, sut.snapshot_publisher.environment.connection_status);
+                try daemon.testing.perform(owner, .{ .onConnectionEvent = .{ .needs_rebind = info } });
+                try waitForConnectionRequest(owner);
+            }
+            try std.testing.expect(owner.connection == null);
+            // Only the initial commit before an interrupted rebind may reach the protocol.
+            const expected_handoffs: usize = if (interrupt_rebind and mode == .connection) 1 else 0;
+            try std.testing.expectEqual(expected_handoffs, probe.handoffs);
+            try std.testing.expectEqual(@as(usize, if (interrupt_rebind) 2 else 1), probe.controller.tun.cleanups);
+            try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
+            try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);
+            try std.testing.expect(sut.snapshot_publisher.last_error == null);
+        }
+    }
+}
+
 test "I/O modes control socket creation, attachment, and descriptor handoff" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Probe = struct {

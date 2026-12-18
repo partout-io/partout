@@ -798,6 +798,7 @@ const ConnectionDaemon = struct {
         if (self.daemon.state != .started) return;
         if (self.daemon.snapshot_publisher.environment.connection_status != .connecting) return;
         try self.installTun(success.info, .establish);
+        if (self.daemon.state != .started) return;
         self.trackConnectionStatus(.connected);
     }
 
@@ -1349,11 +1350,17 @@ const ConnectionDaemon = struct {
     };
 
     fn installTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper, action: TunAction) StartError!void {
-        const connection = self.connection orelse @panic("installTun but no connection");
         const tunnel = self.daemon.controller.setTunnelSettings(info) catch |err| {
             log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
             return error.TunNotAvailable;
         };
+        // The controller can synchronously hold or stop the daemon and destroy
+        // the connection. We still own the TUN returned by that callback.
+        if (self.daemon.state != .started) {
+            tunnel.destroy();
+            return;
+        }
+        const connection = self.connection orelse @panic("installTun but no connection");
         const tun = tunnel.tunDescriptor() catch {
             tunnel.destroy();
             return error.TunNotAvailable;
