@@ -86,12 +86,15 @@ pub const PendingWrite = struct {
 };
 
 /// One allocation holds the batch header, then one length per packet, then the payloads.
-/// Consuming a packet advances both slices. The header stays in place until the batch is empty.
+/// Keep the original allocation intact while advancing through the packets.
 const WriteBatch = struct {
+    // The cast to *WriteBatch also checks that this alignment suffices for the header.
+    const storage_alignment = @alignOf(usize);
+
     address: ?io.SocketAddress,
-    allocation_len: usize,
+    storage: []align(storage_alignment) u8,
     lengths: []const usize,
-    payloads: []const u8,
+    packet_start: usize,
     next: ?*WriteBatch = null,
 
     fn create(
@@ -100,15 +103,14 @@ const WriteBatch = struct {
         address: ?io.SocketAddress,
     ) std.mem.Allocator.Error!*WriteBatch {
         const lengths_size = std.math.mul(usize, packets.len, @sizeOf(usize)) catch return error.OutOfMemory;
-        const size = try allocationSize(packets, lengths_size);
-        const storage = try allocator.alignedAlloc(u8, .of(WriteBatch), size);
+        const payload_start = std.math.add(usize, @sizeOf(WriteBatch), lengths_size) catch return error.OutOfMemory;
+        const size = try allocationSize(packets, payload_start);
+        const storage = try allocator.alignedAlloc(u8, .fromByteUnits(storage_alignment), size);
 
         const batch: *WriteBatch = @ptrCast(storage.ptr);
-        const body = storage[@sizeOf(WriteBatch)..];
-        const lengths = std.mem.bytesAsSlice(usize, body[0..lengths_size]);
-        const payloads = body[lengths_size..];
+        const lengths: []usize = std.mem.bytesAsSlice(usize, storage[@sizeOf(WriteBatch)..payload_start]);
 
-        var unwritten = payloads;
+        var unwritten = storage[payload_start..];
         for (packets, 0..) |packet, i| {
             lengths[i] = packet.len;
             @memcpy(unwritten[0..packet.len], packet);
@@ -117,15 +119,15 @@ const WriteBatch = struct {
 
         batch.* = .{
             .address = address,
-            .allocation_len = size,
+            .storage = storage,
             .lengths = lengths,
-            .payloads = payloads,
+            .packet_start = payload_start,
         };
         return batch;
     }
 
-    fn allocationSize(packets: io.Packets, lengths_size: usize) std.mem.Allocator.Error!usize {
-        var size = std.math.add(usize, @sizeOf(WriteBatch), lengths_size) catch return error.OutOfMemory;
+    fn allocationSize(packets: io.Packets, payload_start: usize) std.mem.Allocator.Error!usize {
+        var size = payload_start;
         for (packets) |packet| {
             size = std.math.add(usize, size, packet.len) catch return error.OutOfMemory;
         }
@@ -133,18 +135,16 @@ const WriteBatch = struct {
     }
 
     fn destroy(self: *WriteBatch, allocator: std.mem.Allocator) void {
-        const storage: [*]align(@alignOf(WriteBatch)) u8 = @ptrCast(self);
-        allocator.free(storage[0..self.allocation_len]);
+        allocator.free(self.storage);
     }
 
     fn firstPacket(self: *const WriteBatch) []const u8 {
-        const length = self.lengths[0];
-        return self.payloads[0..length];
+        const end = self.packet_start + self.lengths[0];
+        return self.storage[self.packet_start..end];
     }
 
     fn consumePacket(self: *WriteBatch) void {
-        const length = self.lengths[0];
-        self.payloads = self.payloads[length..];
+        self.packet_start += self.lengths[0];
         self.lengths = self.lengths[1..];
     }
 
