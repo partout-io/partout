@@ -104,9 +104,12 @@ const WriteBatch = struct {
     ) std.mem.Allocator.Error!*WriteBatch {
         const lengths_size = std.math.mul(usize, packets.len, @sizeOf(usize)) catch return error.OutOfMemory;
         const payload_start = std.math.add(usize, @sizeOf(WriteBatch), lengths_size) catch return error.OutOfMemory;
-        const size = try allocationSize(packets, payload_start);
-        const storage = try allocator.alignedAlloc(u8, .fromByteUnits(storage_alignment), size);
+        var size = payload_start;
+        for (packets) |packet| {
+            size = std.math.add(usize, size, packet.len) catch return error.OutOfMemory;
+        }
 
+        const storage = try allocator.alignedAlloc(u8, .fromByteUnits(storage_alignment), size);
         const batch: *WriteBatch = @ptrCast(storage.ptr);
         const lengths: []usize = std.mem.bytesAsSlice(usize, storage[@sizeOf(WriteBatch)..payload_start]);
 
@@ -124,14 +127,6 @@ const WriteBatch = struct {
             .packet_start = payload_start,
         };
         return batch;
-    }
-
-    fn allocationSize(packets: io.Packets, payload_start: usize) std.mem.Allocator.Error!usize {
-        var size = payload_start;
-        for (packets) |packet| {
-            size = std.math.add(usize, size, packet.len) catch return error.OutOfMemory;
-        }
-        return size;
     }
 
     fn destroy(self: *WriteBatch, allocator: std.mem.Allocator) void {
