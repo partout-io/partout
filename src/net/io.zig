@@ -52,6 +52,8 @@ pub const Failure = union(enum) {
 };
 
 /// Infallible callback for delayed execution. The owner handles failures.
+/// The scheduler copies the task and borrows its context. Keep the context
+/// alive until the callback returns or the pending task is cancelled or replaced.
 pub const TimedTask = struct {
     context: ?*anyopaque = null,
     callback: *const fn (?*anyopaque) void,
@@ -258,17 +260,19 @@ pub const Waiter = struct {
 pub const FileDescriptor = io_c.pp_fd;
 pub const SocketDescriptor = io_c.pp_socket_fd;
 
-/// A descriptor includes:
-/// - The `fd` to watch for I/O events.
-/// - The `io` interface to perform reads and writes.
+/// Copies share one wrapper. Its owner must call cleanup() exactly once.
 pub const NativeDescriptor = struct {
+    /// Borrowed for readiness polling. The descriptor does not close it directly.
     fd: FileDescriptor,
+    /// Performs I/O and releases the wrapper on cleanup.
     io: NativeInterface,
 
+    /// Destroys the wrapper and invalidates every copy of this descriptor.
     pub fn cleanup(self: NativeDescriptor) void {
         self.io.cleanup();
     }
 
+    /// Borrows the wrapper until the owner cleans up the descriptor.
     pub fn tunWrapper(self: NativeDescriptor) ?*TunWrapper {
         return switch (self.io) {
             .tun => |tun| tun,
@@ -562,6 +566,8 @@ pub const SocketWrapper = struct {
         return if (io_c.pp_fd_is_valid(fd)) fd else null;
     }
 
+    /// Transfers wrapper ownership to the descriptor. Use cleanup() on the
+    /// descriptor instead of destroying the wrapper separately.
     pub fn linkDescriptor(self: *SocketWrapper) LinkDescriptor {
         return .{
             .fd = io_c.pp_socket_get_watch_fd(self.socket),
@@ -621,6 +627,8 @@ pub const TunWrapper = struct {
         return if (io_c.pp_fd_is_valid(fd)) fd else null;
     }
 
+    /// Success transfers wrapper ownership to the descriptor. On failure
+    /// the caller still owns the wrapper and must destroy it.
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
         const fd = self.muxDescriptor() orelse return error.LibcFailure;
         if (io_c.pp_fd_set_nonblocking(fd, null) != 0) return error.LibcFailure;

@@ -1357,12 +1357,12 @@ const ConnectionDaemon = struct {
             return error.TunNotAvailable;
         };
         switch (action) {
-            // In looper mode, the looper owns TUN on success and attachTun()
+            // In looper mode, the looper owns TUN on success and attachOwnedTun()
             // releases it on failure. Otherwise commit() takes ownership on entry,
             // even if it fails.
             .establish => switch (connection.daemon_io) {
                 .connection => try connection.commit(tun),
-                .looper => try self.attachTun(tun),
+                .looper => try self.attachOwnedTun(tun),
             },
             .rebind => |remote| switch (connection.daemon_io) {
                 .connection => {
@@ -1370,7 +1370,7 @@ const ConnectionDaemon = struct {
                     if (!try connection.rebindConnection(tun)) return error.UnableToStart;
                 },
                 .looper => {
-                    try self.attachTun(tun);
+                    try self.attachOwnedTun(tun);
                     // Both replacements are attached before the protocol resumes I/O.
                     if (!try connection.rebindLooper(remote)) return error.UnableToStart;
                 },
@@ -1379,7 +1379,7 @@ const ConnectionDaemon = struct {
     }
 
     // Consume TUN on entry, including when detach or attachment fails.
-    fn attachTun(self: *ConnectionDaemon, tun: io.TunDescriptor) error{TunNotAvailable}!void {
+    fn attachOwnedTun(self: *ConnectionDaemon, tun: io.TunDescriptor) error{TunNotAvailable}!void {
         errdefer tun.cleanup();
         if (self.looper.isAttached(.tun)) self.looper.detach(.tun) catch return error.TunNotAvailable;
         log.write(.info, "Attach TUN");
