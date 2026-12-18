@@ -1347,15 +1347,19 @@ const ConnectionDaemon = struct {
     fn installTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper, action: TunAction) StartError!void {
         const connection = self.connection orelse @panic("installTun but no connection");
         const tun = try self.createTun(info);
-        switch (connection.daemon_io) {
-            .connection => {
-                if (action == .establish) return connection.commit(tun);
-                if (!try connection.rebindConnection(tun)) return error.UnableToStart;
+        switch (action) {
+            .establish => switch (connection.daemon_io) {
+                .connection => try connection.commit(tun),
+                .looper => try self.attachTun(tun),
             },
-            .looper => {
-                try self.attachTun(tun);
-                if (action == .establish) return;
-                if (!try connection.rebindLooper(action.rebind)) return error.UnableToStart;
+            .rebind => |remote| switch (connection.daemon_io) {
+                .connection => {
+                    if (!try connection.rebindConnection(tun)) return error.UnableToStart;
+                },
+                .looper => {
+                    try self.attachTun(tun);
+                    if (!try connection.rebindLooper(remote)) return error.UnableToStart;
+                },
             },
         }
     }
