@@ -12,7 +12,7 @@
 #include <partout/models/TunnelSnapshot.h>
 #include <partout/Log.h>
 #include "backend/Errors.h"
-#include "backend/SnapshotStore.h"
+#include "backend/PersistentStores.h"
 #include <appmodel.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>

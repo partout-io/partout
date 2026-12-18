@@ -53,12 +53,11 @@ if(PP_BUILD_WINRT)
         runtimes/windows/SocketPolicy.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
-        runtimes/windows/winrt/backend/EnvironmentStore.cc
         runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
+        runtimes/windows/winrt/backend/PersistentStores.cc
         runtimes/windows/winrt/backend/Platform.cc
-        runtimes/windows/winrt/backend/SnapshotStore.cc
         runtimes/windows/winrt/backend/Tun.cc
         runtimes/windows/winrt/backend/TunnelController.cc
     )

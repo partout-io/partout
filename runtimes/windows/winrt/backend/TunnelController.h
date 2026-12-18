@@ -6,8 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
-#include "EnvironmentStore.h"
-#include "SnapshotStore.h"
+#include "PersistentStores.h"
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include "NetworkMonitor.h"
