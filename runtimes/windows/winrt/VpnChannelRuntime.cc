@@ -112,7 +112,6 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
     throw WinRT::FromCurrentException();
 }
 
-// FIXME: ###, Windows, Supply the protocol keepalive payload when required.
 void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel,
                                             VpnPacketBuffer &keep_alive_packet) try {
     impl_->CheckChannel(channel);
