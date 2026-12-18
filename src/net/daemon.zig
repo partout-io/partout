@@ -743,6 +743,7 @@ const ConnectionDaemon = struct {
                 .on_read = .{ .context = self, .callback = onLinkRead },
                 .on_failure = .{ .context = self, .callback = onLinkFailure },
             });
+            // The looper now owns the link. Clear it so Completion.deinit() skips cleanup.
             remote.link = null;
         }
         switch (setup.action) {
