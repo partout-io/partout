@@ -90,7 +90,11 @@ partout_controller_functions ControllerFunctions() {
         }
     };
     // Daemon events already update the individual environment fields.
-    functions.report_snapshot = [](void *, const char *) noexcept {};
+    functions.report_snapshot = [](void *raw, const char *json) noexcept {
+        auto controller = static_cast<TunnelController *>(raw);
+        if (!controller || !json) return;
+        controller->LogSnapshot(json);
+    };
     functions.set_environment_value = [](void *raw, const char *key, const char *json) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;

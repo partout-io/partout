@@ -40,6 +40,7 @@ public:
 
     PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch() override;
     PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const override;
+    PARTOUT_RUNTIME_API std::optional<TunnelEnvironmentReader> Environment(const std::string &id) const override;
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile) override;
     PARTOUT_RUNTIME_API void Connect(const std::string &id) override;
     PARTOUT_RUNTIME_API void ConnectWithCredentials(const std::string &id, const TunnelCredentials &credentials) override;

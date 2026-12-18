@@ -85,6 +85,13 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
     return tun;
 }
 
+void TunnelController::LogSnapshot(const char *json) const noexcept {
+    if (!controller_options_.logsSnapshots) return;
+    try {
+        Log::AppendDebug("Partout::TunnelController: snapshot: %s", Log::Sensitive(json));
+    } catch (...) {}
+}
+
 void TunnelController::Cancel(const char *code) noexcept {
     if (on_cancel_(code)) return;
     state_.SetTun(nullptr);
