@@ -252,7 +252,18 @@ void VpnChannelRuntime::Impl::Start() {
         bindings.events.set_connection_status = [](void *ctx, const char *status) noexcept {
             const auto parsed = Models::TryReadStringEnum<Models::ConnectionStatus>(status);
             if (!parsed) return;
-            static_cast<Impl *>(ctx)->OnConnectionStatus(*parsed);
+            auto &runtime = *static_cast<Impl *>(ctx);
+            runtime.controller->Store().SetConnectionStatus(*parsed);
+            runtime.OnConnectionStatus(*parsed);
+        };
+        bindings.events.set_data_count = [](void *ctx, uint64_t received, uint64_t sent) noexcept {
+            static_cast<Impl *>(ctx)->controller->Store().SetDataCount(received, sent);
+        };
+        bindings.events.set_last_error_code = [](void *ctx, const char *code) noexcept {
+            static_cast<Impl *>(ctx)->controller->Store().SetLastErrorCode(code);
+        };
+        bindings.events.remove = [](void *ctx, const char *key) noexcept {
+            static_cast<Impl *>(ctx)->controller->Store().SetEnvironmentValue(key, nullptr);
         };
         bindings.release = [](partout_daemon_bindings *owned) noexcept {
             // Runtime owns the controller through daemon destruction.

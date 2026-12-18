@@ -4,6 +4,7 @@
 
 #pragma once
 #include <partout/models/TunnelSnapshotEnvironment.h>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -16,12 +17,13 @@ public:
     PersistentStore &operator=(const PersistentStore &) = delete;
 
     void SetEnvironmentValue(const char *key, const char *json) const noexcept;
-    void ReportSnapshot(const char *json) const noexcept;
+    void SetConnectionStatus(const Models::ConnectionStatus &status) const noexcept;
+    void SetDataCount(uint64_t received, uint64_t sent) const noexcept;
+    void SetLastErrorCode(const char *code) const noexcept;
     static std::optional<Models::TunnelSnapshotEnvironment> ReadSnapshotEnvironment(const std::string &id) noexcept;
 
 private:
     void Clear() const noexcept;
-    void SetValue(const char *key, const char *json) const noexcept;
     std::string id_;
 };
 }

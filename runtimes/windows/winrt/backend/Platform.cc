@@ -89,11 +89,8 @@ partout_controller_functions ControllerFunctions() {
             return nullptr;
         }
     };
-    functions.report_snapshot = [](void *raw, const char *json) noexcept {
-        auto controller = static_cast<Partout::TunnelController *>(raw);
-        if (!controller) return;
-        controller->Store().ReportSnapshot(json);
-    };
+    // Daemon events already update the individual environment fields.
+    functions.report_snapshot = [](void *, const char *) noexcept {};
     functions.set_environment_value = [](void *raw, const char *key, const char *json) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;

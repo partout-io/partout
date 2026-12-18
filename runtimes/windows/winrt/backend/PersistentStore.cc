@@ -4,17 +4,40 @@
 
 #include "PersistentStore.h"
 #include <partout/Log.h>
-#include <partout/models/TunnelSnapshot.h>
+#include <partout/Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
-#include <cstring>
+#include <limits>
 #include <utility>
 
 namespace {
-constexpr char SnapshotKey[] = "snapshot";
+constexpr char ConnectionStatusKey[] = "connectionStatus";
+constexpr char DataCountKey[] = "dataCount";
+constexpr char LastErrorCodeKey[] = "lastErrorCode";
 
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
+}
+
+template<typename T, typename Values>
+std::optional<T> ReadValue(const Values &values, const char *key) noexcept {
+    try {
+        const auto field = winrt::to_hstring(key);
+        if (!values.HasKey(field)) return std::nullopt;
+        const winrt::hstring json = winrt::unbox_value<winrt::hstring>(values.Lookup(field));
+        return Partout::Json::Parse(winrt::to_string(json)).Get<T>();
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+template<typename T>
+void WriteValue(const Partout::PersistentStore &store, const char *key, const T &value) noexcept {
+    try {
+        store.SetEnvironmentValue(key, Partout::Json(value).Encode().c_str());
+    } catch (...) {
+        Partout::Log::AppendError("Partout: unable to encode tunnel state");
+    }
 }
 }
 
@@ -28,14 +51,23 @@ PersistentStore::~PersistentStore() {
     Clear();
 }
 
-void PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
-    if (!key || !*key || std::strcmp(key, SnapshotKey) == 0) return;
-    SetValue(key, json);
+void PersistentStore::SetConnectionStatus(const Models::ConnectionStatus &status) const noexcept {
+    WriteValue(*this, ConnectionStatusKey, status);
 }
 
-void PersistentStore::ReportSnapshot(const char *json) const noexcept {
-    if (!json) return;
-    SetValue(SnapshotKey, json);
+void PersistentStore::SetDataCount(uint64_t received, uint64_t sent) const noexcept {
+    constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+    if (received > Maximum || sent > Maximum) {
+        SetEnvironmentValue(DataCountKey, nullptr);
+        return;
+    }
+    const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
+    WriteValue(*this, DataCountKey, count);
+}
+
+void PersistentStore::SetLastErrorCode(const char *code) const noexcept {
+    if (!code) return;
+    WriteValue(*this, LastErrorCodeKey, code);
 }
 
 std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEnvironment(const std::string &id) noexcept {
@@ -44,14 +76,14 @@ std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEn
         const auto name = winrt::to_hstring(id);
         if (!containers.HasKey(name)) return std::nullopt;
         const auto values = containers.Lookup(name).Values();
-        const auto key = winrt::to_hstring(SnapshotKey);
-        if (!values.HasKey(key)) return std::nullopt;
-        const auto json = winrt::unbox_value<winrt::hstring>(values.Lookup(key));
-        auto snapshot = Models::TunnelSnapshot::FromJson(Json::Parse(winrt::to_string(json)));
-        if (snapshot.id != id) return std::nullopt;
-        return std::move(snapshot.environment);
+        const auto status = ReadValue<Models::ConnectionStatus>(values, ConnectionStatusKey);
+        if (!status) return std::nullopt;
+        Models::TunnelSnapshotEnvironment environment{};
+        environment.connectionStatus = *status;
+        environment.dataCount = ReadValue<Models::DataCount>(values, DataCountKey).value_or(Models::DataCount{});
+        environment.lastErrorCode = ReadValue<std::string>(values, LastErrorCodeKey);
+        return environment;
     } catch (...) {
-        // The plugin can remove the value between HasKey and Lookup.
         return std::nullopt;
     }
 }
@@ -66,7 +98,8 @@ void PersistentStore::Clear() const noexcept {
     }
 }
 
-void PersistentStore::SetValue(const char *key, const char *json) const noexcept {
+void PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
+    if (!key || !*key) return;
     try {
         using winrt::Windows::Storage::ApplicationDataCreateDisposition;
         const auto settings = LocalSettings();
