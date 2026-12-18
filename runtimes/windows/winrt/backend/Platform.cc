@@ -89,18 +89,25 @@ partout_controller_functions ControllerFunctions() {
             return nullptr;
         }
     };
-    functions.report_snapshot = [](void *, const char *) {
+    functions.report_snapshot = [](void *raw, const char *) {
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
         // FIXME: ###, Report tunnel snapshots.
     };
-    functions.set_environment_value = [](void *, const char *, const char *) {
+    functions.set_environment_value = [](void *raw, const char *, const char *) {
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
         // FIXME: ###, Apply environment values.
     };
     functions.clear_tunnel = [](void *raw, bool kill_switch) {
-        // FIXME: ###, Implement kill switch support.
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
         if (kill_switch) Log::AppendNotice("Partout: kill switch not implemented");
-        if (auto controller = static_cast<Partout::TunnelController *>(raw)) controller->Close();
+        controller->Close();
     };
-    functions.cancel_tunnel = [](void *, const char *) {
+    functions.cancel_tunnel = [](void *raw, const char *) {
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
         // FIXME: ###, Cancel the tunnel connection.
     };
     functions.configure_sockets = [](
