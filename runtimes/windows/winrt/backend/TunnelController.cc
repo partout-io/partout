@@ -25,8 +25,8 @@ TunnelController::TunnelController(
     Models::TunnelControllerOptions controller_options,
     std::function<bool(const char *)> cancel_startup
 )
-    : controller_options_(std::move(controller_options)), snapshots_(profile_id), state_(channel),
-      cancel_startup_(std::move(cancel_startup)) {
+    : controller_options_(std::move(controller_options)), environment_(profile_id), snapshots_(profile_id),
+      state_(channel), cancel_startup_(std::move(cancel_startup)) {
     // Keep an implicit MTA available to the daemon actor and Go callbacks.
     // Activation factories can outlive an individual session.
     static const auto apartment = [] {

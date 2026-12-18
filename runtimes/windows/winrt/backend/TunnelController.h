@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include "EnvironmentStore.h"
 #include "SnapshotStore.h"
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
@@ -29,6 +30,10 @@ public:
     TunnelController(const TunnelController &) = delete;
     TunnelController &operator=(const TunnelController &) = delete;
 
+    EnvironmentStore &Environment() {
+        return environment_;
+    }
+
     SnapshotStore &Snapshots() {
         return snapshots_;
     }
@@ -45,6 +50,7 @@ public:
 private:
     void AssociateTransport();
     Models::TunnelControllerOptions controller_options_;
+    EnvironmentStore environment_;
     SnapshotStore snapshots_;
     NetworkMonitor monitor_;
     Tun::State state_;

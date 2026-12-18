@@ -94,10 +94,10 @@ partout_controller_functions ControllerFunctions() {
         if (!controller) return;
         controller->Snapshots().Report(json);
     };
-    functions.set_environment_value = [](void *raw, const char *, const char *) {
+    functions.set_environment_value = [](void *raw, const char *key, const char *json) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;
-        // FIXME: ###, Apply environment values.
+        controller->Environment().Set(key, json);
     };
     functions.clear_tunnel = [](void *raw, bool kill_switch) {
         auto controller = static_cast<Partout::TunnelController *>(raw);
