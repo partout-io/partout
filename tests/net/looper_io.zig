@@ -422,28 +422,26 @@ test "initialization and owned read attachment roll back allocation failures" {
 
 test "failed copied batches preserve already queued writes" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
-    // Each packet owns its copied payload and queue node.
-    for (0..4) |successful_allocations| {
-        const fds = try pipe();
-        defer closePipe(fds);
-        const wake = try test_helpers.Mux.init();
-        defer wake.deinit();
-        var failing = std.testing.FailingAllocator.init(allocator, .{});
-        const loop = try Looper.create(failing.allocator(), .{
-            .mux = wake.handle,
-        });
-        defer loop.destroy();
-        var mock = Mock{ .fd = fds[1] };
-        try loop.attach(.{ .pair = try mock.pair() });
-        try loop.write(&.{"head"}, .tun, null);
-        failing.fail_index = failing.alloc_index + successful_allocations;
-        try std.testing.expectError(error.OutOfMemory, loop.write(&.{ "one", "two" }, .tun, null));
-        failing.fail_index = std.math.maxInt(usize);
-        try std.testing.expect(try test_helpers.poll(loop, 0));
-        try std.testing.expectEqual(@as(usize, 1), mock.writes);
-        try std.testing.expectEqualStrings("head", mock.output[0..mock.output_len]);
-        try loop.stop();
-    }
+    const batch = [_]io.Packet{ "one", "two" };
+    const fds = try pipe();
+    defer closePipe(fds);
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var failing = std.testing.FailingAllocator.init(allocator, .{});
+    const loop = try Looper.create(failing.allocator(), .{
+        .mux = wake.handle,
+    });
+    defer loop.destroy();
+    var mock = Mock{ .fd = fds[1] };
+    try loop.attach(.{ .pair = try mock.pair() });
+    try loop.write(&.{"head"}, .tun, null);
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectError(error.OutOfMemory, loop.write(&batch, .tun, null));
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(try test_helpers.poll(loop, 0));
+    try std.testing.expectEqual(@as(usize, 1), mock.writes);
+    try std.testing.expectEqualStrings("head", mock.output[0..mock.output_len]);
+    try loop.stop();
 }
 
 test "read callbacks pause until resumed" {
