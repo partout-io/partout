@@ -35,20 +35,16 @@ int main() try {
     assert(settings.IPv6().GetAt(0).CanonicalName() == L"fd00::2");
     assert(settings.MTU() == 1500 && settings.MaxFrame() == 1600);
     const auto routes = settings.Routes().Ipv4InclusionRoutes();
-    assert(routes.Size() == 3);
-    assert(routes.GetAt(0).PrefixSize() == 1 &&
+    assert(routes.Size() == 2);
+    assert(routes.GetAt(0).PrefixSize() == 0 &&
            routes.GetAt(0).Address().CanonicalName() == L"0.0.0.0");
-    assert(routes.GetAt(1).PrefixSize() == 1 &&
-           routes.GetAt(1).Address().CanonicalName() == L"128.0.0.0");
-    assert(routes.GetAt(2).Address().CanonicalName() == L"192.168.1.0");
-    assert(routes.GetAt(2).PrefixSize() == 24);
+    assert(routes.GetAt(1).Address().CanonicalName() == L"192.168.1.0");
+    assert(routes.GetAt(1).PrefixSize() == 24);
     assert(settings.Routes().Ipv4ExclusionRoutes().GetAt(0).PrefixSize() == 32);
     const auto v6routes = settings.Routes().Ipv6InclusionRoutes();
-    assert(v6routes.Size() == 2);
-    assert(v6routes.GetAt(0).PrefixSize() == 1 &&
+    assert(v6routes.Size() == 1);
+    assert(v6routes.GetAt(0).PrefixSize() == 0 &&
            v6routes.GetAt(0).Address().CanonicalName() == L"::");
-    assert(v6routes.GetAt(1).PrefixSize() == 1 &&
-           v6routes.GetAt(1).Address().CanonicalName() == L"8000::");
     assert(settings.Routes().Ipv6ExclusionRoutes().GetAt(0).Address().CanonicalName() == L"fd01::");
     const auto domains = settings.Domains().DomainNameList();
     assert(domains.Size() == 1 && domains.GetAt(0).DomainName().CanonicalName() == L"example.org");
@@ -89,7 +85,8 @@ int main() try {
         {"type":"Custom","value":{"innerType":"Undefined","json":{}}}
     ]})");
     assert(combined.IPv4().Size() == 2 && combined.MTU() == 1300);
-    assert(combined.Routes().Ipv4InclusionRoutes().Size() == 2);
+    const auto included = combined.Routes().Ipv4InclusionRoutes();
+    assert(included.Size() == 1 && included.GetAt(0).PrefixSize() == 0);
     const auto excluded = combined.Routes().Ipv4ExclusionRoutes();
     assert(excluded.Size() == 1 && excluded.GetAt(0).PrefixSize() == 0);
 

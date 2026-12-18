@@ -59,14 +59,18 @@ void NetworkSettings::ApplyAddresses(const Models::IPSettings &settings, HostNam
 
     if (v4) {
         routes_.Ipv4InclusionRoutes(
-            ReadRoutes(settings.includedRoutes, routes_.Ipv4InclusionRoutes(), family, true));
+            ReadRoutes(settings.includedRoutes, routes_.Ipv4InclusionRoutes(), family)
+        );
         routes_.Ipv4ExclusionRoutes(
-            ReadRoutes(settings.excludedRoutes, routes_.Ipv4ExclusionRoutes(), family, false));
+            ReadRoutes(settings.excludedRoutes, routes_.Ipv4ExclusionRoutes(), family)
+        );
     } else {
         routes_.Ipv6InclusionRoutes(
-            ReadRoutes(settings.includedRoutes, routes_.Ipv6InclusionRoutes(), family, true));
+            ReadRoutes(settings.includedRoutes, routes_.Ipv6InclusionRoutes(), family)
+        );
         routes_.Ipv6ExclusionRoutes(
-            ReadRoutes(settings.excludedRoutes, routes_.Ipv6ExclusionRoutes(), family, false));
+            ReadRoutes(settings.excludedRoutes, routes_.Ipv6ExclusionRoutes(), family)
+        );
     }
 }
 
@@ -163,25 +167,16 @@ NetworkSettings::VpnRoute NetworkSettings::ParseSubnet(
 NetworkSettings::RouteList NetworkSettings::ReadRoutes(
     const std::vector<Models::Route> &settings,
     RouteList routes,
-    HostNameType family,
-    bool included
+    HostNameType family
 ) {
     if (!routes) routes = single_threaded_vector<VpnRoute>();
     const bool v4 = family == HostNameType::Ipv4;
     for (const auto &route : settings) {
         // Windows routes select an interface, not a per-route gateway.
         if (route.gateway) ParseAddress(to_hstring(*route.gateway), family);
-        const auto destination =
-            ParseSubnet(route.destination ? to_hstring(*route.destination)
-                                          : hstring{v4 ? L"0.0.0.0/0" : L"::/0"},
-                        family, true);
-        if (!included || destination.PrefixSize() != 0) {
-            routes.Append(destination);
-            continue;
-        }
-        // Override the physical default by prefix length, regardless of interface metrics.
-        routes.Append(ParseSubnet(v4 ? L"0.0.0.0/1" : L"::/1", family, true));
-        routes.Append(ParseSubnet(v4 ? L"128.0.0.0/1" : L"8000::/1", family, true));
+        const auto destination = route.destination ? to_hstring(*route.destination)
+                                                   : hstring{v4 ? L"0.0.0.0/0" : L"::/0"};
+        routes.Append(ParseSubnet(destination, family, true));
     }
     return routes;
 }
