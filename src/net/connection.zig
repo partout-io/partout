@@ -259,6 +259,7 @@ pub const Connection = struct {
         return self.vtable.start(self.ptr, remote);
     }
 
+    /// Consumes the TUN. The caller must not release it, regardless of the result.
     pub fn commit(self: Connection, tun: io.TunDescriptor) StartError!void {
         return self.daemon_io.connection.commit(self.ptr, tun);
     }
@@ -269,7 +270,8 @@ pub const Connection = struct {
         };
     }
 
-    /// Takes ownership of the replacement TUN even on failure.
+    /// Consumes the replacement TUN. The caller must not release it,
+    /// regardless of the result.
     pub fn rebindConnection(self: Connection, tun: io.TunDescriptor) StartError!bool {
         return self.daemon_io.connection.refresh.rebind(self.ptr, tun);
     }
