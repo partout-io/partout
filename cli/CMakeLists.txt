@@ -12,7 +12,13 @@ set(PP_BUILD_USE_WIREGUARD ON)
 set(PP_BUILD_USE_OPENSSL ON)
 set(PP_BUILD_USE_MBEDTLS ON)
 set(PP_BUILD_VENDOR_PREBUILT_URL "https://github.com/partout-io/prebuilts/releases/download/0.8.3")
+
+# Use native crypto on Apple and Windows.
+if(APPLE)
+    set(PP_BUILD_USE_OPENSSL OFF)
+endif()
 if(WIN32)
+    set(PP_BUILD_USE_OPENSSL OFF)
     set(PP_BUILD_WINRT OFF)
     set(PP_BUILD_WINTUN ON)
 endif()

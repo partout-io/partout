@@ -135,6 +135,10 @@ typedef struct {
     void (*close)(void *ctx);
     /* Readiness token in the representation required by the selected runtime. */
     intptr_t (*watch)(void *ctx);
+#if defined(_WIN32)
+    /* Physical interface indices in host order. Zero disables that family. */
+    bool (*physical_interfaces)(void *ctx, uint32_t *ipv4, uint32_t *ipv6);
+#endif
 } partout_tun_callbacks;
 
 #if defined(_WIN32)

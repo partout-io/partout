@@ -29,6 +29,9 @@ int pp_tun_write(const pp_tun tun, const uint8_t *src, size_t src_len);
 
 /* Return the file descriptor. Check result with pp_fd_is_valid(). */
 pp_fd pp_tun_get_watch_fd(const pp_tun tun);
+#if PARTOUT_WINDOWS
+bool pp_tun_physical_interfaces(void *tun, uint32_t *ipv4, uint32_t *ipv6);
+#endif
 
 /* Free the wrapper and release its owned native resources. */
 void pp_tun_free(pp_tun tun);

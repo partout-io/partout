@@ -11,12 +11,10 @@ const api = core.api;
 const log = core.logging;
 
 const impl = @import("backend.zig");
-const passive_io = @import("passive_io.zig");
 const resolver = @import("resolver.zig");
 const tunnel_info = @import("tunnel_info.zig");
 const uapi = @import("uapi.zig");
 
-const PassiveIO = passive_io.PassiveIO;
 const PeerEndpointResolver = resolver.PeerEndpointResolver;
 const TunnelRemoteInfoBuilder = tunnel_info.TunnelRemoteInfoBuilder;
 
@@ -46,22 +44,9 @@ pub const WireGuardAdapter = struct {
     state: State = .stopped,
     /// Latest reachability event, used only to gate background restart retries.
     last_reachable: bool = false,
-    transport: Transport,
-
-    pub const default_daemon_io: net.Connection.DaemonIO = if (builtin.os.tag == .windows) .link else .none;
-
-    /// Owns mode-specific resources; State tracks their lifecycle.
-    const Transport = union(enum) {
-        active: struct {
-            factory: net.SocketFactory,
-            /// Owned while started, temporarily shut down, or awaiting recommit.
-            tunnel: net.TunDescriptor = undefined,
-        },
-        passive: struct {
-            start: impl.StartTunnelPassive = undefined,
-            io: PassiveIO,
-        },
-    };
+    factory: net.SocketFactory,
+    /// Owned while started, temporarily shut down, or awaiting recommit.
+    tunnel: net.TunDescriptor = undefined,
 
     /// Concrete failures produced while activating the WireGuard tunnel.
     /// The connection preserves allocator failures and logs/erases the
@@ -70,7 +55,7 @@ pub const WireGuardAdapter = struct {
 
     const NetworkChangeResult = union(enum) {
         unchanged,
-        needs_rebind: ?api.TunnelRemoteInfoWrapper,
+        needs_rebind: api.TunnelRemoteInfoWrapper,
         retry: ActivationError,
     };
 
@@ -81,7 +66,7 @@ pub const WireGuardAdapter = struct {
         /// No backend or temporary-restart work is active.
         stopped,
 
-        /// Active startup has prepared DNS and is waiting for its first TUN.
+        /// Startup has prepared DNS and is waiting for its first TUN.
         awaiting_commit,
 
         /// wg-go is running with this opaque backend handle.
@@ -91,7 +76,7 @@ pub const WireGuardAdapter = struct {
         /// configuration remains available for a fresh DNS resolution/restart.
         temporary_shutdown,
 
-        /// Active resume retains the old TUN while awaiting its replacement.
+        /// Resume retains the old TUN while awaiting its replacement.
         recommitting,
     };
 
@@ -103,13 +88,12 @@ pub const WireGuardAdapter = struct {
     pub fn init(
         module_id: api.UUID,
         backend: impl.Backend,
-        daemon_io: net.Connection.DaemonIO,
         dns_resolver: net.DNSResolver,
         factory: net.SocketFactory,
         profile: *const api.Profile,
         configuration: *const api.WireGuardConfiguration,
         dns_timeout_ms: u32,
-    ) std.mem.Allocator.Error!WireGuardAdapter {
+    ) WireGuardAdapter {
         return .{
             .module_id = module_id,
             .backend = backend,
@@ -122,53 +106,34 @@ pub const WireGuardAdapter = struct {
                 dns_timeout_ms,
             ),
             .network_change_behavior = .current(),
-            .transport = switch (daemon_io) {
-                .none => .{ .active = .{ .factory = factory } },
-                .link => .{ .passive = .{ .io = try PassiveIO.init(backend.vtable.complete_io orelse @panic("complete_io undefined in backend")) } },
-                .looper => @panic("WireGuard requires link or none daemon I/O"),
-            },
+            .factory = factory,
         };
     }
 
     pub fn deinit(self: *WireGuardAdapter, allocator: std.mem.Allocator) void {
         log.write(.debug, "Deinit WireGuardAdapter");
         self.stop(allocator);
-        switch (self.transport) {
-            .active => {},
-            .passive => |*passive| passive.io.deinit(),
-        }
         self.endpoint_resolver.deinit(allocator);
     }
 
-    /// Takes link ownership on entry. Returns owned tunnel info for a new start,
-    /// or null when only replacing the link of an already active adapter.
+    /// Returns owned tunnel info for a new start, or null if already active.
     pub fn start(
         self: *WireGuardAdapter,
         allocator: std.mem.Allocator,
-        remote: net.RemoteDescriptor,
     ) ActivationError!?api.TunnelRemoteInfoWrapper {
-        self.replaceLink(remote);
         errdefer self.stop(allocator);
         if (!self.isStopped()) {
-            log.write(.debug, "Replaced link, adapter is already active");
+            log.write(.debug, "Adapter is already active");
             return null;
         }
 
         var info = try self.buildTunnelInfo(allocator);
         errdefer info.deinit(allocator);
 
-        log.writef(.info, "Start {s} adapter", .{@tagName(self.transport)});
-        switch (self.transport) {
-            .active => {
-                // Cache hostnames before the daemon applies tunnel settings.
-                try self.endpoint_resolver.cacheAll(allocator);
-                self.state = .awaiting_commit;
-            },
-            .passive => |*passive| {
-                passive.start = passive.io.transport(self.profile.id, remote.local_port, TunnelRemoteInfoBuilder.effectiveMTU(info));
-                try self.activate(allocator);
-            },
-        }
+        log.write(.info, "Start adapter");
+        // Cache hostnames before the daemon applies tunnel settings.
+        try self.endpoint_resolver.cacheAll(allocator);
+        self.state = .awaiting_commit;
         return info;
     }
 
@@ -176,41 +141,30 @@ pub const WireGuardAdapter = struct {
     pub fn commit(self: *WireGuardAdapter, allocator: std.mem.Allocator, descriptor: net.TunDescriptor) ActivationError!void {
         var incoming = descriptor;
         errdefer incoming.cleanup();
-        switch (self.transport) {
-            .active => |*active| {
-                switch (self.state) {
-                    .awaiting_commit => {
-                        active.tunnel = descriptor;
-                        try self.activate(allocator);
-                    },
-                    .recommitting => {
-                        if (!self.last_reachable) return error.CouldNotStartBackend;
-                        var previous = active.tunnel;
-                        active.tunnel = descriptor;
-                        errdefer active.tunnel = previous;
-                        try self.activate(allocator);
-                        previous.cleanup();
-                    },
-                    else => return error.CouldNotStartBackend,
-                }
+        switch (self.state) {
+            .awaiting_commit => {
+                self.tunnel = descriptor;
+                try self.activate(allocator);
             },
-            .passive => |*passive| passive.io.replaceTun(descriptor),
+            .recommitting => {
+                if (!self.last_reachable) return error.CouldNotStartBackend;
+                var previous = self.tunnel;
+                self.tunnel = descriptor;
+                errdefer self.tunnel = previous;
+                try self.activate(allocator);
+                previous.cleanup();
+            },
+            else => return error.CouldNotStartBackend,
         }
     }
 
     /// False means the suspended adapter needs a local retry.
-    pub fn rebind(self: *WireGuardAdapter, allocator: std.mem.Allocator, remote: net.RemoteDescriptor, tun: ?net.TunDescriptor) ActivationError!bool {
-        self.replaceLink(remote);
-        if (tun) |descriptor| self.commit(allocator, descriptor) catch |err| {
-            switch (self.transport) {
-                .active => {
-                    if (self.state != .recommitting) return err;
-                    self.state = .temporary_shutdown;
-                    log.writef(.err, "Unable to resume WireGuard tunnel: {s}", .{@errorName(err)});
-                    return false;
-                },
-                .passive => return err,
-            }
+    pub fn rebind(self: *WireGuardAdapter, allocator: std.mem.Allocator, tun: net.TunDescriptor) ActivationError!bool {
+        self.commit(allocator, tun) catch |err| {
+            if (self.state != .recommitting) return err;
+            self.state = .temporary_shutdown;
+            log.writef(.err, "Unable to resume WireGuard tunnel: {s}", .{@errorName(err)});
+            return false;
         };
         self.sendKeepalives();
         return true;
@@ -218,28 +172,20 @@ pub const WireGuardAdapter = struct {
 
     pub fn stop(self: *WireGuardAdapter, allocator: std.mem.Allocator) void {
         if (!self.isStopped()) log.write(.info, "Stop adapter");
-        // A prepared active connection can be stopped before commit starts Go.
+        // A prepared connection can be stopped before commit starts Go.
         const previous = self.state;
-        switch (self.state) {
-            .started => |handle| {
-                self.quiesce();
-                self.backend.turnOff(handle);
-            },
+        switch (previous) {
+            .started => |handle| self.backend.turnOff(handle),
             .stopped, .awaiting_commit, .temporary_shutdown, .recommitting => {},
         }
         self.state = .stopped;
         self.last_reachable = false;
         self.endpoint_resolver.reset(allocator);
-        switch (self.transport) {
-            .active => |*active| {
-                switch (previous) {
-                    .started, .temporary_shutdown, .recommitting => active.tunnel.cleanup(),
-                    .stopped, .awaiting_commit => {},
-                }
-                active.tunnel = undefined;
-            },
-            .passive => |*passive| passive.io.release(),
+        switch (previous) {
+            .started, .temporary_shutdown, .recommitting => self.tunnel.cleanup(),
+            .stopped, .awaiting_commit => {},
         }
+        self.tunnel = undefined;
     }
 
     pub fn isStarted(self: *const WireGuardAdapter) bool {
@@ -248,21 +194,6 @@ pub const WireGuardAdapter = struct {
 
     pub fn isStopped(self: *const WireGuardAdapter) bool {
         return self.state == .stopped;
-    }
-
-    pub fn hasResources(self: *WireGuardAdapter) bool {
-        if (!self.isStopped()) return true;
-        return switch (self.transport) {
-            .active => false,
-            .passive => |*passive| passive.io.hasIO(),
-        };
-    }
-
-    pub fn daemonIO(self: *const WireGuardAdapter) net.Connection.DaemonIO {
-        return switch (self.transport) {
-            .active => .none,
-            .passive => .link,
-        };
     }
 
     pub fn dataCountFromRuntimeConfig(
@@ -278,13 +209,6 @@ pub const WireGuardAdapter = struct {
         return uapi.parseRuntimeDataCount(text);
     }
 
-    pub fn setFailureReporter(self: *WireGuardAdapter, ctx: *anyopaque, report: *const fn (*anyopaque) void) void {
-        switch (self.transport) {
-            .active => {},
-            .passive => |*passive| passive.io.failure = .{ .ctx = ctx, .report = report },
-        }
-    }
-
     pub fn didUpdateReachable(
         self: *WireGuardAdapter,
         allocator: std.mem.Allocator,
@@ -296,13 +220,11 @@ pub const WireGuardAdapter = struct {
         switch (self.state) {
             .started => |handle| {
                 switch (self.network_change_behavior) {
-                    // Retain learned endpoints. Active backends replace their
-                    // sockets; passive connections request host replacement.
+                    // Retain learned endpoints while replacing the sockets.
                     .refresh_sockets => self.refreshSockets(allocator, handle),
                     .suspend_backend_when_offline => if (!is_reachable) {
                         log.write(.debug, "Connectivity offline, pausing backend.");
                         self.state = .temporary_shutdown;
-                        self.quiesce();
                         self.backend.turnOff(handle);
                     } else {
                         self.updatePeerEndpoints(allocator, handle);
@@ -318,15 +240,9 @@ pub const WireGuardAdapter = struct {
         }
     }
 
-    pub fn prepareLinkRefresh(self: *WireGuardAdapter, info: ?api.TunnelRemoteInfoWrapper, events: net.Connection.Events) void {
-        if (info == null and !self.isStarted()) return;
-        switch (self.transport) {
-            .active => {
-                if (info == null or self.state != .temporary_shutdown) return;
-                self.state = .recommitting;
-            },
-            .passive => |*passive| passive.io.releaseLink(),
-        }
+    pub fn prepareLinkRefresh(self: *WireGuardAdapter, info: api.TunnelRemoteInfoWrapper, events: net.Connection.Events) void {
+        if (self.state != .temporary_shutdown) return;
+        self.state = .recommitting;
         events.emit(.{ .needs_rebind = info });
     }
 
@@ -375,17 +291,10 @@ pub const WireGuardAdapter = struct {
         allocator: std.mem.Allocator,
         wg_config: [:0]const u8,
     ) StartBackendError!i32 {
-        log.writef(.debug, "Start {s} wg-go backend", .{@tagName(self.transport)});
-        const handle = (switch (self.transport) {
-            .active => |active| self.backend.turnOn(allocator, wg_config, .{
-                .profile_id = self.profile.id,
-                .tun = active.tunnel.tunWrapper() orelse return error.CannotLocateTunnelFileDescriptor,
-                .ifname = self.profile.id[0..],
-            }),
-            .passive => |*passive| blk: {
-                passive.io.activate();
-                break :blk self.backend.turnOnPassive(allocator, wg_config, passive.start);
-            },
+        log.write(.debug, "Start wg-go backend");
+        const handle = self.backend.turnOn(allocator, wg_config, .{
+            .profile_id = self.profile.id,
+            .tun = self.tunnel.tunWrapper() orelse return error.CannotLocateTunnelFileDescriptor,
         }) catch |err| {
             log.writef(.err, "Starting tunnel failed: {s}", .{@errorName(err)});
             return err;
@@ -405,10 +314,9 @@ pub const WireGuardAdapter = struct {
     }
 
     fn configureSockets(self: *const WireGuardAdapter, allocator: std.mem.Allocator, handle: i32) StartBackendError!void {
-        if (self.transport != .active) return;
         const descriptors = try self.backend.socketDescriptors(allocator, handle);
         defer allocator.free(descriptors);
-        if (descriptors.len > 0) try self.transport.active.factory.configureSockets(descriptors);
+        if (descriptors.len > 0) try self.factory.configureSockets(descriptors);
     }
 
     fn updatePeerEndpoints(self: *WireGuardAdapter, allocator: std.mem.Allocator, handle: i32) void {
@@ -439,7 +347,6 @@ pub const WireGuardAdapter = struct {
     }
 
     fn refreshSockets(self: *const WireGuardAdapter, allocator: std.mem.Allocator, handle: i32) void {
-        if (self.transport != .active) return;
         self.backend.bumpSockets(handle, true);
         self.configureSockets(allocator, handle) catch |err| {
             log.writef(.err, "Unable to update reachability: {s}", .{@errorName(err)});
@@ -471,30 +378,8 @@ pub const WireGuardAdapter = struct {
         // hostname's A/AAAA set and the active network's DNS64 prefix may have
         // changed while the backend was down.
         self.endpoint_resolver.reset(allocator);
-        switch (self.transport) {
-            .active => {
-                try self.endpoint_resolver.cacheAll(allocator);
-                return .{ .needs_rebind = try self.buildTunnelInfo(allocator) };
-            },
-            .passive => {
-                try self.activate(allocator);
-                return .{ .needs_rebind = null };
-            },
-        }
-    }
-
-    fn replaceLink(self: *WireGuardAdapter, remote: net.RemoteDescriptor) void {
-        switch (self.transport) {
-            .active => {},
-            .passive => |*passive| passive.io.replaceLink(remote.link orelse @panic("WireGuard requires a link descriptor")),
-        }
-    }
-
-    fn quiesce(self: *WireGuardAdapter) void {
-        switch (self.transport) {
-            .active => {},
-            .passive => |*passive| passive.io.quiesce(),
-        }
+        try self.endpoint_resolver.cacheAll(allocator);
+        return .{ .needs_rebind = try self.buildTunnelInfo(allocator) };
     }
 };
 
