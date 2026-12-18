@@ -85,8 +85,22 @@ pub const PendingWrite = struct {
     offset: usize,
 };
 
-/// One allocation holds the batch header, then one length per packet, then the payloads.
-/// Keep the original allocation intact while advancing through the packets.
+/// Like a C struct with a flexible array member, WriteBatch has a fixed-size
+/// header followed by variable-size data in the same allocation. This example
+/// shows a new batch containing the packets "abc" and "de".
+///
+///     [ WriteBatch header ][ 3 ][ 2 ][ a b c ][ d e ]
+///     |<----------------- storage ----------------->|
+///                          < lengths>
+///                                    ^ packet_start
+///
+/// Each slice in the header is a pointer and a count. `storage` always spans
+/// the whole allocation in bytes. `lengths` counts usize entries, one per
+/// remaining packet. `packet_start` is a byte offset from the start of `storage`.
+///
+/// Consuming "abc" advances `lengths` by one entry and `packet_start` by
+/// three bytes to "de". No bytes move. A partial write only advances
+/// `WriteQueue.offset` within the current packet.
 const WriteBatch = struct {
     // The cast to *WriteBatch also checks that this alignment suffices for the header.
     const storage_alignment = @alignOf(usize);
