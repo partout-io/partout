@@ -6,7 +6,9 @@
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 
 namespace Partout::Profile {
-// Visit active profile modules in order, inserting negotiated settings after their source.
+// Visit active profile modules in order. Visit info.modules immediately after the
+// first active module matching info.originalModuleId. Skip them if none matches.
+// Example: [A, VPN, B] with info.modules [X, Y] visits A, VPN, X, Y, B.
 PARTOUT_RUNTIME_API void ForEachTunnelModule(
     const Models::TunnelRemoteInfoWrapper &info,
     const std::function<void(const Models::TaggedModule &)> &apply

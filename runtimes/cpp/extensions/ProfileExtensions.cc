@@ -32,14 +32,17 @@ void Partout::Profile::ForEachTunnelModule(
     const Models::TunnelRemoteInfoWrapper &info,
     const std::function<void(const Models::TaggedModule &)> &apply
 ) {
-    bool inserted = false;
-    for (const auto &module : info.profile.modules) {
-        const auto id = ModuleId(module);
+    bool applied_remote_modules = false;
+    for (const auto &profile_module : info.profile.modules) {
+        const auto id = ModuleId(profile_module);
         if (!id || !IsActive(info.profile, *id)) continue;
-        apply(module);
-        if (inserted || !info.modules || *id != info.originalModuleId) continue;
-        for (const auto &remote : *info.modules) apply(remote);
-        inserted = true;
+        apply(profile_module);
+        if (*id == info.originalModuleId && info.modules && !applied_remote_modules) {
+            for (const auto &remote_module : *info.modules) {
+                apply(remote_module);
+            }
+            applied_remote_modules = true;
+        }
     }
 }
 
