@@ -31,6 +31,7 @@ struct VpnChannelRuntime::Impl {
         waiting,
         connecting,
         connected,
+        running,
         failed
     };
 
@@ -48,6 +49,7 @@ struct VpnChannelRuntime::Impl {
     std::unique_ptr<TunnelController> controller;
     std::mutex startup_mutex;
     std::condition_variable startup_changed;
+    std::string startup_error;
     StartupStatus startup_status = StartupStatus::waiting;
 
     Impl(VpnChannel const &value, const std::string &profile_json,
@@ -57,6 +59,7 @@ struct VpnChannelRuntime::Impl {
 
     void Start();
     void Stop() noexcept;
+    bool CancelStartup(const char *code) noexcept;
     void WaitForConnection();
     void OnConnectionStatus(const Models::ConnectionStatus &status) noexcept;
     void CheckChannel(VpnChannel const &value) const;
@@ -164,6 +167,7 @@ void VpnChannelRuntime::Impl::Start() {
     {
         std::scoped_lock lock(startup_mutex);
         if (canceled.load()) throw hresult_canceled();
+        startup_error.clear();
         startup_status = StartupStatus::waiting;
     }
     Log::AppendDebug("Partout::VpnChannelRuntime: connect requested");
@@ -223,7 +227,11 @@ void VpnChannelRuntime::Impl::Start() {
         partout_daemon_bindings bindings{};
         {
             std::lock_guard lock(controller_mutex);
-            controller = std::make_unique<TunnelController>(channel, controller_options);
+            controller = std::make_unique<TunnelController>(
+                channel, controller_options, [this](const char *code) noexcept {
+                    return CancelStartup(code);
+                }
+            );
             bindings.controller = controller.get();
             bindings.controller_functions = ControllerFunctions();
         }
@@ -254,7 +262,11 @@ void VpnChannelRuntime::Impl::Start() {
         );
         Stop();
         try {
-            channel.SetErrorMessage(L"Unable to start Partout VPN channel");
+            if (!startup_error.empty()) {
+                channel.SetErrorMessage(to_hstring(startup_error));
+            } else {
+                channel.SetErrorMessage(L"Unable to start Partout VPN channel");
+            }
         } catch (...) {}
         throw;
     }
@@ -279,6 +291,17 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
     } catch (...) {}
 }
 
+bool VpnChannelRuntime::Impl::CancelStartup(const char *code) noexcept {
+    std::scoped_lock lock(startup_mutex);
+    if (startup_status == StartupStatus::running) return false;
+    try {
+        startup_error = code ? code : "operationCancelled";
+    } catch (...) {}
+    startup_status = StartupStatus::failed;
+    startup_changed.notify_all();
+    return true;
+}
+
 void VpnChannelRuntime::Impl::WaitForConnection() {
     std::unique_lock lock(startup_mutex);
     const bool completed = startup_changed.wait_for(lock, VpnChannelRuntime::StartupTimeout, [this] {
@@ -289,8 +312,10 @@ void VpnChannelRuntime::Impl::WaitForConnection() {
         throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"Partout connection timed out");
     }
     if (startup_status == StartupStatus::failed) {
+        if (const auto pair = PartoutError::ParseCode(startup_error)) throw PartoutError::FromPair(*pair);
         throw PartoutError({Models::PartoutErrorCode::linkNotActive});
     }
+    startup_status = StartupStatus::running;
 }
 
 // Called by the daemon, including during partout_daemon_start(). Only
@@ -321,7 +346,8 @@ void VpnChannelRuntime::Impl::CheckChannel(VpnChannel const &value) const {
 }
 
 bool VpnChannelRuntime::Impl::StartupCompleteLocked() const {
-    return startup_status == StartupStatus::connected ||
+    return startup_status == StartupStatus::running ||
+           startup_status == StartupStatus::connected ||
            startup_status == StartupStatus::failed;
 }
 

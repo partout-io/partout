@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
+#include <atomic>
 #include <chrono>
+#include <functional>
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include "NetworkMonitor.h"
@@ -18,7 +20,8 @@ public:
 
     TunnelController(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        Models::TunnelControllerOptions controller_options = {}
+        Models::TunnelControllerOptions controller_options,
+        std::function<bool(const char *)> cancel_startup
     );
     ~TunnelController();
     TunnelController(const TunnelController &) = delete;
@@ -29,6 +32,7 @@ public:
     }
 
     std::unique_ptr<Tun> Open(const char *info_json);
+    void Cancel(const char *code) noexcept;
     void Close() noexcept;
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
@@ -38,6 +42,7 @@ private:
     NetworkMonitor monitor_;
     Tun::State state_;
     winrt::Windows::Networking::Sockets::DatagramSocket idle_transport_{nullptr};
-    bool started_ = false;
+    std::function<bool(const char *)> cancel_startup_;
+    std::shared_ptr<std::atomic_bool> started_;
 };
 } // namespace Partout

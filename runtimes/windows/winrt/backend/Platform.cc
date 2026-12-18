@@ -105,10 +105,10 @@ partout_controller_functions ControllerFunctions() {
         if (kill_switch) Log::AppendNotice("Partout: kill switch not implemented");
         controller->Close();
     };
-    functions.cancel_tunnel = [](void *raw, const char *) {
+    functions.cancel_tunnel = [](void *raw, const char *code) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;
-        // FIXME: ###, Cancel the tunnel connection.
+        controller->Cancel(code);
     };
     functions.configure_sockets = [](
         void *, const partout_reachability *, const partout_socket_descriptor *sockets, size_t count
