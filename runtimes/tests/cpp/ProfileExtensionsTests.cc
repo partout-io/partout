@@ -9,7 +9,44 @@
 using namespace Partout;
 using Method = Models::OpenVpnCredentialsOTPMethod;
 
+void TestTunnelModules() {
+    auto info = Models::TunnelRemoteInfoWrapper::FromJson(Json::Parse(R"({
+        "profile":{"id":"profile","name":"Test","activeModulesIds":["after","vpn","before"],"modules":[
+            {"type":"IP","value":{"id":"before","mtu":1300}},
+            {"type":"OpenVPN","value":{"id":"vpn"}},
+            {"type":"IP","value":{"id":"inactive","mtu":1400}},
+            {"type":"IP","value":{"id":"after","mtu":1500}}
+        ]},
+        "originalModuleId":"vpn","modules":[
+            {"type":"IP","value":{"id":"remote","mtu":1450}},
+            {"type":"DNS","value":{"id":"dns","protocolType":{"type":"cleartext"},"servers":["10.0.0.1"]}}
+        ]
+    })"));
+    using Modules = std::vector<Models::TaggedModule>;
+    Modules visited;
+    const auto collect = [&](const Models::TaggedModule &module) {
+        visited.push_back(module);
+    };
+    const auto &local = info.profile.modules;
+    Profile::ForEachTunnelModule(info, collect);
+    const auto &remote = *info.modules;
+    const Modules merged{local[0], local[1], remote[0], remote[1], local[3]};
+    assert(visited == merged);
+
+    visited.clear();
+    const Modules active{local[0], local[3]};
+    info.profile.activeModulesIds = {"before", "after"};
+    Profile::ForEachTunnelModule(info, collect);
+    assert(visited == active);
+
+    visited.clear();
+    info.modules.reset();
+    Profile::ForEachTunnelModule(info, collect);
+    assert(visited == active);
+}
+
 int main() {
+    TestTunnelModules();
     auto profile = Models::TaggedProfile::FromJson(Partout::Json::Parse(R"({
         "id":"profile", "name":"Test", "userInfo":{"keep":"metadata"},
         "activeModulesIds":["vpn"], "modules":[
