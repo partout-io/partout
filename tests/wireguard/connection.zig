@@ -583,7 +583,7 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
     defer created.destroy();
     connection.testing.setTemporaryShutdownRetryDelayMs(created, 1);
 
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     var retained_tun = mock.TunStats{};
     try created.commit(try retained_tun.descriptor(allocator));
     adapter.testing.setNetworkChangeBehavior(connection.testing.adapter(created), .suspend_backend_when_offline);
@@ -910,7 +910,7 @@ fn recordNeedsRebind(ctx: *anyopaque, _: ?api.TunnelRemoteInfoWrapper) void {
 }
 
 fn startConnection(created: conn.Connection) !void {
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     try created.commit(try createTunDescriptor());
 }
 
@@ -1022,28 +1022,28 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
     defer created.destroy();
 
     // Fail before the daemon sees establishment and applies routes or DNS.
-    try std.testing.expectError(error.DNSResolutionFailure, created.start(null));
+    try std.testing.expectError(error.DNSResolutionFailure, created.start(.{}));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.turn_on_count);
     resolver.resolve_error = error.OutOfMemory;
-    try std.testing.expectError(error.OutOfMemory, created.start(null));
+    try std.testing.expectError(error.OutOfMemory, created.start(.{}));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
 
     resolver.resolve_error = null;
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     try std.testing.expectEqual(@as(usize, 3), resolver.resolve_count);
     try std.testing.expect(resolver.last_flags.contains(.allAddresses));
     try std.testing.expectEqual(@as(usize, 0), resolver.resolve_address_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.turn_on_count);
     // Repeated start while awaiting commit must preserve the prepared answers.
-    try std.testing.expectEqual(.started, try consumeStartResult(try created.start(null)));
+    try std.testing.expectEqual(.started, try consumeStartResult(try created.start(.{})));
     try std.testing.expectEqual(@as(usize, 3), resolver.resolve_count);
 
     // Cancellation before commit must discard cached answers, despite no Go handle.
     created.stop();
     resolver.records = &.{.{ .address = "198.51.100.20", .is_ipv6 = false }};
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     try std.testing.expectEqual(@as(usize, 4), resolver.resolve_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
 
@@ -1106,7 +1106,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     defer if (!destroyed) created.destroy();
     try std.testing.expect(created.daemon_io == .none);
     connection.testing.setTemporaryShutdownRetryDelayMs(created, 1);
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.turn_on_count);
 
@@ -1154,7 +1154,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 1), replacement_owned.cleanups);
 
     // Initial commit failures release the TUN and close the new backend.
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     var rejected = mock.TunStats{};
     factory.fail_configure_sockets = true;
     try std.testing.expectError(error.UnableToStart, created.commit(try rejected.descriptor(allocator)));
@@ -1165,7 +1165,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 2), recorder.stopped_count);
 
     factory.fail_configure_sockets = false;
-    try expectEstablished(try created.start(null));
+    try expectEstablished(try created.start(.{}));
     var final_owned = mock.TunStats{};
     try created.commit(try final_owned.descriptor(allocator));
     created.networkChange(.{ .reachable = false });

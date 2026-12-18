@@ -424,7 +424,7 @@ fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
     return null;
 }
 
-fn start(ptr: *anyopaque, _: ?net.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.start();
 }

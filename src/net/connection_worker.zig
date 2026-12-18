@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const core = @import("../core/exports.zig");
+const conn = @import("connection.zig");
 const io = @import("io.zig");
 const resolver_mod = @import("resolver.zig");
 const sandbox = @import("sandbox.zig");
@@ -44,7 +45,7 @@ pub const ConnectionWorker = struct {
     };
     const Remote = struct {
         link: ?io.LinkDescriptor = null,
-        endpoint: ?io.SocketEndpoint = null,
+        metadata: conn.RemoteDescriptor = .{},
     };
     pub const Completion = struct {
         request_id: u64,
@@ -171,8 +172,8 @@ pub const ConnectionWorker = struct {
         }
         // Do not open a socket after stop if a blocked DNS query has just returned.
         if (self.closed.load(.acquire)) return error.Closed;
-        remote.endpoint = if (endpoint) |resolved| try io.SocketEndpoint.init(resolved) else null;
-        const unconnected = if (remote.endpoint) |resolved|
+        remote.metadata.endpoint = if (endpoint) |resolved| try io.SocketEndpoint.init(resolved) else null;
+        const unconnected = if (remote.metadata.endpoint) |resolved|
             resolved.plainSocketType() == .udp and !request.connect_udp
         else
             true;

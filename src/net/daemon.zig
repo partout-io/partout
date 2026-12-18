@@ -34,6 +34,7 @@ const ConnectionRegistry = conn_mod.ConnectionRegistry;
 const ConnectionWorker = worker_mod.ConnectionWorker;
 const ConnectionWriter = sandbox.ConnectionWriter;
 const Looper = looper_mod.Looper;
+const RemoteDescriptor = conn_mod.RemoteDescriptor;
 const SnapshotPublisher = helpers.SnapshotPublisher;
 const activeConnectionModule = conn_mod.activeConnectionModule;
 
@@ -734,7 +735,7 @@ const ConnectionDaemon = struct {
         if (remote.link) |link| {
             log.write(.notice, "Link is active");
             log.writef(.info, "Link type is {s}", .{
-                if (remote.endpoint) |value| value.type.raw() else api.IPSocketType.udp.raw(),
+                if (remote.metadata.endpoint) |value| value.type.raw() else api.IPSocketType.udp.raw(),
             });
             log.write(.info, "Attach LINK");
             try self.looper.attach(.{
@@ -745,8 +746,8 @@ const ConnectionDaemon = struct {
             remote.link = null;
         }
         switch (setup.action) {
-            .start => self.startConnection(remote.endpoint),
-            .rebind => |info| try self.installTun(info, .{ .rebind = remote.endpoint }),
+            .start => self.startConnection(remote.metadata),
+            .rebind => |info| try self.installTun(info, .{ .rebind = remote.metadata }),
         }
     }
 
@@ -1340,7 +1341,7 @@ const ConnectionDaemon = struct {
 
     const TunAction = union(enum) {
         establish,
-        rebind: ?io.SocketEndpoint,
+        rebind: RemoteDescriptor,
     };
 
     fn installTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper, action: TunAction) StartError!void {
@@ -1380,9 +1381,9 @@ const ConnectionDaemon = struct {
         }) catch return error.TunNotAvailable;
     }
 
-    fn startConnection(self: *ConnectionDaemon, endpoint: ?io.SocketEndpoint) void {
+    fn startConnection(self: *ConnectionDaemon, remote: RemoteDescriptor) void {
         const connection = self.connection orelse @panic("startConnection but no connection");
-        const result = connection.start(endpoint) catch |err| {
+        const result = connection.start(remote) catch |err| {
             log.writef(.err, "Unable to start connection: {s}", .{@errorName(err)});
             _ = self.daemon.handleStartError(switch (err) {
                 error.OutOfMemory => error.OutOfMemory,

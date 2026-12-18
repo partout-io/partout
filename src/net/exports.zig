@@ -48,6 +48,7 @@ pub const Packets = io.Packets;
 pub const Platform = platform.Platform;
 pub const ReadAction = io.ReadAction;
 pub const ReachabilityInfo = io.ReachabilityInfo;
+pub const RemoteDescriptor = conn.RemoteDescriptor;
 pub const Sandbox = sandbox.Sandbox;
 pub const Side = io.Side;
 pub const SocketAddress = io.SocketAddress;

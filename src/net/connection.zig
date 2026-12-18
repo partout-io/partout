@@ -166,6 +166,11 @@ pub fn activeConnectionModule(profile: *const api.Profile) ?ConnectionModule {
     return .{ .module = module };
 }
 
+/// Remote metadata for startup and looper rebind. Contains no I/O resources.
+pub const RemoteDescriptor = struct {
+    endpoint: ?io.SocketEndpoint = null,
+};
+
 /// A physical connection to a network service. A connection
 /// may be started and stopped multiple times, and it emits
 /// events through callbacks.
@@ -190,7 +195,7 @@ pub const Connection = struct {
             /// The looper owns both replacements before notifying the protocol.
             refresh: union(enum) {
                 restart,
-                rebind: *const fn (*anyopaque, ?io.SocketEndpoint) StartError!bool,
+                rebind: *const fn (*anyopaque, RemoteDescriptor) StartError!bool,
             },
             /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
             submit_packets: *const fn (*anyopaque, io.Side, io.Packets, ?[]const io.SocketAddress) io.ReadAction,
@@ -222,7 +227,7 @@ pub const Connection = struct {
         endpoints: *const fn (*anyopaque) ?[]const api.ExtendedEndpoint,
         /// Return established instead of emitting Events.established when startup
         /// completes synchronously; its info ownership transfers to the caller.
-        start: *const fn (*anyopaque, ?io.SocketEndpoint) StartError!StartResult,
+        start: *const fn (*anyopaque, RemoteDescriptor) StartError!StartResult,
 
         /// Quiesces protocol activity and sends a best-effort exit notification
         /// while I/O is attached. Carries the owner's reason so finalization
@@ -244,9 +249,9 @@ pub const Connection = struct {
 
     pub fn start(
         self: Connection,
-        endpoint: ?io.SocketEndpoint,
+        remote: RemoteDescriptor,
     ) StartError!StartResult {
-        return self.vtable.start(self.ptr, endpoint);
+        return self.vtable.start(self.ptr, remote);
     }
 
     pub fn commit(self: Connection, tun: io.TunDescriptor) StartError!void {
@@ -264,8 +269,8 @@ pub const Connection = struct {
         return self.daemon_io.none.refresh.rebind(self.ptr, tun);
     }
 
-    pub fn rebindLooper(self: Connection, endpoint: ?io.SocketEndpoint) StartError!bool {
-        return self.daemon_io.looper.refresh.rebind(self.ptr, endpoint);
+    pub fn rebindLooper(self: Connection, remote: RemoteDescriptor) StartError!bool {
+        return self.daemon_io.looper.refresh.rebind(self.ptr, remote);
     }
 
     pub fn shutdown(self: Connection, reason: ShutdownReason) void {

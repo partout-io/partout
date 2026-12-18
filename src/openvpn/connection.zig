@@ -213,7 +213,7 @@ const OpenVPNConnection = struct {
 
     fn start(
         self: *OpenVPNConnection,
-        endpoint: ?net.SocketEndpoint,
+        remote: net.RemoteDescriptor,
     ) net.ConnectionStartError!net.Connection.StartResult {
         if (self.current_session != null) {
             log.write(.err, "Ignore start, connection attempt pending");
@@ -222,7 +222,7 @@ const OpenVPNConnection = struct {
 
         const session = Session.create(self.allocator, .{
             .writer = self.writer orelse return error.UnableToStart,
-            .remote_endpoint = endpoint orelse return error.UnableToStart,
+            .remote_endpoint = remote.endpoint orelse return error.UnableToStart,
             .events = self.session_events,
             .configuration = self.configuration,
             .credentials = self.credentials,
@@ -482,10 +482,10 @@ fn allEndpoints(ptr: *anyopaque) ?[]const api.ExtendedEndpoint {
 
 fn start(
     ptr: *anyopaque,
-    endpoint: ?net.SocketEndpoint,
+    remote: net.RemoteDescriptor,
 ) net.ConnectionStartError!net.Connection.StartResult {
     const self: *OpenVPNConnection = @ptrCast(@alignCast(ptr));
-    return self.start(endpoint);
+    return self.start(remote);
 }
 
 fn shutdown(ptr: *anyopaque, reason: net.Connection.ShutdownReason) void {

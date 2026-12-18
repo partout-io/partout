@@ -131,7 +131,7 @@ test "daemon dispatches controls to actor and owns queued establishment metadata
         shutdown_count: usize = 0,
         destroyed: bool = false,
 
-        fn start(_: *anyopaque, _: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(_: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             return .started;
         }
         fn shutdown(raw: *anyopaque, reason: net.Connection.ShutdownReason) void {
@@ -521,7 +521,7 @@ const FailingStartConnection = struct {
         };
     }
 
-    fn start(ptr: *anyopaque, _: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+    fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
         const self: *FailingStartConnection = @ptrCast(@alignCast(ptr));
         self.start_count += 1;
         return error.UnableToStart;
@@ -744,16 +744,16 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
                 .daemon_io = if (self.daemon_io == .none) .{ .none = .{ .refresh = .{ .rebind = rebind }, .commit = commit } } else test_looper,
             };
         }
-        fn start(raw: *anyopaque, endpoint: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             self.start_count += 1;
             self.link_attached = self.daemon.implementation.connection.looper.isAttached(.link);
             if (self.daemon_io == .looper) {
-                self.peer = endpoint;
+                self.peer = remote.endpoint;
                 return .failed;
             }
-            std.debug.assert(endpoint == null);
+            std.debug.assert(remote.endpoint == null);
             const info = api.TunnelRemoteInfoWrapper{
                 .profile = self.profile.*,
                 .original_module_id = source.net_connection.activeConnectionModule(self.profile).?.id(),
@@ -995,16 +995,16 @@ test "looper owns TUN across startup and rebind replacement" {
                 } },
             };
         }
-        fn start(raw: *anyopaque, _: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const info = api.TunnelRemoteInfoWrapper{ .profile = self.profile.* };
             return .{ .established = .{ .info = info.clone(self.allocator) catch return error.OutOfMemory } };
         }
-        fn rebind(raw: *anyopaque, endpoint: ?io.SocketEndpoint) net.ConnectionStartError!bool {
+        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!bool {
             const self: *@This() = @ptrCast(@alignCast(raw));
             const looper = self.daemon.implementation.connection.looper;
             std.debug.assert(looper.isAttached(.link) and looper.isAttached(.tun));
-            std.debug.assert(endpoint == null);
+            std.debug.assert(remote.endpoint == null);
             // The looper releases the previous TUN before notifying the protocol.
             std.debug.assert(self.controller.tun.cleanups == 1);
             self.rebind_count += 1;
@@ -1080,7 +1080,7 @@ test "needs_rebind restarts sessions without reporting a failure" {
             self.events = sb.events;
             return .{ .ptr = raw.?, .vtable = &vtable, .daemon_io = test_none };
         }
-        fn start(raw: *anyopaque, _: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.starts += 1;
             return .started;
@@ -1198,7 +1198,7 @@ test "looper releases attached descriptors on failed start or rebind" {
                 } },
             };
         }
-        fn start(raw: *anyopaque, _: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.start_count += 1;
             return switch (self.scenario) {
@@ -1207,8 +1207,8 @@ test "looper releases attached descriptors on failed start or rebind" {
                 else => .started,
             };
         }
-        fn rebind(raw: *anyopaque, endpoint: ?io.SocketEndpoint) net.ConnectionStartError!bool {
-            std.debug.assert(endpoint.?.address.port == 1195);
+        fn rebind(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!bool {
+            std.debug.assert(remote.endpoint.?.address.port == 1195);
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.rebind_count += 1;
             return switch (self.scenario) {
@@ -1320,7 +1320,7 @@ test "event loop flushes graceful shutdown and finalizes terminal failure on its
             };
             return &list.value;
         }
-        fn start(raw: *anyopaque, _: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             self.onActor();
             std.debug.assert(self.daemon.implementation.connection.looper.isAttached(.link));
@@ -1886,11 +1886,11 @@ test "worker preserves loop progress and rejects stale preparation results" {
             core.util.freeSlice(api.ExtendedEndpoint, self.allocator, self.source_endpoints.?);
             self.source_endpoints = null;
         }
-        fn start(raw: *anyopaque, endpoint: ?io.SocketEndpoint) net.ConnectionStartError!net.Connection.StartResult {
+        fn start(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
             std.debug.assert(daemon.testing.isCurrentThread(self.daemon.implementation.connection));
             // The invalidated request consumed endpoint 1194 on the same worker.
-            std.debug.assert(endpoint.?.address.port == 1195);
+            std.debug.assert(remote.endpoint.?.address.port == 1195);
             self.starts += 1;
             return .started;
         }
