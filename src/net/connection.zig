@@ -181,38 +181,39 @@ pub const Connection = struct {
     daemon_io: DaemonIO,
 
     pub const DaemonIO = union(enum) {
-        /// The backend handles packet I/O.
+        /// The connection manages its sockets and consumes the daemon's TUN.
         connection: struct {
             refresh: union(enum) {
                 /// Shut down gracefully and establish a new session.
                 restart,
-                /// Retain the session and take ownership of the replacement TUN
-                /// on entry, including on failure.
+                /// Attempt to resume the session. The implementation must release
+                /// the replacement TUN if it cannot use it.
                 rebind: *const fn (*anyopaque, io.TunDescriptor) StartError!bool,
             },
-            /// Takes TUN ownership on entry, including on failure.
+            /// Consume the initial TUN and release it if setup fails.
             commit: *const fn (*anyopaque, io.TunDescriptor) StartError!void,
         },
-        /// The daemon creates sockets and TUN; the looper owns their lifetime and I/O.
+        /// The looper owns each link and TUN after successful attachment.
         looper: struct {
             refresh: union(enum) {
                 /// Shut down gracefully and establish a new session.
                 restart,
-                /// Retain the session. The looper owns the replacement link
-                /// and TUN before notifying the protocol.
+                /// Resume the session using remote metadata. The looper keeps
+                /// both replacements until detach, even if this callback fails.
                 rebind: *const fn (*anyopaque, RemoteDescriptor) StartError!bool,
             },
-            /// Sources accompany unconnected UDP reads, one per packet; otherwise null.
+            /// Packets and sources are borrowed until the callback returns.
+            /// Unconnected UDP supplies one source per packet. Other reads supply null.
             submit_packets: *const fn (*anyopaque, io.Side, io.Packets, ?[]const io.SocketAddress) io.ReadAction,
             io_failed: *const fn (*anyopaque, io.Side, io.Failure) void,
         },
     };
 
     pub const StartResult = union(enum) {
-        /// Startup is pending; establishment will arrive through Events.
+        /// Startup is pending. The connection reports the outcome through events.
         started,
-        /// Synchronous establishment. The caller owns info and must deinit it
-        /// with the connection's allocator after applying settings and commit.
+        /// The caller must deinitialize info with the connection's allocator
+        /// after processing the result, even if TUN installation fails.
         established: Events.Success,
         failed,
     };
@@ -228,23 +229,23 @@ pub const Connection = struct {
     pub const Events = events_mod.ConnectionEvents;
 
     pub const VTable = struct {
-        /// Null selects an unconnected UDP socket and skips endpoint resolution.
+        /// The worker copies the borrowed endpoints before preparing links.
+        /// Null skips resolution and selects an unconnected UDP socket.
         endpoints: *const fn (*anyopaque) ?[]const api.ExtendedEndpoint,
-        /// Return established instead of emitting Events.established when startup
-        /// completes synchronously; its info ownership transfers to the caller.
+        /// For synchronous startup, return .established without emitting the event.
+        /// The returned info belongs to the caller. Event listeners borrow it.
         start: *const fn (*anyopaque, RemoteDescriptor) StartError!StartResult,
 
-        /// Quiesces protocol activity and sends a best-effort exit notification
-        /// while I/O is attached. Carries the owner's reason so finalization
-        /// can preserve state needed for a retry. Does not release connection state.
+        /// Called before the daemon detaches any remaining I/O. The protocol
+        /// may send an exit notification and preserve retry state for stop().
         shutdown: *const fn (*anyopaque, ShutdownReason) void,
         stop: *const fn (*anyopaque) void,
 
-        /// A refresh pauses link submissions and receives a replacement through
-        /// rebind when supported.
+        /// The protocol may request a refresh by emitting needs_rebind.
+        /// Without replacement settings the daemon restarts the session.
         network_change: *const fn (*anyopaque, io.ReachabilityInfo) void,
         better_path: *const fn (*anyopaque) void,
-        /// Destroys this object. This is the very last step of the lifecycle.
+        /// Releases the connection permanently and invalidates all copies of this handle.
         destroy: *const fn (*anyopaque) void,
     };
 
@@ -264,6 +265,7 @@ pub const Connection = struct {
         return self.daemon_io.connection.commit(self.ptr, tun);
     }
 
+    /// An in-place refresh also requires settings in the needs_rebind event.
     pub fn supportsRebind(self: Connection) bool {
         return switch (self.daemon_io) {
             inline else => |callbacks| callbacks.refresh == .rebind,
@@ -276,6 +278,8 @@ pub const Connection = struct {
         return self.daemon_io.connection.refresh.rebind(self.ptr, tun);
     }
 
+    /// Notify the protocol after both replacements are attached. The looper
+    /// remains responsible for cleanup regardless of the result.
     pub fn rebindLooper(self: Connection, remote: RemoteDescriptor) StartError!bool {
         return self.daemon_io.looper.refresh.rebind(self.ptr, remote);
     }
@@ -284,8 +288,8 @@ pub const Connection = struct {
         self.vtable.shutdown(self.ptr, reason);
     }
 
-    /// Finalizes the connection after I/O is detached. No further events
-    /// must be emitted after this returns.
+    /// Releases connection-owned I/O and ends the session. No new events may
+    /// be emitted until the next start(). Previously queued events may still arrive.
     pub fn stop(self: Connection) void {
         self.vtable.stop(self.ptr);
     }
