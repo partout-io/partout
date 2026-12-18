@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include "PersistentStores.h"
+#include "PersistentStore.h"
 #include <partout/Log.h>
 #include <partout/models/TunnelSnapshot.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -14,22 +14,28 @@ auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
 
+winrt::hstring EnvironmentContainer(const std::string &id) {
+    return winrt::to_hstring("Partout.TunnelEnvironment." + id);
+}
+
 winrt::hstring SnapshotKey(const std::string &id) {
     return winrt::to_hstring("Partout.TunnelSnapshot." + id);
 }
 }
 
 namespace Partout {
-SnapshotStore::SnapshotStore(std::string id) : id_(std::move(id)) {
+PersistentStore::PersistentStore(std::string id) : id_(std::move(id)) {
     // A previous plugin process may have exited without cleaning up.
-    Clear();
+    ClearSnapshot();
+    ClearEnvironment();
 }
 
-SnapshotStore::~SnapshotStore() {
-    Clear();
+PersistentStore::~PersistentStore() {
+    ClearSnapshot();
+    ClearEnvironment();
 }
 
-void SnapshotStore::Clear() const noexcept {
+void PersistentStore::ClearSnapshot() const noexcept {
     try {
         const auto values = LocalSettings().Values();
         const auto key = SnapshotKey(id_);
@@ -39,18 +45,18 @@ void SnapshotStore::Clear() const noexcept {
     }
 }
 
-void SnapshotStore::Report(const char *json) const noexcept {
+void PersistentStore::ReportSnapshot(const char *json) const noexcept {
     if (!json) return;
     try {
         const auto values = LocalSettings().Values();
         values.Insert(SnapshotKey(id_), winrt::box_value(winrt::to_hstring(json)));
     } catch (...) {
-        Clear();
+        ClearSnapshot();
         Log::AppendError("Partout: unable to publish tunnel snapshot");
     }
 }
 
-std::optional<Models::TunnelSnapshotEnvironment> SnapshotStore::Read(const std::string &id) noexcept {
+std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEnvironment(const std::string &id) noexcept {
     try {
         const auto values = LocalSettings().Values();
         const auto key = SnapshotKey(id);
@@ -65,31 +71,22 @@ std::optional<Models::TunnelSnapshotEnvironment> SnapshotStore::Read(const std::
     }
 }
 
-EnvironmentStore::EnvironmentStore(const std::string &id)
-    : container_name_("Partout.TunnelEnvironment." + id) {
-    Clear();
-}
-
-EnvironmentStore::~EnvironmentStore() {
-    Clear();
-}
-
-void EnvironmentStore::Clear() const noexcept {
+void PersistentStore::ClearEnvironment() const noexcept {
     try {
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(container_name_);
+        const auto name = EnvironmentContainer(id_);
         if (settings.Containers().HasKey(name)) settings.DeleteContainer(name);
     } catch (...) {
         Log::AppendError("Partout: unable to clear tunnel environment");
     }
 }
 
-void EnvironmentStore::Set(const char *key, const char *json) const noexcept {
+void PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
     if (!key || !*key) return;
     try {
         using winrt::Windows::Storage::ApplicationDataCreateDisposition;
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(container_name_);
+        const auto name = EnvironmentContainer(id_);
         const auto field = winrt::to_hstring(key);
         if (!json) {
             const auto containers = settings.Containers();

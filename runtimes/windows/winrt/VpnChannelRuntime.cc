@@ -40,6 +40,7 @@ struct VpnChannelRuntime::Impl {
     std::string cache_dir;
     partout_daemon_options c_daemon_options;
     Models::TunnelControllerOptions controller_options;
+    ErrorLocalizer localize_error;
     std::atomic_bool canceled{false};
     bool daemon_started = false;
 
@@ -52,26 +53,35 @@ struct VpnChannelRuntime::Impl {
     std::string startup_error;
     StartupStatus startup_status = StartupStatus::waiting;
 
-    Impl(VpnChannel const &value, const std::string &profile_json,
-         const Runtime::DaemonOptions &daemon_options, Models::TunnelControllerOptions controller_options_value
+    Impl(
+        VpnChannel const &value,
+        const std::string &profile_json,
+        const Runtime::DaemonOptions &daemon_options,
+        Models::TunnelControllerOptions controller_options_value,
+        ErrorLocalizer localizer
     );
     ~Impl();
 
     void Start();
     void Stop() noexcept;
-    bool CancelStartup(const char *code) noexcept;
+    bool OnCancel(const char *code) noexcept;
+    void ReportError(const Models::PartoutErrorPair &pair) noexcept;
     void WaitForConnection();
     void OnConnectionStatus(const Models::ConnectionStatus &status) noexcept;
     void CheckChannel(VpnChannel const &value) const;
     bool StartupCompleteLocked() const;
 };
 
-VpnChannelRuntime::VpnChannelRuntime(VpnChannel const &channel,
-                                     const std::string &profile,
-                                     const Runtime::DaemonOptions &daemon_options,
-                                     Models::TunnelControllerOptions controller_options
+VpnChannelRuntime::VpnChannelRuntime(
+    VpnChannel const &channel,
+    const std::string &profile,
+    const Runtime::DaemonOptions &daemon_options,
+    Models::TunnelControllerOptions controller_options,
+    ErrorLocalizer localize_error
 ) try
-    : impl_(std::make_unique<Impl>(channel, profile, daemon_options, std::move(controller_options))) {} catch (...) {
+    : impl_(std::make_unique<Impl>(
+        channel, profile, daemon_options, std::move(controller_options), std::move(localize_error)
+    )) {} catch (...) {
     throw WinRT::FromCurrentException();
 }
 
@@ -137,11 +147,13 @@ VpnChannelRuntime::Impl::Impl(
     VpnChannel const &value,
     const std::string &profile_json,
     const Runtime::DaemonOptions &daemon_options,
-    Models::TunnelControllerOptions controller_options_value
+    Models::TunnelControllerOptions controller_options_value,
+    ErrorLocalizer localizer
 )
     : channel(value), profile(profile_json),
       cache_dir(daemon_options.cache_dir.value_or(std::string())),
-      c_daemon_options{}, controller_options(std::move(controller_options_value)) {
+      c_daemon_options{}, controller_options(std::move(controller_options_value)),
+      localize_error(std::move(localizer)) {
     if (!channel || profile.empty()) {
         throw hresult_invalid_argument();
     }
@@ -229,7 +241,7 @@ void VpnChannelRuntime::Impl::Start() {
             std::lock_guard lock(controller_mutex);
             controller = std::make_unique<TunnelController>(
                 channel, prepared.id, controller_options, [this](const char *code) noexcept {
-                    return CancelStartup(code);
+                    return OnCancel(code);
                 }
             );
             bindings.controller = controller.get();
@@ -262,10 +274,10 @@ void VpnChannelRuntime::Impl::Start() {
         );
         Stop();
         try {
-            if (!startup_error.empty()) {
-                channel.SetErrorMessage(to_hstring(startup_error));
+            if (const auto pair = PartoutError::ParseCode(startup_error)) {
+                ReportError(*pair);
             } else {
-                channel.SetErrorMessage(L"Unable to start Partout VPN channel");
+                ReportError(WinRT::FromCurrentException().ErrorPair());
             }
         } catch (...) {}
         throw;
@@ -291,15 +303,34 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
     } catch (...) {}
 }
 
-bool VpnChannelRuntime::Impl::CancelStartup(const char *code) noexcept {
-    std::scoped_lock lock(startup_mutex);
-    if (startup_status == StartupStatus::running) return false;
+bool VpnChannelRuntime::Impl::OnCancel(const char *code) noexcept {
+    {
+        std::scoped_lock lock(startup_mutex);
+        if (startup_status != StartupStatus::running) {
+            try {
+                startup_error = code ? code : "operationCancelled";
+            } catch (...) {}
+            startup_status = StartupStatus::failed;
+            startup_changed.notify_all();
+            return true;
+        }
+    }
+    if (!code || !localize_error) return false;
     try {
-        startup_error = code ? code : "operationCancelled";
+        if (const auto pair = PartoutError::ParseCode(code)) ReportError(*pair);
     } catch (...) {}
-    startup_status = StartupStatus::failed;
-    startup_changed.notify_all();
-    return true;
+    return false;
+}
+
+void VpnChannelRuntime::Impl::ReportError(const Models::PartoutErrorPair &pair) noexcept {
+    if (!localize_error || canceled.load()) return;
+    if (pair.code.value == Models::PartoutErrorCode::operationCancelled) return;
+    try {
+        const auto message = localize_error(pair);
+        if (!message.empty()) channel.SetErrorMessage(to_hstring(message));
+    } catch (...) {
+        Log::AppendError("Partout::VpnChannelRuntime: unable to present VPN error");
+    }
 }
 
 void VpnChannelRuntime::Impl::WaitForConnection() {

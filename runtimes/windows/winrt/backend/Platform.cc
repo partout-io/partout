@@ -92,12 +92,12 @@ partout_controller_functions ControllerFunctions() {
     functions.report_snapshot = [](void *raw, const char *json) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;
-        controller->Snapshots().Report(json);
+        controller->Store().ReportSnapshot(json);
     };
     functions.set_environment_value = [](void *raw, const char *key, const char *json) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;
-        controller->Environment().Set(key, json);
+        controller->Store().SetEnvironmentValue(key, json);
     };
     functions.clear_tunnel = [](void *raw, bool kill_switch) {
         auto controller = static_cast<Partout::TunnelController *>(raw);

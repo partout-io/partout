@@ -6,7 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
-#include "PersistentStores.h"
+#include "PersistentStore.h"
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include "NetworkMonitor.h"
@@ -23,18 +23,14 @@ public:
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
         const std::string &profile_id,
         Models::TunnelControllerOptions controller_options,
-        std::function<bool(const char *)> cancel_startup
+        std::function<bool(const char *)> on_cancel
     );
     ~TunnelController();
     TunnelController(const TunnelController &) = delete;
     TunnelController &operator=(const TunnelController &) = delete;
 
-    EnvironmentStore &Environment() {
-        return environment_;
-    }
-
-    SnapshotStore &Snapshots() {
-        return snapshots_;
+    const PersistentStore &Store() const {
+        return store_;
     }
 
     NetworkMonitor &Monitor() {
@@ -49,12 +45,11 @@ public:
 private:
     void AssociateTransport();
     Models::TunnelControllerOptions controller_options_;
-    EnvironmentStore environment_;
-    SnapshotStore snapshots_;
+    PersistentStore store_;
     NetworkMonitor monitor_;
     Tun::State state_;
     winrt::Windows::Networking::Sockets::DatagramSocket idle_transport_{nullptr};
-    std::function<bool(const char *)> cancel_startup_;
+    std::function<bool(const char *)> on_cancel_;
     std::shared_ptr<std::atomic_bool> started_;
 };
 } // namespace Partout

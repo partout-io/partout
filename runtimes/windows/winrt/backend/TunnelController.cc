@@ -23,10 +23,10 @@ TunnelController::TunnelController(
     VpnChannel const &channel,
     const std::string &profile_id,
     Models::TunnelControllerOptions controller_options,
-    std::function<bool(const char *)> cancel_startup
+    std::function<bool(const char *)> on_cancel
 )
-    : controller_options_(std::move(controller_options)), environment_(profile_id), snapshots_(profile_id),
-      state_(channel), cancel_startup_(std::move(cancel_startup)) {
+    : controller_options_(std::move(controller_options)), store_(profile_id),
+      state_(channel), on_cancel_(std::move(on_cancel)) {
     // Keep an implicit MTA available to the daemon actor and Go callbacks.
     // Activation factories can outlive an individual session.
     static const auto apartment = [] {
@@ -86,12 +86,9 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
 }
 
 void TunnelController::Cancel(const char *code) noexcept {
-    if (cancel_startup_(code)) return;
+    if (on_cancel_(code)) return;
     state_.SetTun(nullptr);
     if (!started_ || !started_->load()) return;
-    try {
-        if (code) state_.channel.SetErrorMessage(to_hstring(code));
-    } catch (...) {}
     // Stop can reenter Disconnect, which joins the daemon actor running this
     // callback. Race Close for this channel generation without borrowing this.
     try {
