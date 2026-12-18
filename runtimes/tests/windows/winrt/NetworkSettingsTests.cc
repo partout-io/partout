@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include "backend/NetworkSettings.h"
-#include <nlohmann/json.hpp>
+#include <partout/Json.h>
 #include <cassert>
 #include <cstdio>
 
@@ -10,16 +10,36 @@ using Partout::NetworkSettings;
 // Add common ABI metadata while retaining invalid payloads for error tests.
 NetworkSettings Settings(const char *json, Partout::Models::TunnelControllerOptions options = {}) {
     if (!json) return NetworkSettings(nullptr);
-    auto info = nlohmann::json::parse(json);
-    info["profile"] = {{"id", "profile"}, {"name", "Test"},
-        {"modules", nlohmann::json::array()}, {"activeModulesIds", nlohmann::json::array()}};
-    info["originalModuleId"] = "vpn";
-    const auto encoded = info.dump();
+    auto info = Partout::Json::Parse(json);
+    const auto profile = Partout::Json::Parse(R"({
+        "id":"profile","name":"Test","activeModulesIds":["vpn"],
+        "modules":[{"type":"OpenVPN","value":{"id":"vpn"}}]
+    })");
+    info.Set("profile", profile);
+    info.Set("originalModuleId", "vpn");
+    const auto encoded = info.Encode();
     return NetworkSettings(encoded.c_str(), std::move(options));
 }
 
 int main() try {
     winrt::init_apartment();
+    const NetworkSettings merged{R"({
+        "profile":{"id":"profile","name":"Test","activeModulesIds":["ip","vpn","dns"],"modules":[
+            {"type":"IP","value":{"id":"ip","mtu":1350,"ipv4":{
+                "subnets":["10.8.0.2"],"includedRoutes":[],"excludedRoutes":[]}}},
+            {"type":"OpenVPN","value":{"id":"vpn"}},
+            {"type":"DNS","value":{"id":"dns","protocolType":{"type":"cleartext"},"servers":["10.8.0.3"]}},
+            {"type":"IP","value":{"id":"inactive","mtu":1}}
+        ]},
+        "originalModuleId":"vpn","modules":[
+            {"type":"IP","value":{"id":"remote-ip","mtu":1450}},
+            {"type":"DNS","value":{"id":"remote-dns","protocolType":{"type":"cleartext"},"servers":["10.8.0.1"]}}
+        ]
+    })"};
+    assert(merged.IPv4().GetAt(0).CanonicalName() == L"10.8.0.2");
+    assert(merged.MTU() == 1450);
+    assert(merged.Domains().DomainNameList().GetAt(0).DnsServers().GetAt(0).CanonicalName() == L"10.8.0.3");
+
     const auto settings = Settings(R"({"modules":[
         {"type":"IP","value":{"id":"ip","mtu":1500,
             "ipv4":{"subnets":["10.8.0.2/24"],

@@ -4,7 +4,7 @@
 #include <ws2tcpip.h>
 #include "NetworkSettings.h"
 #include <partout/Log.h>
-#include <partout/models/TunnelRemoteInfoWrapper.h>
+#include <partout/extensions/ProfileExtensions.h>
 #include <charconv>
 #include <stdexcept>
 #include <string>
@@ -19,14 +19,13 @@ NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptio
     if (!json) throw hresult_invalid_argument(L"Missing negotiated tunnel settings");
     try {
         const auto info = Models::TunnelRemoteInfoWrapper::FromJson(Json::Parse(json));
-        if (info.modules) {
-            for (const auto &entry : *info.modules) {
-                if (const auto *ip = std::get_if<Models::TaggedModuleIp>(&entry))
-                    ApplyIP(ip->value);
-                else if (const auto *dns = std::get_if<Models::TaggedModuleDns>(&entry))
-                    ApplyDNS(dns->value);
-            }
-        }
+        const auto apply = [&](const Models::TaggedModule &entry) {
+            if (const auto *ip = std::get_if<Models::TaggedModuleIp>(&entry))
+                ApplyIP(ip->value);
+            else if (const auto *dns = std::get_if<Models::TaggedModuleDns>(&entry))
+                ApplyDNS(dns->value);
+        };
+        Profile::ForEachTunnelModule(info, apply);
     } catch (const Json::Error &) {
         throw hresult_invalid_argument(L"Invalid negotiated tunnel settings");
     } catch (const std::logic_error &) {

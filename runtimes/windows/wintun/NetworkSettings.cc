@@ -7,18 +7,16 @@
 #include "../SocketPolicy.h"
 #include "NetworkSettingsAPI.h"
 #include "helpers.h"
-#include <partout/models/TunnelRemoteInfoWrapper.h>
+#include <partout/extensions/ProfileExtensions.h>
 #include <partout/PartoutError.h>
 #include <partout/Log.h>
 #include <system_error>
-#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <limits>
 #include <mutex>
 #include <memory>
 #include <stdexcept>
-#include <type_traits>
 #include <vector>
 
 namespace {
@@ -376,20 +374,7 @@ private:
                 modules.on_demand = item->value;
             }
         };
-        for (const auto &entry : info.profile.modules) {
-            const auto id = std::visit([](const auto &item) -> std::string {
-                if constexpr (std::is_same_v<std::decay_t<decltype(item)>, Partout::Models::TaggedModuleCustom>) {
-                    return item.value.json.Value("id", std::string{});
-                } else {
-                    return item.value.id;
-                }
-            }, entry);
-            if (std::find(info.profile.activeModulesIds.begin(), info.profile.activeModulesIds.end(), id) == info.profile.activeModulesIds.end()) continue;
-            read(entry);
-            if (id == info.originalModuleId && info.modules) {
-                for (const auto &remote : *info.modules) read(remote);
-            }
-        }
+        Profile::ForEachTunnelModule(info, read);
         const bool has_ipv4 = modules.ip.ipv4 && !modules.ip.ipv4->subnets.empty();
         const bool has_ipv6 = modules.ip.ipv6 && !modules.ip.ipv6->subnets.empty();
         if (!has_ipv4 && !has_ipv6) throw std::invalid_argument("No tunnel addresses");
