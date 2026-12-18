@@ -424,8 +424,7 @@ test "looper lifecycle and timers are caller driven" {
     try std.testing.expect(try test_helpers.poll(loop, 0));
     try std.testing.expectEqual(2, probe.tasks);
     try loop.scheduleTimer(&probe.timer, 2, .{ .context = &probe, .callback = RearmingTimer.task });
-    try std.testing.expect(try test_helpers.poll(loop, null));
-    try std.testing.expectEqual(3, probe.tasks);
+    try test_helpers.expectTimerCount(loop, &probe.tasks, 3);
     try loop.stop();
     try loop.stop();
     try std.testing.expect(!try test_helpers.poll(loop, 0));
