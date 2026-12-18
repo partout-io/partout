@@ -213,7 +213,7 @@ const OpenVPNConnection = struct {
 
     fn start(
         self: *OpenVPNConnection,
-        remote: net.RemoteDescriptor,
+        endpoint: ?net.SocketEndpoint,
     ) net.ConnectionStartError!net.Connection.StartResult {
         if (self.current_session != null) {
             log.write(.err, "Ignore start, connection attempt pending");
@@ -222,7 +222,7 @@ const OpenVPNConnection = struct {
 
         const session = Session.create(self.allocator, .{
             .writer = self.writer orelse return error.UnableToStart,
-            .remote_endpoint = remote.endpoint orelse return error.UnableToStart,
+            .remote_endpoint = endpoint orelse return error.UnableToStart,
             .events = self.session_events,
             .configuration = self.configuration,
             .credentials = self.credentials,
@@ -482,10 +482,10 @@ fn allEndpoints(ptr: *anyopaque) ?[]const api.ExtendedEndpoint {
 
 fn start(
     ptr: *anyopaque,
-    remote: net.RemoteDescriptor,
+    endpoint: ?net.SocketEndpoint,
 ) net.ConnectionStartError!net.Connection.StartResult {
     const self: *OpenVPNConnection = @ptrCast(@alignCast(ptr));
-    return self.start(remote);
+    return self.start(endpoint);
 }
 
 fn shutdown(ptr: *anyopaque, reason: net.Connection.ShutdownReason) void {
@@ -545,6 +545,7 @@ fn destroy(ptr: *anyopaque) void {
 // MARK: - Vtables
 
 const openvpn_io = net.Connection.DaemonIO{ .looper = .{
+    .refresh = .restart,
     .submit_packets = submitPackets,
     .io_failed = ioFailed,
 } };
@@ -554,7 +555,6 @@ const openvpn_connection_vtable = net.Connection.VTable{
     .start = start,
     .shutdown = shutdown,
     .stop = stop,
-    .refresh = .restart,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,

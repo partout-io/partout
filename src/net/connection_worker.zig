@@ -4,7 +4,6 @@
 
 const std = @import("std");
 const core = @import("../core/exports.zig");
-const connection = @import("connection.zig");
 const io = @import("io.zig");
 const resolver_mod = @import("resolver.zig");
 const sandbox = @import("sandbox.zig");
@@ -43,10 +42,14 @@ pub const ConnectionWorker = struct {
         dns_timeout: u32,
         link_activity_timeout: u32,
     };
+    const Remote = struct {
+        link: ?io.LinkDescriptor = null,
+        endpoint: ?io.SocketEndpoint = null,
+    };
     pub const Completion = struct {
         request_id: u64,
         action: Action,
-        remote: anyerror!connection.RemoteDescriptor,
+        remote: anyerror!Remote,
 
         /// Releases the action and any link still owned by the completion.
         pub fn deinit(self: Completion, allocator: std.mem.Allocator) void {
@@ -157,8 +160,8 @@ pub const ConnectionWorker = struct {
         });
     }
 
-    fn prepareLink(self: *Self, request: Request) !connection.RemoteDescriptor {
-        var remote = connection.RemoteDescriptor{};
+    fn prepareLink(self: *Self, request: Request) !Remote {
+        var remote = Remote{};
         log.write(.notice, "Create new link");
         var endpoint: ?api.ExtendedEndpoint = null;
         if (self.endpoint_resolver) |*resolver| {

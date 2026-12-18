@@ -34,7 +34,6 @@ const ConnectionRegistry = conn_mod.ConnectionRegistry;
 const ConnectionWorker = worker_mod.ConnectionWorker;
 const ConnectionWriter = sandbox.ConnectionWriter;
 const Looper = looper_mod.Looper;
-const RemoteDescriptor = conn_mod.RemoteDescriptor;
 const SnapshotPublisher = helpers.SnapshotPublisher;
 const activeConnectionModule = conn_mod.activeConnectionModule;
 
@@ -728,13 +727,10 @@ const ConnectionDaemon = struct {
         defer if (self.conn_request == setup.request_id) {
             self.conn_request = null;
         };
-        const owned_remote = if (setup.remote) |*value| value else |err| {
+        const remote = if (setup.remote) |*value| value else |err| {
             self.handleConnectionRequestFailed(setup.action, err);
             return;
         };
-        const connection = self.connection orelse @panic("handleConnectionSetup but no connection");
-        // Protocol callbacks borrow the link after the looper takes ownership.
-        const remote = owned_remote.*;
         if (remote.link) |link| {
             log.write(.notice, "Link is active");
             log.writef(.info, "Link type is {s}", .{
@@ -746,21 +742,11 @@ const ConnectionDaemon = struct {
                 .on_read = .{ .context = self, .callback = onLinkRead },
                 .on_failure = .{ .context = self, .callback = onLinkFailure },
             });
-            owned_remote.link = null;
+            remote.link = null;
         }
         switch (setup.action) {
-            .start => self.startConnection(remote),
-            .rebind => |info| {
-                const tun = self.createConnectionTun(info) catch |err| {
-                    self.handleConnectionLinkFailed(err);
-                    return;
-                };
-                const rebound = connection.rebind(remote, tun) catch |err| {
-                    self.handleConnectionLinkFailed(err);
-                    return;
-                };
-                if (!rebound) self.handleConnectionLinkFailed(error.UnableToStart);
-            },
+            .start => self.startConnection(remote.endpoint),
+            .rebind => |info| try self.installTun(info, .{ .rebind = remote.endpoint }),
         }
     }
 
@@ -806,13 +792,7 @@ const ConnectionDaemon = struct {
     ) StartError!void {
         if (self.daemon.state != .started) return;
         if (self.daemon.snapshot_publisher.environment.connection_status != .connecting) return;
-        const connection = self.connection orelse @panic("handleConnectionEstablished but no connection");
-
-        const descriptor = try self.createConnectionTun(success.info);
-        // In looper mode the helper already attached TUN. Otherwise commit()
-        // takes ownership on entry, including on failure.
-        if (connection.daemon_io == .none) try connection.commit(descriptor);
-
+        try self.installTun(success.info, .establish);
         self.trackConnectionStatus(.connected);
     }
 
@@ -825,7 +805,7 @@ const ConnectionDaemon = struct {
             .connecting, .connected => {},
             else => return,
         }
-        const settings = if (connection.vtable.refresh == .rebind) info else null;
+        const settings = if (connection.supportsRebind()) info else null;
         const replacement = settings orelse {
             log.write(.info, "Refresh LINK with a graceful session restart");
             try self.stopConnection(0, .rebind);
@@ -1358,30 +1338,51 @@ const ConnectionDaemon = struct {
         }, job);
     }
 
-    // Return connection-owned TUN, or a borrowed descriptor after looper attachment.
-    fn createConnectionTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper) StartError!io.TunDescriptor {
-        const connection = self.connection orelse @panic("createConnectionTun but no connection");
+    const TunAction = union(enum) {
+        establish,
+        rebind: ?io.SocketEndpoint,
+    };
+
+    fn installTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper, action: TunAction) StartError!void {
+        const connection = self.connection orelse @panic("installTun but no connection");
+        const tun = try self.createTun(info);
+        switch (connection.daemon_io) {
+            .none => {
+                if (action == .establish) return connection.commit(tun);
+                if (!try connection.rebind(tun)) return error.UnableToStart;
+            },
+            .looper => {
+                try self.attachTun(tun);
+                if (action == .establish) return;
+                if (!try connection.rebindLooper(action.rebind)) return error.UnableToStart;
+            },
+        }
+    }
+
+    fn createTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper) error{TunNotAvailable}!io.TunDescriptor {
         const tunnel = self.daemon.controller.setTunnelSettings(info) catch |err| {
             log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
             return error.TunNotAvailable;
         };
         errdefer tunnel.destroy();
-        const descriptor = tunnel.tunDescriptor() catch return error.TunNotAvailable;
-        if (connection.daemon_io == .looper) {
-            if (self.looper.isAttached(.tun)) self.looper.detach(.tun) catch return error.TunNotAvailable;
-            log.write(.info, "Attach TUN");
-            self.looper.attach(.{
-                .pair = .{ .tun = descriptor },
-                .on_read = .{ .context = self, .callback = onTunnelRead },
-                .on_failure = .{ .context = self, .callback = onTunnelFailure },
-            }) catch return error.TunNotAvailable;
-        }
-        return descriptor;
+        return tunnel.tunDescriptor() catch return error.TunNotAvailable;
     }
 
-    fn startConnection(self: *ConnectionDaemon, remote: RemoteDescriptor) void {
+    // Consume TUN on entry, including when detach or attachment fails.
+    fn attachTun(self: *ConnectionDaemon, tun: io.TunDescriptor) error{TunNotAvailable}!void {
+        errdefer tun.cleanup();
+        if (self.looper.isAttached(.tun)) self.looper.detach(.tun) catch return error.TunNotAvailable;
+        log.write(.info, "Attach TUN");
+        self.looper.attach(.{
+            .pair = .{ .tun = tun },
+            .on_read = .{ .context = self, .callback = onTunnelRead },
+            .on_failure = .{ .context = self, .callback = onTunnelFailure },
+        }) catch return error.TunNotAvailable;
+    }
+
+    fn startConnection(self: *ConnectionDaemon, endpoint: ?io.SocketEndpoint) void {
         const connection = self.connection orelse @panic("startConnection but no connection");
-        const result = connection.start(remote) catch |err| {
+        const result = connection.start(endpoint) catch |err| {
             log.writef(.err, "Unable to start connection: {s}", .{@errorName(err)});
             _ = self.daemon.handleStartError(switch (err) {
                 error.OutOfMemory => error.OutOfMemory,
