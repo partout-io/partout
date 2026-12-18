@@ -55,10 +55,10 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
+        runtimes/windows/winrt/backend/NetworkSettings.cc
         runtimes/windows/winrt/backend/Platform.cc
         runtimes/windows/winrt/backend/Tun.cc
         runtimes/windows/winrt/backend/TunnelController.cc
-        runtimes/windows/winrt/backend/TunSettings.cc
     )
     set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")

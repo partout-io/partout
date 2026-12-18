@@ -18,9 +18,9 @@ struct Route;
 } // namespace Models
 
 // Validated channel settings from negotiated IP/DNS modules.
-class TunSettings final {
+class NetworkSettings final {
 public:
-    explicit TunSettings(const char *json, Models::TunnelControllerOptions controller_options = {});
+    explicit NetworkSettings(const char *json, Models::TunnelControllerOptions controller_options = {});
 
     const auto &IPv4() const {
         return ipv4_;

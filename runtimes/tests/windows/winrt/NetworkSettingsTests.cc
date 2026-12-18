@@ -1,21 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include "backend/TunSettings.h"
+#include "backend/NetworkSettings.h"
 #include <nlohmann/json.hpp>
 #include <cassert>
 #include <cstdio>
 
-using Partout::TunSettings;
+using Partout::NetworkSettings;
 
 // Add common ABI metadata while retaining invalid payloads for error tests.
-TunSettings Settings(const char *json, Partout::Models::TunnelControllerOptions options = {}) {
-    if (!json) return TunSettings(nullptr);
+NetworkSettings Settings(const char *json, Partout::Models::TunnelControllerOptions options = {}) {
+    if (!json) return NetworkSettings(nullptr);
     auto info = nlohmann::json::parse(json);
     info["profile"] = {{"id", "profile"}, {"name", "Test"},
         {"modules", nlohmann::json::array()}, {"activeModulesIds", nlohmann::json::array()}};
     info["originalModuleId"] = "vpn";
     const auto encoded = info.dump();
-    return TunSettings(encoded.c_str(), std::move(options));
+    return NetworkSettings(encoded.c_str(), std::move(options));
 }
 
 int main() try {
@@ -131,7 +131,7 @@ int main() try {
     for (const auto *json : {"{", R"({"modules":[]})"}) {
         bool rejected = false;
         try {
-            const TunSettings invalid{json};
+            const NetworkSettings invalid{json};
         } catch (const winrt::hresult_invalid_argument &) {
             rejected = true;
         }
