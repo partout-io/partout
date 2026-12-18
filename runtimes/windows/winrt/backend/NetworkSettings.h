@@ -58,11 +58,8 @@ private:
 
     static HostName ParseAddress(const winrt::hstring &text, HostNameType family);
     static VpnRoute ParseSubnet(const winrt::hstring &text, HostNameType family, bool network);
-    static RouteList ReadRoutes(
-        const std::vector<Models::Route> &settings,
-        RouteList routes,
-        HostNameType family
-    );
+    static RouteList ReadRoutes(const std::vector<Models::Route> &settings, RouteList routes,
+                                HostNameType family, bool included);
 
     winrt::Windows::Foundation::Collections::IVector<HostName> ipv4_ =
         winrt::single_threaded_vector<HostName>();
