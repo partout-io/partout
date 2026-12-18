@@ -179,7 +179,8 @@ NetworkSettings::RouteList NetworkSettings::ReadRoutes(
             routes.Append(destination);
             continue;
         }
-        // Override the physical default by prefix length, regardless of interface metrics.
+        // With additional inclusion routes, WinRT can leave the physical /0 at a lower
+        // metric than the VPN /0. Two /1 routes take precedence by prefix length.
         routes.Append(ParseSubnet(v4 ? L"0.0.0.0/1" : L"::/1", family, true));
         routes.Append(ParseSubnet(v4 ? L"128.0.0.0/1" : L"8000::/1", family, true));
     }
