@@ -1357,8 +1357,9 @@ const ConnectionDaemon = struct {
             return error.TunNotAvailable;
         };
         switch (action) {
-            // In looper mode, attachTun() attaches TUN to the looper. Otherwise
-            // commit() takes ownership on entry, including on failure.
+            // In looper mode, the looper owns TUN on success and attachTun()
+            // releases it on failure. Otherwise commit() takes ownership on entry,
+            // even if it fails.
             .establish => switch (connection.daemon_io) {
                 .connection => try connection.commit(tun),
                 .looper => try self.attachTun(tun),
