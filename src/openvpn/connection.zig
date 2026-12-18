@@ -545,6 +545,7 @@ fn destroy(ptr: *anyopaque) void {
 // MARK: - Vtables
 
 const openvpn_io = net.Connection.DaemonIO{ .looper = .{
+    .refresh = .restart,
     .submit_packets = submitPackets,
     .io_failed = ioFailed,
 } };
@@ -554,7 +555,6 @@ const openvpn_connection_vtable = net.Connection.VTable{
     .start = start,
     .shutdown = shutdown,
     .stop = stop,
-    .refresh = .restart,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,

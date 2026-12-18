@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const core = @import("../core/exports.zig");
-const connection = @import("connection.zig");
+const conn = @import("connection.zig");
 const io = @import("io.zig");
 const resolver_mod = @import("resolver.zig");
 const sandbox = @import("sandbox.zig");
@@ -43,10 +43,14 @@ pub const ConnectionWorker = struct {
         dns_timeout: u32,
         link_activity_timeout: u32,
     };
+    const Remote = struct {
+        link: ?io.LinkDescriptor = null,
+        metadata: conn.RemoteDescriptor = .{},
+    };
     pub const Completion = struct {
         request_id: u64,
         action: Action,
-        remote: anyerror!connection.RemoteDescriptor,
+        remote: anyerror!Remote,
 
         /// Releases the action and any link still owned by the completion.
         pub fn deinit(self: Completion, allocator: std.mem.Allocator) void {
@@ -157,8 +161,8 @@ pub const ConnectionWorker = struct {
         });
     }
 
-    fn prepareLink(self: *Self, request: Request) !connection.RemoteDescriptor {
-        var remote = connection.RemoteDescriptor{};
+    fn prepareLink(self: *Self, request: Request) !Remote {
+        var remote = Remote{};
         log.write(.notice, "Create new link");
         var endpoint: ?api.ExtendedEndpoint = null;
         if (self.endpoint_resolver) |*resolver| {
@@ -168,8 +172,8 @@ pub const ConnectionWorker = struct {
         }
         // Do not open a socket after stop if a blocked DNS query has just returned.
         if (self.closed.load(.acquire)) return error.Closed;
-        remote.endpoint = if (endpoint) |resolved| try io.SocketEndpoint.init(resolved) else null;
-        const unconnected = if (remote.endpoint) |resolved|
+        remote.metadata.endpoint = if (endpoint) |resolved| try io.SocketEndpoint.init(resolved) else null;
+        const unconnected = if (remote.metadata.endpoint) |resolved|
             resolved.plainSocketType() == .udp and !request.connect_udp
         else
             true;

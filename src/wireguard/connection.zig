@@ -434,12 +434,13 @@ fn commit(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartErr
     return self.commit(descriptor);
 }
 
-fn rebind(ptr: *anyopaque, _: net.RemoteDescriptor, tun: net.TunDescriptor) net.ConnectionStartError!bool {
+fn rebind(ptr: *anyopaque, tun: net.TunDescriptor) net.ConnectionStartError!bool {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
     return self.rebind(tun);
 }
 
-const wireguard_io = net.Connection.DaemonIO{ .none = .{
+const wireguard_io = net.Connection.DaemonIO{ .connection = .{
+    .refresh = .{ .rebind = rebind },
     .commit = commit,
 } };
 
@@ -447,7 +448,6 @@ const wireguard_connection_vtable = net.Connection.VTable{
     .endpoints = endpoints,
     .start = start,
     .shutdown = shutdown,
-    .refresh = .{ .rebind = rebind },
     .stop = stop,
     .network_change = networkChange,
     .better_path = betterPath,

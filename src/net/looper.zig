@@ -146,6 +146,8 @@ pub const Looper = struct {
         self.clear();
     }
 
+    /// Borrows task.context until execution completes, cancellation, successful
+    /// replacement, or looper shutdown. Detaching a side leaves timers pending.
     /// Failed replacement preserves the old task. The token's address is not retained.
     pub fn scheduleTimer(self: *Looper, timer: *io.Timer, delay_ms: u64, task: io.TimedTask) SubmissionError!void {
         if (self.stopped) return error.LooperUnavailable;
@@ -165,7 +167,8 @@ pub const Looper = struct {
         timer.id = null;
     }
 
-    /// Native I/O ownership transfers only after successful attachment.
+    /// Success transfers native I/O ownership to the looper until removal.
+    /// On failure the caller retains ownership and must clean up or retry.
     pub fn attach(self: *Looper, arguments: AttachArguments) AttachError!void {
         if (self.busy) return error.ReentrantCall;
         if (self.stopped) return error.LooperUnavailable;
@@ -204,6 +207,7 @@ pub const Looper = struct {
         slot.* = try Attachment.create(self.allocator, side, descriptor, arguments, self.options.max_read_count, buffer_size);
     }
 
+    /// Releases the attached descriptor and discards queued writes for this side.
     pub fn detach(self: *Looper, side: io.Side) DetachError!void {
         if (self.busy) return error.ReentrantCall;
         if (self.stopped) return error.LooperUnavailable;
