@@ -10,6 +10,7 @@
 #include <partout/Runtime.h>
 #include <partout/models/TunnelControllerOptions.h>
 #include <memory>
+#include <winrt/Windows.ApplicationModel.Background.h>
 #include <winrt/Windows.Networking.Vpn.h>
 
 namespace Partout {
@@ -41,6 +42,10 @@ public:
     VpnChannelRuntime &operator=(const VpnChannelRuntime &) = delete;
     PARTOUT_RUNTIME_API ~VpnChannelRuntime();
 
+    // Call before returning from Run after dispatching a VPN event to a connected session.
+    PARTOUT_RUNTIME_API void RetainBackgroundTask(
+        winrt::Windows::ApplicationModel::Background::IBackgroundTaskInstance const &task
+    ) noexcept;
     PARTOUT_RUNTIME_API void Connect(winrt::Windows::Networking::Vpn::VpnChannel const &channel);
     PARTOUT_RUNTIME_API void Disconnect(winrt::Windows::Networking::Vpn::VpnChannel const &channel);
     PARTOUT_RUNTIME_API void Encapsulate(
