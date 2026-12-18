@@ -183,18 +183,23 @@ pub const Connection = struct {
     pub const DaemonIO = union(enum) {
         /// The backend handles packet I/O.
         connection: struct {
-            /// Commit and rebind take TUN ownership on entry, even on failure.
             refresh: union(enum) {
+                /// Shut down gracefully and establish a new session.
                 restart,
+                /// Retain the session and take ownership of the replacement TUN
+                /// on entry, including on failure.
                 rebind: *const fn (*anyopaque, io.TunDescriptor) StartError!bool,
             },
+            /// Takes TUN ownership on entry, including on failure.
             commit: *const fn (*anyopaque, io.TunDescriptor) StartError!void,
         },
         /// The daemon creates sockets and TUN; the looper owns their lifetime and I/O.
         looper: struct {
-            /// The looper owns both replacements before notifying the protocol.
             refresh: union(enum) {
+                /// Shut down gracefully and establish a new session.
                 restart,
+                /// Retain the session. The looper owns the replacement link
+                /// and TUN before notifying the protocol.
                 rebind: *const fn (*anyopaque, RemoteDescriptor) StartError!bool,
             },
             /// Sources accompany unconnected UDP reads, one per packet; otherwise null.

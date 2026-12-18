@@ -746,6 +746,7 @@ const ConnectionDaemon = struct {
             // The looper now owns the link. Clear it so Completion.deinit() skips cleanup.
             remote.link = null;
         }
+        // Protocol callbacks receive only remote metadata. The link stays with the looper.
         switch (setup.action) {
             .start => self.startConnection(remote.metadata),
             .rebind => |info| try self.installTun(info, .{ .rebind = remote.metadata }),
@@ -1356,16 +1357,20 @@ const ConnectionDaemon = struct {
             return error.TunNotAvailable;
         };
         switch (action) {
+            // In looper mode, attachTun() attaches TUN to the looper. Otherwise
+            // commit() takes ownership on entry, including on failure.
             .establish => switch (connection.daemon_io) {
                 .connection => try connection.commit(tun),
                 .looper => try self.attachTun(tun),
             },
             .rebind => |remote| switch (connection.daemon_io) {
                 .connection => {
+                    // rebindConnection() owns the replacement TUN even if it fails.
                     if (!try connection.rebindConnection(tun)) return error.UnableToStart;
                 },
                 .looper => {
                     try self.attachTun(tun);
+                    // Both replacements are attached before the protocol resumes I/O.
                     if (!try connection.rebindLooper(remote)) return error.UnableToStart;
                 },
             },
