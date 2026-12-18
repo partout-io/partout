@@ -1347,7 +1347,14 @@ const ConnectionDaemon = struct {
 
     fn installTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper, action: TunAction) StartError!void {
         const connection = self.connection orelse @panic("installTun but no connection");
-        const tun = try self.createTun(info);
+        const tunnel = self.daemon.controller.setTunnelSettings(info) catch |err| {
+            log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
+            return error.TunNotAvailable;
+        };
+        const tun = tunnel.tunDescriptor() catch {
+            tunnel.destroy();
+            return error.TunNotAvailable;
+        };
         switch (action) {
             .establish => switch (connection.daemon_io) {
                 .connection => try connection.commit(tun),
@@ -1363,15 +1370,6 @@ const ConnectionDaemon = struct {
                 },
             },
         }
-    }
-
-    fn createTun(self: *ConnectionDaemon, info: api.TunnelRemoteInfoWrapper) error{TunNotAvailable}!io.TunDescriptor {
-        const tunnel = self.daemon.controller.setTunnelSettings(info) catch |err| {
-            log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
-            return error.TunNotAvailable;
-        };
-        errdefer tunnel.destroy();
-        return tunnel.tunDescriptor() catch return error.TunNotAvailable;
     }
 
     // Consume TUN on entry, including when detach or attachment fails.
