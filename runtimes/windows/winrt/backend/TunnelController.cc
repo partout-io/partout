@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include "TunnelController.h"
-#include "TunSettings.h"
+#include "NetworkSettings.h"
 #include <windows.h>
 #include <partout/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -61,7 +61,7 @@ void TunnelController::AssociateTransport() {
 std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
     auto tun = std::make_unique<Tun>(state_);
     if (!started_) {
-        const TunSettings settings{info_json, controller_options_};
+        const NetworkSettings settings{info_json, controller_options_};
         if (!idle_transport_) AssociateTransport();
         // Windows requires null for an absent address family, not an empty view.
         state_.channel.StartWithMainTransport(

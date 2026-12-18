@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include "TunSettings.h"
+#include "NetworkSettings.h"
 #include <partout/Log.h>
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <charconv>
@@ -15,7 +15,7 @@ using namespace winrt::Windows::Networking::Vpn;
 
 namespace Partout {
 
-TunSettings::TunSettings(const char *json, Models::TunnelControllerOptions controller_options) {
+NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptions controller_options) {
     if (!json) throw hresult_invalid_argument(L"Missing negotiated tunnel settings");
     try {
         const auto info = Models::TunnelRemoteInfoWrapper::FromJson(Json::Parse(json));
@@ -41,17 +41,17 @@ TunSettings::TunSettings(const char *json, Models::TunnelControllerOptions contr
     Validate();
 }
 
-uint32_t TunSettings::MaxFrame() const {
+uint32_t NetworkSettings::MaxFrame() const {
     return mtu_ + encapsulation_headroom;
 }
 
-void TunSettings::ApplyIP(const Models::IPModule &settings) {
+void NetworkSettings::ApplyIP(const Models::IPModule &settings) {
     if (settings.ipv4) ApplyAddresses(*settings.ipv4, HostNameType::Ipv4);
     if (settings.ipv6) ApplyAddresses(*settings.ipv6, HostNameType::Ipv6);
     if (settings.mtu) ApplyMTU(*settings.mtu);
 }
 
-void TunSettings::ApplyAddresses(const Models::IPSettings &settings, HostNameType family) {
+void NetworkSettings::ApplyAddresses(const Models::IPSettings &settings, HostNameType family) {
     const bool v4 = family == HostNameType::Ipv4;
     const auto &addresses = v4 ? ipv4_ : ipv6_;
     for (const auto &subnet : settings.subnets)
@@ -70,7 +70,7 @@ void TunSettings::ApplyAddresses(const Models::IPSettings &settings, HostNameTyp
     }
 }
 
-void TunSettings::ApplyDNS(const Models::DNSModule &settings) {
+void NetworkSettings::ApplyDNS(const Models::DNSModule &settings) {
     if (!std::holds_alternative<Models::DNSModuleProtocolTypeCleartext>(settings.protocolType))
         throw hresult_not_implemented(
             L"Encrypted DNS is not supported by the VPN channel settings");
@@ -105,11 +105,11 @@ void TunSettings::ApplyDNS(const Models::DNSModule &settings) {
                                          VpnDomainNameType::Suffix, servers, proxies});
     if (!names.empty() && policy != Models::DNSModuleDomainPolicy::match)
         Log::AppendNotice(
-            "Partout::TunSettings: DNS search suffixes unsupported; DNS resolution rules applied"
+            "Partout::NetworkSettings: DNS search suffixes unsupported; DNS resolution rules applied"
         );
 }
 
-void TunSettings::ApplyMTU(int32_t mtu) {
+void NetworkSettings::ApplyMTU(int32_t mtu) {
     // Zero requests the platform default, preserving any earlier explicit MTU.
     if (mtu == 0) return;
     if (mtu < 68 || mtu > static_cast<int32_t>(65535 - encapsulation_headroom))
@@ -117,22 +117,25 @@ void TunSettings::ApplyMTU(int32_t mtu) {
     mtu_ = static_cast<uint32_t>(mtu);
 }
 
-void TunSettings::Validate() const {
+void NetworkSettings::Validate() const {
     if (ipv4_.Size() == 0 && ipv6_.Size() == 0)
         throw hresult_invalid_argument(L"No negotiated tunnel addresses");
     if (ipv6_.Size() && mtu_ < 1280)
         throw hresult_invalid_argument(L"IPv6 requires an MTU of at least 1280");
 }
 
-TunSettings::HostName TunSettings::ParseAddress(const hstring &text, HostNameType family) {
+NetworkSettings::HostName NetworkSettings::ParseAddress(const hstring &text, HostNameType family) {
     const HostName host{text};
     if (host.Type() != family)
         throw hresult_invalid_argument(L"Tunnel address has the wrong IP family");
     return host;
 }
 
-TunSettings::VpnRoute TunSettings::ParseSubnet(const hstring &text, HostNameType family,
-                                               bool network) {
+NetworkSettings::VpnRoute NetworkSettings::ParseSubnet(
+    const hstring &text,
+    HostNameType family,
+    bool network
+) {
     auto raw = to_string(text);
     const auto slash = raw.find('/');
     const uint32_t bits = family == HostNameType::Ipv4 ? 32 : 128;
@@ -157,9 +160,12 @@ TunSettings::VpnRoute TunSettings::ParseSubnet(const hstring &text, HostNameType
     return VpnRoute{HostName{address}, static_cast<uint8_t>(prefix)};
 }
 
-TunSettings::RouteList TunSettings::ReadRoutes(const std::vector<Models::Route> &settings,
-                                               RouteList routes, HostNameType family,
-                                               bool included) {
+NetworkSettings::RouteList NetworkSettings::ReadRoutes(
+    const std::vector<Models::Route> &settings,
+    RouteList routes,
+    HostNameType family,
+    bool included
+) {
     if (!routes) routes = single_threaded_vector<VpnRoute>();
     const bool v4 = family == HostNameType::Ipv4;
     for (const auto &route : settings) {
@@ -173,7 +179,8 @@ TunSettings::RouteList TunSettings::ReadRoutes(const std::vector<Models::Route> 
             routes.Append(destination);
             continue;
         }
-        // Override the physical default by prefix length, regardless of interface metrics.
+        // With additional inclusion routes, WinRT can leave the physical /0 at a lower
+        // metric than the VPN /0. Two /1 routes take precedence by prefix length.
         routes.Append(ParseSubnet(v4 ? L"0.0.0.0/1" : L"::/1", family, true));
         routes.Append(ParseSubnet(v4 ? L"128.0.0.0/1" : L"8000::/1", family, true));
     }
