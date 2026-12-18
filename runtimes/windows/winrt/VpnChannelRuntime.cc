@@ -228,7 +228,7 @@ void VpnChannelRuntime::Impl::Start() {
         {
             std::lock_guard lock(controller_mutex);
             controller = std::make_unique<TunnelController>(
-                channel, controller_options, [this](const char *code) noexcept {
+                channel, prepared.id, controller_options, [this](const char *code) noexcept {
                     return CancelStartup(code);
                 }
             );

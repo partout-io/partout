@@ -12,6 +12,7 @@
 #include <partout/models/TunnelSnapshot.h>
 #include <partout/Log.h>
 #include "backend/Errors.h"
+#include "backend/SnapshotStore.h"
 #include <appmodel.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -271,7 +272,10 @@ std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() {
                     continue;
             }
             info.isEnabled = info.status.value != Models::TunnelStatus::inactive;
-            if (info.status.value == Models::TunnelStatus::active) info.environment = Environment(profile);
+            if (info.status.value == Models::TunnelStatus::active) {
+                info.environment = SnapshotStore::Read(owned.id);
+                if (!info.environment) info.environment = Environment(profile);
+            }
             result.push_back(std::move(info));
         }
         observation_errors_ = std::move(failures);

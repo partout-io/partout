@@ -57,6 +57,7 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
         runtimes/windows/winrt/backend/Platform.cc
+        runtimes/windows/winrt/backend/SnapshotStore.cc
         runtimes/windows/winrt/backend/Tun.cc
         runtimes/windows/winrt/backend/TunnelController.cc
     )

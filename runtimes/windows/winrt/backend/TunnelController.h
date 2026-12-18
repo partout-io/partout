@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include "SnapshotStore.h"
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include "NetworkMonitor.h"
@@ -20,12 +21,17 @@ public:
 
     TunnelController(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
+        const std::string &profile_id,
         Models::TunnelControllerOptions controller_options,
         std::function<bool(const char *)> cancel_startup
     );
     ~TunnelController();
     TunnelController(const TunnelController &) = delete;
     TunnelController &operator=(const TunnelController &) = delete;
+
+    SnapshotStore &Snapshots() {
+        return snapshots_;
+    }
 
     NetworkMonitor &Monitor() {
         return monitor_;
@@ -39,6 +45,7 @@ public:
 private:
     void AssociateTransport();
     Models::TunnelControllerOptions controller_options_;
+    SnapshotStore snapshots_;
     NetworkMonitor monitor_;
     Tun::State state_;
     winrt::Windows::Networking::Sockets::DatagramSocket idle_transport_{nullptr};

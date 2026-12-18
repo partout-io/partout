@@ -89,10 +89,10 @@ partout_controller_functions ControllerFunctions() {
             return nullptr;
         }
     };
-    functions.report_snapshot = [](void *raw, const char *) {
+    functions.report_snapshot = [](void *raw, const char *json) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;
-        // FIXME: ###, Report tunnel snapshots.
+        controller->Snapshots().Report(json);
     };
     functions.set_environment_value = [](void *raw, const char *, const char *) {
         auto controller = static_cast<Partout::TunnelController *>(raw);
