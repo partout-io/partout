@@ -20,8 +20,8 @@ public:
     static std::optional<Models::TunnelSnapshotEnvironment> ReadSnapshotEnvironment(const std::string &id) noexcept;
 
 private:
-    void ClearEnvironment() const noexcept;
-    void ClearSnapshot() const noexcept;
+    void Clear() const noexcept;
+    void SetValue(const char *key, const char *json) const noexcept;
     std::string id_;
 };
 }
