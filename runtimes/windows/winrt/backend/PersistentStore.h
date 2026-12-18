@@ -20,6 +20,9 @@ public:
     void SetConnectionStatus(const Models::ConnectionStatus &status) const noexcept;
     void SetDataCount(uint64_t received, uint64_t sent) const noexcept;
     void SetLastErrorCode(const char *code) const noexcept;
+    static std::optional<std::string> ReadEnvironmentValue(
+        const std::string &id, const std::string &key
+    ) noexcept;
     static std::optional<Models::TunnelSnapshotEnvironment> ReadSnapshotEnvironment(const std::string &id) noexcept;
 
 private:

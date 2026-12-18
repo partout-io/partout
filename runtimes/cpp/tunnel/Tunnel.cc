@@ -19,13 +19,37 @@ Tunnel::~Tunnel() = default;
 
 std::vector<Models::TunnelSnapshot> Tunnel::Fetch() try {
     RequireActive();
-    return strategy_->Fetch();
+    auto snapshots = strategy_->Fetch();
+    std::map<std::string, TunnelEnvironmentReader> environments;
+    for (const auto &snapshot : snapshots) {
+        if (auto reader = strategy_->Environment(snapshot.id)) {
+            environments.emplace(snapshot.id, std::move(*reader));
+        }
+    }
+    environments_ = std::move(environments);
+    return snapshots;
 } catch (...) {
     throw PartoutError::FromCurrentException();
 }
 
 std::map<std::string, PartoutError> Tunnel::ObservationErrors() const try {
     return strategy_->ObservationErrors();
+} catch (...) {
+    throw PartoutError::FromCurrentException();
+}
+
+std::optional<TunnelEnvironmentReader> Tunnel::Environment(const std::string &id) const try {
+    RequireActive();
+    const auto it = environments_.find(id);
+    if (it == environments_.end()) return std::nullopt;
+    return it->second;
+} catch (...) {
+    throw PartoutError::FromCurrentException();
+}
+
+std::map<std::string, TunnelEnvironmentReader> Tunnel::AllEnvironments() const try {
+    RequireActive();
+    return environments_;
 } catch (...) {
     throw PartoutError::FromCurrentException();
 }
@@ -101,6 +125,7 @@ void Tunnel::Remove(const std::string &id) try {
         }
     }
     strategy_->Remove(id);
+    environments_.erase(id);
     pending_removals_.erase(id);
 } catch (...) {
     throw PartoutError::FromCurrentException();

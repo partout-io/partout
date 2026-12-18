@@ -19,13 +19,19 @@ auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
 
+template<typename Values>
+std::optional<std::string> ReadJson(const Values &values, const std::string &key) {
+    const auto field = winrt::to_hstring(key);
+    if (!values.HasKey(field)) return std::nullopt;
+    return winrt::to_string(winrt::unbox_value<winrt::hstring>(values.Lookup(field)));
+}
+
 template<typename T, typename Values>
 std::optional<T> ReadValue(const Values &values, const char *key) noexcept {
     try {
-        const auto field = winrt::to_hstring(key);
-        if (!values.HasKey(field)) return std::nullopt;
-        const winrt::hstring json = winrt::unbox_value<winrt::hstring>(values.Lookup(field));
-        return Partout::Json::Parse(winrt::to_string(json)).Get<T>();
+        const std::optional<std::string> json = ReadJson(values, key);
+        if (!json) return std::nullopt;
+        return Partout::Json::Parse(*json).Get<T>();
     } catch (...) {
         return std::nullopt;
     }
@@ -68,6 +74,20 @@ void PersistentStore::SetDataCount(uint64_t received, uint64_t sent) const noexc
 void PersistentStore::SetLastErrorCode(const char *code) const noexcept {
     if (!code) return;
     WriteValue(*this, LastErrorCodeKey, code);
+}
+
+std::optional<std::string> PersistentStore::ReadEnvironmentValue(
+    const std::string &id, const std::string &key
+) noexcept {
+    if (id.empty() || key.empty()) return std::nullopt;
+    try {
+        const auto containers = LocalSettings().Containers();
+        const auto name = winrt::to_hstring(id);
+        if (!containers.HasKey(name)) return std::nullopt;
+        return ReadJson(containers.Lookup(name).Values(), key);
+    } catch (...) {
+        return std::nullopt;
+    }
 }
 
 std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEnvironment(const std::string &id) noexcept {

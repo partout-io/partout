@@ -27,6 +27,18 @@ public:
         return errors;
     }
 
+    std::shared_ptr<std::map<std::string, std::string>> values =
+        std::make_shared<std::map<std::string, std::string>>();
+
+    std::optional<Partout::TunnelEnvironmentReader> Environment(const std::string &id) const override {
+        return Partout::TunnelEnvironmentReader([values = values, id](const std::string &key)
+            -> std::optional<std::string> {
+            const auto it = values->find(id + "." + key);
+            if (it == values->end()) return std::nullopt;
+            return it->second;
+        });
+    }
+
     void Save(const Partout::Models::TaggedProfile &profile) override {
         ++saves;
         Partout::Models::TunnelSnapshot snapshot{};
@@ -106,6 +118,18 @@ int main() {
     tunnel.Save(second);
     tunnel.Save(first);
     assert(native->snapshots.size() == 2);
+    tunnel.Fetch();
+    assert(tunnel.AllEnvironments().size() == 2);
+    assert(!tunnel.Environment("missing"));
+    const auto reader = tunnel.Environment(first.id);
+    assert(reader && !reader->EnvironmentData("dataCount"));
+    (*native->values)["first.dataCount"] = R"({"received":3,"sent":4})";
+    const auto count = reader->EnvironmentValue<Models::DataCount>("dataCount");
+    assert(count && count->received == 3 && count->sent == 4);
+    assert(!tunnel.Environment(second.id)->EnvironmentData("dataCount"));
+    (*native->values)["first.dataCount"] = "null";
+    assert(reader->EnvironmentData("dataCount") == "null");
+    assert(!reader->EnvironmentValue<Models::DataCount>("dataCount"));
     native->SetStatus(first.id, Models::TunnelStatus::active);
     Throws([&] {
         tunnel.Save(first);
@@ -205,6 +229,8 @@ int main() {
     native->SetStatus(third.id, Models::TunnelStatus::inactive);
     tunnel.Advance();
     assert(native->snapshots.size() == 2);
+
+    assert(!tunnel.Environment(third.id));
 
     // Cancellation ends management without asking the backend to disconnect.
     tunnel.Connect(first);

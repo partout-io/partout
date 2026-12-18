@@ -14,6 +14,7 @@
 #include "backend/Errors.h"
 #include "backend/PersistentStore.h"
 #include <appmodel.h>
+#include <roapi.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
@@ -180,6 +181,18 @@ using namespace winrt::Windows::Foundation;
 namespace Partout {
 bool WinRTTunnelStrategy::NamesEqual(const winrt::hstring &left, const winrt::hstring &right) {
     return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+std::optional<TunnelEnvironmentReader> WinRTTunnelStrategy::Environment(const std::string &id) const {
+    if (id.empty()) return std::nullopt;
+    return TunnelEnvironmentReader([id](const std::string &key) -> std::optional<std::string> {
+        // LocalSettings also works on an existing UI apartment.
+        const auto result = RoInitialize(RO_INIT_MULTITHREADED);
+        if (FAILED(result) && result != RPC_E_CHANGED_MODE) return std::nullopt;
+        auto value = PersistentStore::ReadEnvironmentValue(id, key);
+        if (SUCCEEDED(result)) RoUninitialize();
+        return value;
+    });
 }
 
 std::optional<std::string> WinRTTunnelStrategy::DecodeId(const winrt::hstring &xml) {
