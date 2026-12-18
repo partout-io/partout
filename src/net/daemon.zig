@@ -1348,9 +1348,9 @@ const ConnectionDaemon = struct {
         const connection = self.connection orelse @panic("installTun but no connection");
         const tun = try self.createTun(info);
         switch (connection.daemon_io) {
-            .none => {
+            .connection => {
                 if (action == .establish) return connection.commit(tun);
-                if (!try connection.rebind(tun)) return error.UnableToStart;
+                if (!try connection.rebindConnection(tun)) return error.UnableToStart;
             },
             .looper => {
                 try self.attachTun(tun);

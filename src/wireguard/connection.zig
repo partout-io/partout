@@ -439,7 +439,7 @@ fn rebind(ptr: *anyopaque, tun: net.TunDescriptor) net.ConnectionStartError!bool
     return self.rebind(tun);
 }
 
-const wireguard_io = net.Connection.DaemonIO{ .none = .{
+const wireguard_io = net.Connection.DaemonIO{ .connection = .{
     .refresh = .{ .rebind = rebind },
     .commit = commit,
 } };

@@ -541,7 +541,7 @@ test "WireGuard connection handles network monitor events" {
         try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_off_count);
         created.networkChange(.{ .reachable = true });
         try std.testing.expectEqual(@as(usize, 1), recorder.tun_request_count);
-        try std.testing.expect(try created.rebind(try createTunDescriptor()));
+        try std.testing.expect(try created.rebindConnection(try createTunDescriptor()));
         try std.testing.expectEqual(@as(usize, 2), fake_backend.turn_on_count);
     }
     created.stop();
@@ -592,14 +592,14 @@ test "WireGuard connection retries temporary shutdown resume and re-resolves pee
     try std.testing.expectEqual(@as(usize, 1), recorder.tun_request_count);
 
     var rejected = mock.TunStats{};
-    try std.testing.expect(try created.rebind(try rejected.descriptor(allocator)));
+    try std.testing.expect(try created.rebindConnection(try rejected.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), rejected.cleanups);
     try std.testing.expectEqual(@as(usize, 0), retained_tun.cleanups);
     try std.testing.expectEqual(@as(usize, 0), fake_backend.send_keepalives_count);
     try loop_helpers.expectTimerCount(environment.looper, &recorder.tun_request_count, 2);
 
     var replacement = mock.TunStats{};
-    try std.testing.expect(try created.rebind(try replacement.descriptor(allocator)));
+    try std.testing.expect(try created.rebindConnection(try replacement.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 3), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.turn_off_count);
     try std.testing.expectEqual(@as(usize, 1), fake_backend.send_keepalives_count);
@@ -992,7 +992,7 @@ test "WireGuard adapter supports startup and both reachability policies" {
     try std.testing.expectEqual(@as(usize, 2), fake_backend.turn_off_count);
 }
 
-test "WireGuard none mode resolves hostnames before establishment and resets uncommitted starts" {
+test "WireGuard connection resolves hostnames before establishment and resets uncommitted starts" {
     const allocator = std.testing.allocator;
     var fake_backend = FakeBackend{};
     defer fake_backend.deinit(allocator);
@@ -1071,7 +1071,7 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
     try std.testing.expectEqual(@as(usize, 5), resolver.resolve_count);
     try std.testing.expectEqual(@as(usize, 1), recorder.tun_request_count);
     var replacement_owned = mock.TunStats{};
-    try std.testing.expect(try created.rebind(try replacement_owned.descriptor(allocator)));
+    try std.testing.expect(try created.rebindConnection(try replacement_owned.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 5), resolver.resolve_count);
     try std.testing.expectEqual(@as(usize, 2), fake_backend.turn_on_count);
     created.stop();
@@ -1079,7 +1079,7 @@ test "WireGuard none mode resolves hostnames before establishment and resets unc
     try std.testing.expectEqual(@as(usize, 1), replacement_owned.cleanups);
 }
 
-test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
+test "WireGuard connection owns committed TUN and refreshes backend sockets" {
     const allocator = std.testing.allocator;
     var fake_backend = FakeBackend{};
     defer fake_backend.deinit(allocator);
@@ -1104,7 +1104,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     });
     var destroyed = false;
     defer if (!destroyed) created.destroy();
-    try std.testing.expect(created.daemon_io == .none);
+    try std.testing.expect(created.daemon_io == .connection);
     connection.testing.setTemporaryShutdownRetryDelayMs(created, 1);
     try expectEstablished(try created.start(.{}));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);
@@ -1135,7 +1135,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     // Recommit failures retain the previous TUN and release the rejected one.
     var failed_owned = mock.TunStats{};
     factory.fail_configure_sockets = true;
-    try std.testing.expect(try created.rebind(try failed_owned.descriptor(allocator)));
+    try std.testing.expect(try created.rebindConnection(try failed_owned.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), failed_owned.cleanups);
     try std.testing.expectEqual(@as(usize, 0), owned.cleanups);
     factory.fail_configure_sockets = false;
@@ -1143,7 +1143,7 @@ test "WireGuard none mode owns committed TUN and refreshes backend sockets" {
     try std.testing.expectEqual(@as(usize, 0), recorder.failure_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.stopped_count);
     var replacement_owned = mock.TunStats{};
-    try std.testing.expect(try created.rebind(try replacement_owned.descriptor(allocator)));
+    try std.testing.expect(try created.rebindConnection(try replacement_owned.descriptor(allocator)));
     try std.testing.expectEqual(@as(usize, 1), owned.cleanups);
     try std.testing.expectEqual(@as(usize, 3), fake_backend.turn_on_count);
     try std.testing.expectEqual(@as(usize, 0), recorder.rebind_count);

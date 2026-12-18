@@ -182,7 +182,7 @@ pub const Connection = struct {
 
     pub const DaemonIO = union(enum) {
         /// The backend handles packet I/O.
-        none: struct {
+        connection: struct {
             /// Commit and rebind take TUN ownership on entry, even on failure.
             refresh: union(enum) {
                 restart,
@@ -255,7 +255,7 @@ pub const Connection = struct {
     }
 
     pub fn commit(self: Connection, tun: io.TunDescriptor) StartError!void {
-        return self.daemon_io.none.commit(self.ptr, tun);
+        return self.daemon_io.connection.commit(self.ptr, tun);
     }
 
     pub fn supportsRebind(self: Connection) bool {
@@ -265,8 +265,8 @@ pub const Connection = struct {
     }
 
     /// Takes ownership of the replacement TUN even on failure.
-    pub fn rebind(self: Connection, tun: io.TunDescriptor) StartError!bool {
-        return self.daemon_io.none.refresh.rebind(self.ptr, tun);
+    pub fn rebindConnection(self: Connection, tun: io.TunDescriptor) StartError!bool {
+        return self.daemon_io.connection.refresh.rebind(self.ptr, tun);
     }
 
     pub fn rebindLooper(self: Connection, remote: RemoteDescriptor) StartError!bool {

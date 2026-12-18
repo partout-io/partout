@@ -38,7 +38,7 @@ test "daemon terminates and cancels after terminal looper failure" {
             _: net.ConnectionModule,
             _: net.Sandbox,
         ) net.ConnectionCreateError!net.Connection {
-            return .{ .ptr = ptr.?, .vtable = &vtable, .daemon_io = test_none };
+            return .{ .ptr = ptr.?, .vtable = &vtable, .daemon_io = test_connection };
         }
 
         fn terminate(raw: *anyopaque) void {
@@ -405,7 +405,7 @@ test "daemon owns the profile and rolls back connection startup allocations" {
             self.create_count += 1;
             self.writer = sb.writer;
             self.profile = sb.profile;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = test_none };
+            return .{ .ptr = self, .vtable = &vtable, .daemon_io = test_connection };
         }
         fn destroy(ptr: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(ptr));
@@ -489,7 +489,7 @@ fn pauseReads(_: *anyopaque, _: io.Side, _: io.Packets, _: ?[]const io.SocketAdd
 
 fn ignoreFailure(_: *anyopaque, _: io.Side, _: io.Failure) void {}
 
-const test_none = net.Connection.DaemonIO{ .none = .{ .refresh = .restart, .commit = discardTun } };
+const test_connection = net.Connection.DaemonIO{ .connection = .{ .refresh = .restart, .commit = discardTun } };
 const test_looper = net.Connection.DaemonIO{ .looper = .{ .refresh = .restart, .submit_packets = pauseReads, .io_failed = ignoreFailure } };
 
 const FailingStartConnection = struct {
@@ -582,7 +582,7 @@ test "daemon defers reporting with owned payloads and permits reentrant stop" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
-            return .{ .ptr = self, .vtable = &vtable, .daemon_io = test_none };
+            return .{ .ptr = self, .vtable = &vtable, .daemon_io = test_connection };
         }
         fn betterPath(raw: *anyopaque) void {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -741,7 +741,7 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
             return .{
                 .ptr = self,
                 .vtable = &vtable,
-                .daemon_io = if (self.daemon_io == .none) .{ .none = .{ .refresh = .{ .rebind = rebind }, .commit = commit } } else test_looper,
+                .daemon_io = if (self.daemon_io == .connection) .{ .connection = .{ .refresh = .{ .rebind = rebind }, .commit = commit } } else test_looper,
             };
         }
         fn start(raw: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
@@ -851,12 +851,12 @@ test "I/O modes control socket creation, attachment, and descriptor handoff" {
     };
     const allocator = std.testing.allocator;
     const scenarios = [_]struct { mode: std.meta.Tag(net.Connection.DaemonIO), sync_establish: bool = true, err: ?net.ConnectionStartError = null }{
-        .{ .mode = .none },
+        .{ .mode = .connection },
         .{ .mode = .looper },
-        .{ .mode = .none, .sync_establish = false },
-        .{ .mode = .none, .sync_establish = false, .err = error.UnableToStart },
-        .{ .mode = .none, .err = error.UnableToStart },
-        .{ .mode = .none, .err = error.OutOfMemory },
+        .{ .mode = .connection, .sync_establish = false },
+        .{ .mode = .connection, .sync_establish = false, .err = error.UnableToStart },
+        .{ .mode = .connection, .err = error.UnableToStart },
+        .{ .mode = .connection, .err = error.OutOfMemory },
     };
     for (scenarios) |scenario| {
         const daemon_io = scenario.mode;
@@ -1078,7 +1078,7 @@ test "needs_rebind restarts sessions without reporting a failure" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.events = sb.events;
-            return .{ .ptr = raw.?, .vtable = &vtable, .daemon_io = test_none };
+            return .{ .ptr = raw.?, .vtable = &vtable, .daemon_io = test_connection };
         }
         fn start(raw: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
             const self: *@This() = @ptrCast(@alignCast(raw));
@@ -2081,7 +2081,7 @@ test "daemon yields to timers between mailbox batches on every platform" {
         fn create(raw: ?*anyopaque, _: std.mem.Allocator, _: net.ConnectionModule, sb: net.Sandbox) net.ConnectionCreateError!net.Connection {
             const self: *@This() = @ptrCast(@alignCast(raw.?));
             self.writer = sb.writer.?;
-            return .{ .ptr = &self.connection, .vtable = &vtable, .daemon_io = test_none };
+            return .{ .ptr = &self.connection, .vtable = &vtable, .daemon_io = test_connection };
         }
 
         fn betterPath(raw: *anyopaque) void {
