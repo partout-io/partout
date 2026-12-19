@@ -28,13 +28,14 @@ public:
     // an empty string to leave the message to Windows. Do not reenter the runtime.
     using ErrorLocalizer = std::function<std::string(const Models::PartoutErrorPair &)>;
 
-    // Runtime preferences shared with the Apple and Android controllers.
+    // Use the same nonempty environment prefix as WinRTTunnelStrategy.
     PARTOUT_RUNTIME_API VpnChannelRuntime(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
         const std::string &profile,
         const Runtime::DaemonOptions &daemon_options,
         Models::TunnelControllerOptions controller_options = {},
-        ErrorLocalizer localize_error = {}
+        ErrorLocalizer localize_error = {},
+        std::string environment_prefix = Runtime::DefaultEnvironmentPrefix
     );
     VpnChannelRuntime(const VpnChannelRuntime &) = delete;
     VpnChannelRuntime &operator=(const VpnChannelRuntime &) = delete;

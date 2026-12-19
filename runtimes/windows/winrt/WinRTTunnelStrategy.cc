@@ -187,11 +187,12 @@ bool WinRTTunnelStrategy::NamesEqual(const winrt::hstring &left, const winrt::hs
 
 std::optional<TunnelEnvironmentReader> WinRTTunnelStrategy::Environment(const std::string &id) const {
     if (id.empty()) return std::nullopt;
-    return TunnelEnvironmentReader([id](const std::string &key) -> std::optional<std::string> {
+    const PersistentStore store(environment_prefix_, id);
+    return TunnelEnvironmentReader([store](const std::string &key) -> std::optional<std::string> {
         // LocalSettings also works on an existing UI apartment.
         const auto result = RoInitialize(RO_INIT_MULTITHREADED);
         if (FAILED(result) && result != RPC_E_CHANGED_MODE) return std::nullopt;
-        auto value = PersistentStore::ReadEnvironmentValue(id, key);
+        auto value = store.ReadEnvironmentValue(key);
         if (SUCCEEDED(result)) RoUninitialize();
         return value;
     });
@@ -256,8 +257,12 @@ std::optional<VpnManagementConnectionStatus> WinRTTunnelStrategy::ReadConnection
     }
 }
 
-WinRTTunnelStrategy::WinRTTunnelStrategy(const std::string &server_uri) : server_uri_(server_uri) {
-    if (server_uri_.empty()) throw PartoutError({Models::PartoutErrorCode::invalidValue});
+WinRTTunnelStrategy::WinRTTunnelStrategy(
+    const std::string &server_uri, std::string environment_prefix
+) : server_uri_(server_uri), environment_prefix_(std::move(environment_prefix)) {
+    if (server_uri_.empty() || environment_prefix_.empty()) {
+        throw PartoutError({Models::PartoutErrorCode::invalidValue});
+    }
     Log::AppendInfo("Partout::Tunnel initialized\n");
 }
 
@@ -408,7 +413,7 @@ void WinRTTunnelStrategy::Remove(const std::string &id) {
                 throw PartoutError({Models::PartoutErrorCode::invalidValue});
             Check("Delete VPN profile", Await(agent.DeleteProfileAsync(profile)));
         }
-        PersistentStore::Clear(id);
+        PersistentStore(environment_prefix_, id).Clear();
     });
 }
 

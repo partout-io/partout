@@ -9,17 +9,13 @@
 namespace Partout {
 class PersistentStore final {
 public:
-    explicit PersistentStore(std::string id);
-    PersistentStore(const PersistentStore &) = delete;
-    PersistentStore &operator=(const PersistentStore &) = delete;
+    PersistentStore(const std::string &prefix, const std::string &id);
 
-    static void Clear(const std::string &id) noexcept;
+    void Clear() const noexcept;
     void SetEnvironmentValue(const char *key, const char *json) const noexcept;
-    static std::optional<std::string> ReadEnvironmentValue(
-        const std::string &id, const std::string &key
-    ) noexcept;
+    std::optional<std::string> ReadEnvironmentValue(const std::string &key) const noexcept;
 
 private:
-    std::string id_;
+    std::string container_name_;
 };
 }

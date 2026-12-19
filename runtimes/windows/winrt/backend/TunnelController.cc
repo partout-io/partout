@@ -21,11 +21,11 @@ namespace Partout {
 
 TunnelController::TunnelController(
     VpnChannel const &channel,
-    const std::string &profile_id,
+    PersistentStore store,
     Models::TunnelControllerOptions controller_options,
     std::function<bool(const char *)> on_cancel
 )
-    : controller_options_(std::move(controller_options)), store_(profile_id),
+    : controller_options_(std::move(controller_options)), store_(std::move(store)),
       state_(channel), on_cancel_(std::move(on_cancel)) {
     // Keep an implicit MTA available to the daemon actor and Go callbacks.
     // Activation factories can outlive an individual session.

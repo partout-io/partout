@@ -9,6 +9,8 @@
 #include <string>
 
 namespace Partout::Runtime {
+inline constexpr char DefaultEnvironmentPrefix[] = "Partout";
+
 PARTOUT_RUNTIME_API std::string Version();
 
 enum class CryptoBackend { Default, OpenSSL, MbedTLS, Native };

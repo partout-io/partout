@@ -6,6 +6,7 @@
 #include <partout/PartoutError.h>
 #include <chrono>
 #include <partout/Export.h>
+#include <partout/Runtime.h>
 #include <winsock2.h>
 #include <ws2ipdef.h>
 #include <netioapi.h>
@@ -34,7 +35,11 @@ public:
     );
     PARTOUT_RUNTIME_API static std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const MIB_IF_ROW2 &row);
 
-    PARTOUT_RUNTIME_API explicit WinRTTunnelStrategy(const std::string &server_uri);
+    // Use the same nonempty environment prefix as VpnChannelRuntime.
+    PARTOUT_RUNTIME_API explicit WinRTTunnelStrategy(
+        const std::string &server_uri,
+        std::string environment_prefix = Runtime::DefaultEnvironmentPrefix
+    );
 
     PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;
 
@@ -49,6 +54,7 @@ public:
     PARTOUT_RUNTIME_API void Cancel() noexcept override;
 private:
     std::string server_uri_;
+    std::string environment_prefix_;
     std::atomic_bool canceled_{false};
     std::map<std::string, PartoutError> observation_errors_;
 };

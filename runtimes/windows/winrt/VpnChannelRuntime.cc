@@ -56,6 +56,7 @@ struct VpnChannelRuntime::Impl {
     partout_daemon_options c_daemon_options;
     Models::TunnelControllerOptions controller_options;
     ErrorLocalizer localize_error;
+    std::string environment_prefix;
     std::atomic_bool canceled{false};
     bool daemon_started = false;
 
@@ -73,7 +74,8 @@ struct VpnChannelRuntime::Impl {
         const std::string &profile_json,
         const Runtime::DaemonOptions &daemon_options,
         Models::TunnelControllerOptions controller_options_value,
-        ErrorLocalizer localizer
+        ErrorLocalizer localizer,
+        std::string prefix
     );
     ~Impl();
 
@@ -92,10 +94,12 @@ VpnChannelRuntime::VpnChannelRuntime(
     const std::string &profile,
     const Runtime::DaemonOptions &daemon_options,
     Models::TunnelControllerOptions controller_options,
-    ErrorLocalizer localize_error
+    ErrorLocalizer localize_error,
+    std::string environment_prefix
 ) try
     : impl_(std::make_unique<Impl>(
-        channel, profile, daemon_options, std::move(controller_options), std::move(localize_error)
+        channel, profile, daemon_options, std::move(controller_options),
+        std::move(localize_error), std::move(environment_prefix)
     )) {} catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -163,13 +167,14 @@ VpnChannelRuntime::Impl::Impl(
     const std::string &profile_json,
     const Runtime::DaemonOptions &daemon_options,
     Models::TunnelControllerOptions controller_options_value,
-    ErrorLocalizer localizer
+    ErrorLocalizer localizer,
+    std::string prefix
 )
     : channel(value), profile(profile_json),
       cache_dir(daemon_options.cache_dir.value_or(std::string())),
       c_daemon_options{}, controller_options(std::move(controller_options_value)),
-      localize_error(std::move(localizer)) {
-    if (!channel || profile.empty()) {
+      localize_error(std::move(localizer)), environment_prefix(std::move(prefix)) {
+    if (!channel || profile.empty() || environment_prefix.empty()) {
         throw hresult_invalid_argument();
     }
     c_daemon_options.starts_immediately = daemon_options.starts_immediately;
@@ -205,7 +210,8 @@ void VpnChannelRuntime::Impl::Start() {
         } catch (...) {
             throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
         }
-        PersistentStore::Clear(decoded.id);
+        PersistentStore store(environment_prefix, decoded.id);
+        store.Clear();
         const auto prepared = Profile::PrepareInteractive(
             decoded,
             [this](bool needs_otp) {
@@ -256,7 +262,7 @@ void VpnChannelRuntime::Impl::Start() {
         {
             std::lock_guard lock(controller_mutex);
             controller = std::make_unique<TunnelController>(
-                channel, prepared.id, controller_options, [this](const char *code) noexcept {
+                channel, std::move(store), controller_options, [this](const char *code) noexcept {
                     return OnCancel(code);
                 }
             );

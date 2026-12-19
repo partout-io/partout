@@ -6,28 +6,24 @@
 #include <partout/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
-#include <utility>
 
 namespace {
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
-
-winrt::hstring ContainerName(const std::string &id) {
-    return winrt::to_hstring("Partout." + id);
-}
 }
 
 namespace Partout {
-PersistentStore::PersistentStore(std::string id) : id_(std::move(id)) {}
+PersistentStore::PersistentStore(const std::string &prefix, const std::string &id) {
+    if (prefix.empty() || id.empty()) return;
+    container_name_ = prefix + "." + id;
+}
 
-std::optional<std::string> PersistentStore::ReadEnvironmentValue(
-    const std::string &id, const std::string &key
-) noexcept {
-    if (id.empty() || key.empty()) return std::nullopt;
+std::optional<std::string> PersistentStore::ReadEnvironmentValue(const std::string &key) const noexcept {
+    if (container_name_.empty() || key.empty()) return std::nullopt;
     try {
         const auto containers = LocalSettings().Containers();
-        const auto name = ContainerName(id);
+        const auto name = winrt::to_hstring(container_name_);
         if (!containers.HasKey(name)) return std::nullopt;
         const auto values = containers.Lookup(name).Values();
         const auto field = winrt::to_hstring(key);
@@ -38,25 +34,25 @@ std::optional<std::string> PersistentStore::ReadEnvironmentValue(
     }
 }
 
-void PersistentStore::Clear(const std::string &id) noexcept {
-    if (id.empty()) return;
+void PersistentStore::Clear() const noexcept {
+    if (container_name_.empty()) return;
     try {
         const auto settings = LocalSettings();
-        const auto name = ContainerName(id);
+        const auto name = winrt::to_hstring(container_name_);
         if (!settings.Containers().HasKey(name)) return;
         settings.DeleteContainer(name);
-        Log::AppendDebug("Partout::PersistentStore: cleared environment for %s", Log::Sensitive(id.c_str()));
+        Log::AppendDebug("Partout::PersistentStore: cleared environment for %s", Log::Sensitive(container_name_.c_str()));
     } catch (...) {
         Log::AppendError("Partout: unable to clear tunnel state");
     }
 }
 
 void PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
-    if (id_.empty() || !key || !*key) return;
+    if (container_name_.empty() || !key || !*key) return;
     try {
         using winrt::Windows::Storage::ApplicationDataCreateDisposition;
         const auto settings = LocalSettings();
-        const auto name = ContainerName(id_);
+        const auto name = winrt::to_hstring(container_name_);
         const auto field = winrt::to_hstring(key);
         if (!json) {
             const auto containers = settings.Containers();

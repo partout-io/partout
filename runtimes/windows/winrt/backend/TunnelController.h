@@ -21,7 +21,7 @@ public:
 
     TunnelController(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        const std::string &profile_id,
+        PersistentStore store,
         Models::TunnelControllerOptions controller_options,
         std::function<bool(const char *)> on_cancel
     );
