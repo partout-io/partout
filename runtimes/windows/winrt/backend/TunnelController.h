@@ -18,11 +18,10 @@ class LoopbackSignal;
 
 class TunnelController final {
 public:
-    static constexpr char LoopbackMarker = 'P';
-    static constexpr auto LoopbackInterval = std::chrono::seconds(5);
-
     // Maximum wait to establish the transport required before tunnel startup.
     static constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
+
+    static bool IsMarker(winrt::Windows::Networking::Vpn::VpnPacketBuffer const &packet);
 
     TunnelController(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,

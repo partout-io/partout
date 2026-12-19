@@ -13,12 +13,22 @@
 #include <mutex>
 #include <utility>
 
+namespace {
+constexpr char LoopbackMarker = 'P';
+constexpr auto LoopbackInterval = std::chrono::seconds(5);
+} // namespace
+
 using namespace winrt;
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
 
 namespace Partout {
+
+bool TunnelController::IsMarker(VpnPacketBuffer const &packet) {
+    const auto buffer = packet.Buffer();
+    return buffer.Length() == 1 && static_cast<char>(buffer.data()[0]) == LoopbackMarker;
+}
 
 TunnelController::TunnelController(
     VpnChannel const &channel,

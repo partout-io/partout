@@ -13,7 +13,6 @@
 #include <thread>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.h>
-#include <winrt/Windows.Storage.Streams.h>
 #include <partout/extensions/ProfileExtensions.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
@@ -200,12 +199,10 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
                                     VpnPacketBufferList const &decapsulated_packets,
                                     VpnPacketBufferList const &control_packets) try {
     impl_->CheckChannel(channel);
-    // Drop loopback markers. Independent sockets deliver the actual LINK data.
-    const auto buffer = packet.Buffer();
-    if (buffer.Length() == 1 && static_cast<char>(buffer.data()[0]) == TunnelController::LoopbackMarker) {
-        Log::AppendDebug("Partout::VpnChannelRuntime: loopback marker decapsulated: tick=%llu", GetTickCount64());
+    if (TunnelController::IsMarker(packet)) {
+        Log::AppendDebug("Partout::VpnChannelRuntime: marker decapsulated: tick=%llu", GetTickCount64());
     } else {
-        Log::AppendError("Partout::VpnChannelRuntime: unexpected loopback packet: bytes=%u", buffer.Length());
+        Log::AppendError("Partout::VpnChannelRuntime: unexpected packet in Decapsulate");
     }
     (void)decapsulated_packets;
     (void)control_packets;
