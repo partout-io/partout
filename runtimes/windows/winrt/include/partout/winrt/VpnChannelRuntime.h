@@ -33,9 +33,9 @@ public:
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
         const std::string &profile,
         const Runtime::DaemonOptions &daemon_options,
+        std::string environment_prefix,
         Models::TunnelControllerOptions controller_options = {},
-        ErrorLocalizer localize_error = {},
-        std::string environment_prefix = Runtime::DefaultEnvironmentPrefix
+        ErrorLocalizer localize_error = {}
     );
     VpnChannelRuntime(const VpnChannelRuntime &) = delete;
     VpnChannelRuntime &operator=(const VpnChannelRuntime &) = delete;

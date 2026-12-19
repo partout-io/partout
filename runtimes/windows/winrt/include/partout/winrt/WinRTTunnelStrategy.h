@@ -6,7 +6,6 @@
 #include <partout/PartoutError.h>
 #include <chrono>
 #include <partout/Export.h>
-#include <partout/Runtime.h>
 #include <winsock2.h>
 #include <ws2ipdef.h>
 #include <netioapi.h>
@@ -38,7 +37,7 @@ public:
     // Use the same nonempty environment prefix as VpnChannelRuntime.
     PARTOUT_RUNTIME_API explicit WinRTTunnelStrategy(
         const std::string &server_uri,
-        std::string environment_prefix = Runtime::DefaultEnvironmentPrefix
+        std::string environment_prefix
     );
 
     PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;

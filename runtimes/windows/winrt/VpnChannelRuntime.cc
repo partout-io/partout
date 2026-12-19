@@ -73,9 +73,9 @@ struct VpnChannelRuntime::Impl {
         VpnChannel const &value,
         const std::string &profile_json,
         const Runtime::DaemonOptions &daemon_options,
+        std::string prefix,
         Models::TunnelControllerOptions controller_options_value,
-        ErrorLocalizer localizer,
-        std::string prefix
+        ErrorLocalizer localizer
     );
     ~Impl();
 
@@ -93,13 +93,13 @@ VpnChannelRuntime::VpnChannelRuntime(
     VpnChannel const &channel,
     const std::string &profile,
     const Runtime::DaemonOptions &daemon_options,
+    std::string environment_prefix,
     Models::TunnelControllerOptions controller_options,
-    ErrorLocalizer localize_error,
-    std::string environment_prefix
+    ErrorLocalizer localize_error
 ) try
     : impl_(std::make_unique<Impl>(
-        channel, profile, daemon_options, std::move(controller_options),
-        std::move(localize_error), std::move(environment_prefix)
+        channel, profile, daemon_options, std::move(environment_prefix),
+        std::move(controller_options), std::move(localize_error)
     )) {} catch (...) {
     throw WinRT::FromCurrentException();
 }
@@ -166,9 +166,9 @@ VpnChannelRuntime::Impl::Impl(
     VpnChannel const &value,
     const std::string &profile_json,
     const Runtime::DaemonOptions &daemon_options,
+    std::string prefix,
     Models::TunnelControllerOptions controller_options_value,
-    ErrorLocalizer localizer,
-    std::string prefix
+    ErrorLocalizer localizer
 )
     : channel(value), profile(profile_json),
       cache_dir(daemon_options.cache_dir.value_or(std::string())),
