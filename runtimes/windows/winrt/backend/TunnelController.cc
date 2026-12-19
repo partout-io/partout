@@ -14,6 +14,7 @@
 #include <utility>
 
 namespace {
+constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
 constexpr char LoopbackMarker = 'P';
 constexpr auto LoopbackInterval = std::chrono::seconds(5);
 } // namespace
@@ -60,7 +61,7 @@ void TunnelController::AssociateTransport() {
     try {
         state_.channel.AssociateTransport(transport, nullptr);
         const auto connect = transport.ConnectAsync(HostName{L"127.0.0.1"}, to_hstring(port));
-        if (connect.wait_for(TunnelController::TransportSetupTimeout) == AsyncStatus::Started) {
+        if (connect.wait_for(TransportSetupTimeout) == AsyncStatus::Started) {
             connect.Cancel();
             throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         }

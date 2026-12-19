@@ -4,7 +4,6 @@
 
 #pragma once
 #include <atomic>
-#include <chrono>
 #include <functional>
 #include "PersistentStore.h"
 #include "Tun.h"
@@ -18,9 +17,6 @@ class LoopbackSignal;
 
 class TunnelController final {
 public:
-    // Maximum wait to establish the transport required before tunnel startup.
-    static constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
-
     static bool IsMarker(winrt::Windows::Networking::Vpn::VpnPacketBuffer const &packet);
 
     TunnelController(
