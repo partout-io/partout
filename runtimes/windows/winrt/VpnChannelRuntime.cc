@@ -13,6 +13,7 @@
 #include <thread>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include <partout/extensions/ProfileExtensions.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
@@ -199,8 +200,13 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
                                     VpnPacketBufferList const &decapsulated_packets,
                                     VpnPacketBufferList const &control_packets) try {
     impl_->CheckChannel(channel);
-    // The associated UDP transport is idle. Independent sockets deliver LINK.
-    (void)packet;
+    // Drop loopback markers. Independent sockets deliver the actual LINK data.
+    const auto buffer = packet.Buffer();
+    if (buffer.Length() == 1 && buffer.data()[0] == 'P') {
+        Log::AppendInfo("VPN loopback Decapsulate: tick=%llu", GetTickCount64());
+    } else {
+        Log::AppendError("VPN loopback unexpected Decapsulate: bytes=%u", buffer.Length());
+    }
     (void)decapsulated_packets;
     (void)control_packets;
 } catch (...) {

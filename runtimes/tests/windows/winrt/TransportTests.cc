@@ -1,16 +1,59 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
+#include "backend/LoopbackSignal.h"
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Networking.h>
+#include <winrt/Windows.Networking.Sockets.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include "backend/Platform.h"
 #include "backend/Tun.h"
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <thread>
 
 namespace {
+void LoopbackMarkers() {
+    using namespace std::chrono_literals;
+    auto signal = std::make_shared<Partout::LoopbackSignal>();
+    const auto port = signal->Bind();
+    winrt::Windows::Networking::Sockets::DatagramSocket receiver;
+    auto received = std::make_shared<std::promise<void>>();
+    auto first = received->get_future();
+    auto second = std::make_shared<std::promise<void>>();
+    auto next = second->get_future();
+    auto count = std::make_shared<std::atomic_uint>(0);
+    receiver.MessageReceived([received, second, count](auto const &, auto const &args) {
+        const auto reader = args.GetDataReader();
+        assert(reader.UnconsumedBufferLength() == 1 && reader.ReadByte() == 'P');
+        const auto index = count->fetch_add(1);
+        if (index == 0) received->set_value();
+        if (index == 1) second->set_value();
+    });
+    receiver.ConnectAsync(winrt::Windows::Networking::HostName{L"127.0.0.1"}, winrt::to_hstring(port)).get();
+    signal->Connect(static_cast<uint16_t>(std::stoul(receiver.Information().LocalPort().c_str())));
+    // Stand in for VpnChannel's send path with the connected WinRT socket.
+    Partout::LoopbackSignal::Start(signal, [receiver](uint8_t marker) {
+        winrt::Windows::Storage::Streams::DataWriter writer{receiver.OutputStream()};
+        writer.WriteByte(marker);
+        const auto written = writer.StoreAsync().get();
+        assert(written == 1);
+        writer.DetachStream();
+    }, 100ms);
+    assert(first.wait_for(2s) == std::future_status::ready);
+    assert(next.wait_for(2s) == std::future_status::ready);
+    signal->Stop();
+    const auto stopped = count->load();
+    std::this_thread::sleep_for(300ms);
+    assert(count->load() == stopped);
+    receiver.Close();
+}
+
 void ReceivePackets() {
     auto queue = std::make_unique<Partout::ReceiveQueue>();
     uint8_t bytes[2]{1, 2};
@@ -107,6 +150,8 @@ void SocketPolicy() {
 } // namespace
 
 int main() {
+    winrt::init_apartment();
+    LoopbackMarkers();
     ReceivePackets();
     QueueBounds();
     ReplaceTun();

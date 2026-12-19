@@ -14,6 +14,8 @@
 #include <memory>
 
 namespace Partout {
+class LoopbackSignal;
+
 class TunnelController final {
 public:
     // Maximum wait to establish the transport required before tunnel startup.
@@ -49,7 +51,8 @@ private:
     PersistentStore store_;
     NetworkMonitor monitor_;
     Tun::State state_;
-    winrt::Windows::Networking::Sockets::DatagramSocket idle_transport_{nullptr};
+    std::shared_ptr<LoopbackSignal> signal_;
+    winrt::Windows::Networking::Sockets::DatagramSocket signal_transport_{nullptr};
     std::function<bool(const char *)> on_cancel_;
     std::shared_ptr<std::atomic_bool> started_;
 };
