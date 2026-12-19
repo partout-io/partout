@@ -12,6 +12,11 @@
 #include <utility>
 
 namespace Partout {
+template<typename T>
+struct TunnelEnvironmentKey final {
+    const char *name;
+};
+
 class TunnelEnvironmentReader final {
 public:
     static constexpr char ConnectionStatusKey[] = "connectionStatus";
@@ -41,6 +46,11 @@ public:
         } catch (...) {
             return std::nullopt;
         }
+    }
+
+    template<typename T>
+    std::optional<T> EnvironmentValue(TunnelEnvironmentKey<T> key) const {
+        return EnvironmentValue<T>(key.name);
     }
 
     std::optional<Models::TunnelSnapshotEnvironment> SnapshotEnvironment(const Models::TunnelStatus &status) const {

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
+#include <partout/extensions/ModuleExtensions.h>
 #include <partout/tunnel/Tunnel.h>
 #include <cassert>
 #include <algorithm>
@@ -123,6 +124,11 @@ int main() {
     assert(!tunnel.Environment("missing"));
     const auto reader = tunnel.Environment(first.id);
     assert(reader && !reader->EnvironmentData("dataCount"));
+    const auto key = TunnelEnvironmentKeys::OpenVPN::ServerConfiguration;
+    assert(!reader->EnvironmentValue(key));
+    (*native->values)["first.OpenVPN.serverConfiguration"] = R"({"mtu":1400})";
+    const auto configuration = reader->EnvironmentValue(key);
+    assert(configuration && configuration->mtu == 1400);
     (*native->values)["first.dataCount"] = R"({"received":3,"sent":4})";
     const auto count = reader->EnvironmentValue<Models::DataCount>("dataCount");
     assert(count && count->received == 3 && count->sent == 4);
