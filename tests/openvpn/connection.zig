@@ -15,6 +15,46 @@ const io = source.net_io;
 
 const api = core.api;
 
+test "OpenVPN auth-user-pass requires a username and allows an empty password" {
+    const Check = struct {
+        fn ignoreEvent(_: *anyopaque, _: net.Connection.Event) void {}
+
+        fn create(credentials: ?api.OpenVPNCredentials) !void {
+            const module_id: api.UUID = "11111111-1111-4111-8111-111111111111".*;
+            const profile = api.Profile{
+                .id = "22222222-2222-4222-8222-222222222222".*,
+                .name = "OpenVPN",
+                .modules = &.{.{ .OpenVPN = .{
+                    .id = module_id,
+                    .configuration = .{
+                        .auth_user_pass = true,
+                        .remotes = &.{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?},
+                    },
+                    .credentials = credentials,
+                } }},
+                .active_modules_ids = &.{module_id},
+            };
+            var context = connection.ConnectionContext{ .session_options = .{ .backend = .mock } };
+            const created = try connection.createConnection(
+                &context,
+                std.testing.allocator,
+                source.net_connection.activeConnectionModule(&profile).?,
+                .{
+                    .profile = &profile,
+                    .events = .{ .ctx = &context, .event = ignoreEvent },
+                    .resolver = mock.noopDNSResolver(),
+                    .factory = mock.noopSocketFactory(),
+                },
+            );
+            defer created.destroy();
+        }
+    };
+    try std.testing.expectError(error.IncompleteModule, Check.create(null));
+    try std.testing.expectError(error.IncompleteModule, Check.create(.{ .otp_method = .none }));
+    try std.testing.expectError(error.IncompleteModule, Check.create(.{ .password = "password", .otp_method = .none }));
+    try Check.create(.{ .username = "user", .otp_method = .none });
+}
+
 test "OpenVPN preserves authentication for reconnect and rebind shutdown" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const Request = struct {
