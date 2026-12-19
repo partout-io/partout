@@ -16,7 +16,7 @@
 namespace {
 constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
 constexpr char LoopbackMarker = 'P';
-constexpr auto LoopbackInterval = std::chrono::seconds(5);
+constexpr auto LoopbackInterval = std::chrono::seconds(2);
 
 void SendMarker(winrt::Windows::Networking::Vpn::VpnChannel const &channel, char marker) {
     const auto packet = channel.GetVpnSendPacketBuffer();
