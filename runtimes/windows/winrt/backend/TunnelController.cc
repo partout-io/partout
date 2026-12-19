@@ -7,6 +7,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.System.Threading.h>
 #include <chrono>
 #include <mutex>
 #include <utility>
@@ -19,9 +20,13 @@ using namespace winrt::Windows::Networking::Vpn;
 namespace Partout {
 
 TunnelController::TunnelController(
-    VpnChannel const &channel, Models::TunnelControllerOptions controller_options
+    VpnChannel const &channel,
+    PersistentStore store,
+    Models::TunnelControllerOptions controller_options,
+    std::function<bool(const char *)> on_cancel
 )
-    : controller_options_(std::move(controller_options)), state_(channel) {
+    : controller_options_(std::move(controller_options)), store_(std::move(store)),
+      state_(channel), on_cancel_(std::move(on_cancel)) {
     // Keep an implicit MTA available to the daemon actor and Go callbacks.
     // Activation factories can outlive an individual session.
     static const auto apartment = [] {
@@ -60,7 +65,8 @@ void TunnelController::AssociateTransport() {
 
 std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
     auto tun = std::make_unique<Tun>(state_);
-    if (!started_) {
+    if (!started_ || !started_->load()) {
+        auto started = std::make_shared<std::atomic_bool>(true);
         const NetworkSettings settings{info_json, controller_options_};
         if (!idle_transport_) AssociateTransport();
         // Windows requires null for an absent address family, not an empty view.
@@ -70,7 +76,7 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
             settings.Routes(), settings.Domains(), settings.MTU(), settings.MaxFrame(), false,
             idle_transport_
         );
-        started_ = true;
+        started_ = std::move(started);
         Log::AppendInfo("Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
@@ -79,9 +85,39 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
     return tun;
 }
 
+void TunnelController::LogSnapshot(const char *json) const noexcept {
+    if (!controller_options_.logsSnapshots) return;
+    try {
+        Log::AppendDebug("Partout::TunnelController: snapshot: %s", Log::Sensitive(json));
+    } catch (...) {}
+}
+
+void TunnelController::Cancel(const char *code) noexcept {
+    if (on_cancel_(code)) return;
+    state_.SetTun(nullptr);
+    if (!started_ || !started_->load()) return;
+    // Stop can reenter Disconnect, which joins the daemon actor running this
+    // callback. Race Close for this channel generation without borrowing this.
+    try {
+        winrt::Windows::System::Threading::ThreadPool::RunAsync(
+            [channel = state_.channel, started = started_](auto const &) noexcept {
+                if (!started->exchange(false)) return;
+                try {
+                    channel.Stop();
+                } catch (...) {
+                    started->store(true);
+                    Log::AppendError("Partout::TunnelController: cancellation failed");
+                }
+            }
+        );
+    } catch (...) {
+        Log::AppendError("Partout::TunnelController: unable to schedule cancellation");
+    }
+}
+
 void TunnelController::Close() noexcept {
     state_.SetTun(nullptr);
-    if (std::exchange(started_, false)) {
+    if (started_ && started_->exchange(false)) {
         try {
             state_.channel.Stop();
         } catch (...) {

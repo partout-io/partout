@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
+#include <atomic>
 #include <chrono>
+#include <functional>
+#include "PersistentStore.h"
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include "NetworkMonitor.h"
@@ -18,26 +21,36 @@ public:
 
     TunnelController(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        Models::TunnelControllerOptions controller_options = {}
+        PersistentStore store,
+        Models::TunnelControllerOptions controller_options,
+        std::function<bool(const char *)> on_cancel
     );
     ~TunnelController();
     TunnelController(const TunnelController &) = delete;
     TunnelController &operator=(const TunnelController &) = delete;
+
+    const PersistentStore &Store() const {
+        return store_;
+    }
 
     NetworkMonitor &Monitor() {
         return monitor_;
     }
 
     std::unique_ptr<Tun> Open(const char *info_json);
+    void LogSnapshot(const char *json) const noexcept;
+    void Cancel(const char *code) noexcept;
     void Close() noexcept;
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
 private:
     void AssociateTransport();
     Models::TunnelControllerOptions controller_options_;
+    PersistentStore store_;
     NetworkMonitor monitor_;
     Tun::State state_;
     winrt::Windows::Networking::Sockets::DatagramSocket idle_transport_{nullptr};
-    bool started_ = false;
+    std::function<bool(const char *)> on_cancel_;
+    std::shared_ptr<std::atomic_bool> started_;
 };
 } // namespace Partout

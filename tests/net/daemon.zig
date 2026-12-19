@@ -355,6 +355,7 @@ test "daemon preserves settings-only failure and hold behavior" {
                 try std.testing.expectEqual(@as(usize, 1), controller.clear_tunnel_settings_count);
                 try std.testing.expectEqual(@as(?api.PartoutErrorCode, if (fails and hold) .tunNotAvailable else null), recorder.last_error);
                 sut.stop();
+                try std.testing.expectEqual(@as(?api.PartoutErrorCode, if (fails and hold) .tunNotAvailable else null), recorder.last_error);
                 try std.testing.expectEqual(@as(usize, 1), controller.clear_tunnel_settings_count);
                 try std.testing.expect(recorder.callbacks_on_caller);
             }
@@ -1948,6 +1949,8 @@ test "terminal protocol failure pauses retries and honors cancellation policy" {
         sut.hold();
         try std.testing.expect(sut.state == .stopped);
         try std.testing.expectEqualStrings("tlsFailure", sut.snapshot_publisher.last_error.?.sub_code.?);
+        sut.stop();
+        try std.testing.expectEqual(api.openVPNErrorPair(.tlsFailure).code, recorder.last_error_code.?);
     }
 }
 

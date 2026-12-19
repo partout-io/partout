@@ -89,19 +89,27 @@ partout_controller_functions ControllerFunctions() {
             return nullptr;
         }
     };
-    functions.report_snapshot = [](void *, const char *) {
-        // FIXME: ###, Report tunnel snapshots.
+    // Daemon events already update the individual environment fields.
+    functions.report_snapshot = [](void *raw, const char *json) noexcept {
+        auto controller = static_cast<TunnelController *>(raw);
+        if (!controller || !json) return;
+        controller->LogSnapshot(json);
     };
-    functions.set_environment_value = [](void *, const char *, const char *) {
-        // FIXME: ###, Apply environment values.
+    functions.set_environment_value = [](void *raw, const char *key, const char *json) noexcept {
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
+        controller->Store().SetEnvironmentValue(key, json);
     };
     functions.clear_tunnel = [](void *raw, bool kill_switch) {
-        // FIXME: ###, Implement kill switch support.
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
         if (kill_switch) Log::AppendNotice("Partout: kill switch not implemented");
-        if (auto controller = static_cast<Partout::TunnelController *>(raw)) controller->Close();
+        controller->Close();
     };
-    functions.cancel_tunnel = [](void *, const char *) {
-        // FIXME: ###, Cancel the tunnel connection.
+    functions.cancel_tunnel = [](void *raw, const char *code) noexcept {
+        auto controller = static_cast<Partout::TunnelController *>(raw);
+        if (!controller) return;
+        controller->Cancel(code);
     };
     functions.configure_sockets = [](
         void *, const partout_reachability *, const partout_socket_descriptor *sockets, size_t count

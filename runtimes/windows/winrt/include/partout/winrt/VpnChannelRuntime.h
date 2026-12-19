@@ -4,6 +4,8 @@
 
 #pragma once
 #include <chrono>
+#include <functional>
+#include <partout/models/PartoutErrorPair.h>
 #include <partout/Export.h>
 #include <partout/Runtime.h>
 #include <partout/models/TunnelControllerOptions.h>
@@ -22,12 +24,18 @@ public:
     // Delay between checks for credential completion, cancellation, or timeout.
     static constexpr auto AsyncPollInterval = std::chrono::milliseconds(20);
 
-    // Runtime preferences shared with the Apple and Android controllers.
+    // Called on the connecting thread or daemon actor. Return UTF-8 text or
+    // an empty string to leave the message to Windows. Do not reenter the runtime.
+    using ErrorLocalizer = std::function<std::string(const Models::PartoutErrorPair &)>;
+
+    // Use the same nonempty environment prefix as WinRTTunnelStrategy.
     PARTOUT_RUNTIME_API VpnChannelRuntime(
         winrt::Windows::Networking::Vpn::VpnChannel const &channel,
         const std::string &profile,
         const Runtime::DaemonOptions &daemon_options,
-        Models::TunnelControllerOptions controller_options = {}
+        std::string environment_prefix,
+        Models::TunnelControllerOptions controller_options = {},
+        ErrorLocalizer localize_error = {}
     );
     VpnChannelRuntime(const VpnChannelRuntime &) = delete;
     VpnChannelRuntime &operator=(const VpnChannelRuntime &) = delete;

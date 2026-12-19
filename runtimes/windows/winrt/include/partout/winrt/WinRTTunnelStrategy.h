@@ -34,12 +34,17 @@ public:
     );
     PARTOUT_RUNTIME_API static std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const MIB_IF_ROW2 &row);
 
-    PARTOUT_RUNTIME_API explicit WinRTTunnelStrategy(const std::string &server_uri);
+    // Use the same nonempty environment prefix as VpnChannelRuntime.
+    PARTOUT_RUNTIME_API explicit WinRTTunnelStrategy(
+        const std::string &server_uri,
+        std::string environment_prefix
+    );
 
     PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;
 
     PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch() override;
     PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const override;
+    PARTOUT_RUNTIME_API std::optional<TunnelEnvironmentReader> Environment(const std::string &id) const override;
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile) override;
     PARTOUT_RUNTIME_API void Connect(const std::string &id) override;
     PARTOUT_RUNTIME_API void ConnectWithCredentials(const std::string &id, const TunnelCredentials &credentials) override;
@@ -48,6 +53,7 @@ public:
     PARTOUT_RUNTIME_API void Cancel() noexcept override;
 private:
     std::string server_uri_;
+    std::string environment_prefix_;
     std::atomic_bool canceled_{false};
     std::map<std::string, PartoutError> observation_errors_;
 };

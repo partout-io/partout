@@ -12,7 +12,9 @@
 #include <partout/models/TunnelSnapshot.h>
 #include <partout/Log.h>
 #include "backend/Errors.h"
+#include "backend/PersistentStore.h"
 #include <appmodel.h>
+#include <roapi.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
@@ -145,7 +147,9 @@ winrt::Windows::Networking::Vpn::VpnPlugInProfile Find(const winrt::Windows::Net
     return nullptr;
 }
 
-std::optional<Partout::Models::TunnelSnapshotEnvironment> Environment(const winrt::Windows::Networking::Vpn::VpnPlugInProfile &profile) {
+std::optional<Partout::Models::TunnelSnapshotEnvironment> ReadInterfaceEnvironment(
+    const winrt::Windows::Networking::Vpn::VpnPlugInProfile &profile
+) {
     // VpnManagementAgent has no counters. Resolve only this VPN's interface;
     // never substitute physical-adapter or machine-wide traffic.
     MIB_IF_ROW2 row{};
@@ -179,6 +183,19 @@ using namespace winrt::Windows::Foundation;
 namespace Partout {
 bool WinRTTunnelStrategy::NamesEqual(const winrt::hstring &left, const winrt::hstring &right) {
     return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+std::optional<TunnelEnvironmentReader> WinRTTunnelStrategy::Environment(const std::string &id) const {
+    if (id.empty()) return std::nullopt;
+    const PersistentStore store(environment_prefix_, id);
+    return TunnelEnvironmentReader([store](const std::string &key) -> std::optional<std::string> {
+        // LocalSettings also works on an existing UI apartment.
+        const auto result = RoInitialize(RO_INIT_MULTITHREADED);
+        if (FAILED(result) && result != RPC_E_CHANGED_MODE) return std::nullopt;
+        auto value = store.ReadEnvironmentValue(key);
+        if (SUCCEEDED(result)) RoUninitialize();
+        return value;
+    });
 }
 
 std::optional<std::string> WinRTTunnelStrategy::DecodeId(const winrt::hstring &xml) {
@@ -240,8 +257,12 @@ std::optional<VpnManagementConnectionStatus> WinRTTunnelStrategy::ReadConnection
     }
 }
 
-WinRTTunnelStrategy::WinRTTunnelStrategy(const std::string &server_uri) : server_uri_(server_uri) {
-    if (server_uri_.empty()) throw PartoutError({Models::PartoutErrorCode::invalidValue});
+WinRTTunnelStrategy::WinRTTunnelStrategy(
+    const std::string &server_uri, std::string environment_prefix
+) : server_uri_(server_uri), environment_prefix_(std::move(environment_prefix)) {
+    if (server_uri_.empty() || environment_prefix_.empty()) {
+        throw PartoutError({Models::PartoutErrorCode::invalidValue});
+    }
     Log::AppendInfo("Partout::Tunnel initialized\n");
 }
 
@@ -271,7 +292,12 @@ std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() {
                     continue;
             }
             info.isEnabled = info.status.value != Models::TunnelStatus::inactive;
-            if (info.status.value == Models::TunnelStatus::active) info.environment = Environment(profile);
+            if (const auto reader = Environment(owned.id)) {
+                info.environment = reader->SnapshotEnvironment(info.status);
+            }
+            if (!info.environment && info.status.value == Models::TunnelStatus::active) {
+                info.environment = ReadInterfaceEnvironment(profile);
+            }
             result.push_back(std::move(info));
         }
         observation_errors_ = std::move(failures);
@@ -382,10 +408,12 @@ void WinRTTunnelStrategy::Disconnect(const std::string &id) {
 void WinRTTunnelStrategy::Remove(const std::string &id) {
     WithAgent(canceled_, [&](const auto &agent) {
         const auto profile = Find(agent, id);
-        if (!profile) return;
-        if (profile.ConnectionStatus() != VpnManagementConnectionStatus::Disconnected)
-            throw PartoutError({Models::PartoutErrorCode::invalidValue});
-        Check("Delete VPN profile", Await(agent.DeleteProfileAsync(profile)));
+        if (profile) {
+            if (profile.ConnectionStatus() != VpnManagementConnectionStatus::Disconnected)
+                throw PartoutError({Models::PartoutErrorCode::invalidValue});
+            Check("Delete VPN profile", Await(agent.DeleteProfileAsync(profile)));
+        }
+        PersistentStore(environment_prefix_, id).Clear();
     });
 }
 

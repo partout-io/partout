@@ -5,6 +5,8 @@
 #include <functional>
 #include <partout/Export.h>
 #include <partout/tunnel/TunnelCredentials.h>
+#include <partout/tunnel/TunnelEnvironmentReader.h>
+#include <partout/models/OpenVpnConfiguration.h>
 #include <partout/models/TaggedModule.h>
 
 namespace Partout {
@@ -18,4 +20,10 @@ namespace Partout::Module {
 PARTOUT_RUNTIME_API Models::TaggedModule PrepareInteractive(
     const Models::TaggedModule &module, const CredentialPrompt &prompt
 );
+}
+
+namespace Partout::TunnelEnvironmentKeys::OpenVPN {
+inline constexpr TunnelEnvironmentKey<Models::OpenVpnConfiguration> ServerConfiguration{
+    "OpenVPN.serverConfiguration"
+};
 }
