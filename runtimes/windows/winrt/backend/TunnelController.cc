@@ -17,6 +17,26 @@ namespace {
 constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
 constexpr char LoopbackMarker = 'P';
 constexpr auto LoopbackInterval = std::chrono::seconds(5);
+
+void SendMarker(winrt::Windows::Networking::Vpn::VpnChannel const &channel, char marker) {
+    const auto packet = channel.GetVpnSendPacketBuffer();
+    try {
+        const auto buffer = packet.Buffer();
+        buffer.Length(1);
+        buffer.data()[0] = marker;
+        channel.AppendVpnSendPacketBuffer(packet);
+    } catch (...) {
+        // Best effort to return the unused buffer before ownership transfers.
+        try {
+            packet.Buffer().Length(0);
+            channel.AppendVpnSendPacketBuffer(packet);
+            channel.FlushVpnSendPacketBuffers();
+        } catch (...) {}
+        throw;
+    }
+    channel.FlushVpnSendPacketBuffers();
+}
+
 } // namespace
 
 using namespace winrt;
@@ -94,22 +114,7 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
         started_ = std::move(started);
         try {
             LoopbackSignal::Start(signal_, [channel = state_.channel](char marker) {
-                const auto packet = channel.GetVpnSendPacketBuffer();
-                try {
-                    const auto buffer = packet.Buffer();
-                    buffer.Length(1);
-                    buffer.data()[0] = marker;
-                    channel.AppendVpnSendPacketBuffer(packet);
-                } catch (...) {
-                    // Best effort to return the unused buffer before ownership transfers.
-                    try {
-                        packet.Buffer().Length(0);
-                        channel.AppendVpnSendPacketBuffer(packet);
-                        channel.FlushVpnSendPacketBuffers();
-                    } catch (...) {}
-                    throw;
-                }
-                channel.FlushVpnSendPacketBuffers();
+                SendMarker(channel, marker);
             }, LoopbackInterval);
         } catch (...) {
             Log::AppendError("Partout::TunnelController: loopback timer creation failed: HRESULT=0x%08x",

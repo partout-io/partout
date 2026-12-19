@@ -9,13 +9,12 @@
 #include "backend/Platform.h"
 #include "backend/Tun.h"
 #include <array>
-#include <atomic>
 #include <cassert>
 #include <chrono>
+#include <condition_variable>
 #include <future>
 #include <memory>
 #include <mutex>
-#include <thread>
 
 namespace {
 void LoopbackMarkers() {
@@ -24,17 +23,18 @@ void LoopbackMarkers() {
     auto signal = std::make_shared<Partout::LoopbackSignal>(TestMarker);
     const auto port = signal->Bind();
     winrt::Windows::Networking::Sockets::DatagramSocket receiver;
-    auto received = std::make_shared<std::promise<void>>();
-    auto first = received->get_future();
-    auto second = std::make_shared<std::promise<void>>();
-    auto next = second->get_future();
-    auto count = std::make_shared<std::atomic_uint>(0);
-    receiver.MessageReceived([received, second, count](auto const &, auto const &args) {
+    struct Markers final {
+        std::mutex mutex;
+        std::condition_variable changed;
+        unsigned count = 0;
+    };
+    auto markers = std::make_shared<Markers>();
+    receiver.MessageReceived([markers](auto const &, auto const &args) {
         const auto reader = args.GetDataReader();
         assert(reader.UnconsumedBufferLength() == 1 && static_cast<char>(reader.ReadByte()) == TestMarker);
-        const auto index = count->fetch_add(1);
-        if (index == 0) received->set_value();
-        if (index == 1) second->set_value();
+        std::lock_guard lock(markers->mutex);
+        ++markers->count;
+        markers->changed.notify_one();
     });
     receiver.ConnectAsync(winrt::Windows::Networking::HostName{L"127.0.0.1"}, winrt::to_hstring(port)).get();
     signal->Connect(static_cast<uint16_t>(std::stoul(receiver.Information().LocalPort().c_str())));
@@ -46,12 +46,16 @@ void LoopbackMarkers() {
         assert(written == 1);
         writer.DetachStream();
     }, 100ms);
-    assert(first.wait_for(2s) == std::future_status::ready);
-    assert(next.wait_for(2s) == std::future_status::ready);
+    {
+        std::unique_lock lock(markers->mutex);
+        assert(markers->changed.wait_for(lock, 2s, [&] { return markers->count >= 2; }));
+    }
     signal->Stop();
-    const auto stopped = count->load();
-    std::this_thread::sleep_for(300ms);
-    assert(count->load() == stopped);
+    {
+        std::unique_lock lock(markers->mutex);
+        const auto stopped = markers->count;
+        assert(!markers->changed.wait_for(lock, 300ms, [&] { return markers->count != stopped; }));
+    }
     receiver.Close();
 }
 

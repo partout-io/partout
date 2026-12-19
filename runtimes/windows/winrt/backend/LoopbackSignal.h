@@ -106,35 +106,39 @@ private:
             return;
         }
         Log::AppendDebug("Partout::LoopbackSignal: marker flushed: tick=%llu", GetTickCount64());
+        if (!ReceiveMarker()) return;
+        std::lock_guard lock(mutex_);
+        if (timer_ != source) return;
+        if (send(socket_, &marker_, 1, 0) != 1) {
+            Log::AppendError("Partout::LoopbackSignal: marker echo failed: Winsock=%d", WSAGetLastError());
+            return;
+        }
+        Log::AppendDebug("Partout::LoopbackSignal: marker echoed: tick=%llu", GetTickCount64());
+    }
 
+    bool ReceiveMarker() const {
         // The channel flush can complete before the UDP datagram arrives.
         WSAPOLLFD poll{socket_, POLLRDNORM, 0};
         const auto ready = WSAPoll(&poll, 1, 250);
         if (ready == SOCKET_ERROR) {
             Log::AppendError("Partout::LoopbackSignal: poll failed: Winsock=%d", WSAGetLastError());
-            return;
+            return false;
         }
         if (!ready) {
             Log::AppendError("Partout::LoopbackSignal: marker receive timed out");
-            return;
+            return false;
         }
         char marker[2]{};
         const auto size = recv(socket_, marker, sizeof(marker), 0);
         if (size == SOCKET_ERROR) {
             Log::AppendError("Partout::LoopbackSignal: marker receive failed: Winsock=%d", WSAGetLastError());
-            return;
+            return false;
         }
         if (size != 1 || marker[0] != marker_) {
             Log::AppendError("Partout::LoopbackSignal: unexpected datagram: bytes=%d", size);
-            return;
+            return false;
         }
-        std::lock_guard lock(mutex_);
-        if (timer_ != source) return;
-        if (send(socket_, marker, 1, 0) != 1) {
-            Log::AppendError("Partout::LoopbackSignal: marker echo failed: Winsock=%d", WSAGetLastError());
-            return;
-        }
-        Log::AppendDebug("Partout::LoopbackSignal: marker echoed: tick=%llu", GetTickCount64());
+        return true;
     }
 
     [[noreturn]] static void ThrowSocketError() {
