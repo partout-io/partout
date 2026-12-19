@@ -401,10 +401,12 @@ void WinRTTunnelStrategy::Disconnect(const std::string &id) {
 void WinRTTunnelStrategy::Remove(const std::string &id) {
     WithAgent(canceled_, [&](const auto &agent) {
         const auto profile = Find(agent, id);
-        if (!profile) return;
-        if (profile.ConnectionStatus() != VpnManagementConnectionStatus::Disconnected)
-            throw PartoutError({Models::PartoutErrorCode::invalidValue});
-        Check("Delete VPN profile", Await(agent.DeleteProfileAsync(profile)));
+        if (profile) {
+            if (profile.ConnectionStatus() != VpnManagementConnectionStatus::Disconnected)
+                throw PartoutError({Models::PartoutErrorCode::invalidValue});
+            Check("Delete VPN profile", Await(agent.DeleteProfileAsync(profile)));
+        }
+        PersistentStore::Clear(id);
     });
 }
 

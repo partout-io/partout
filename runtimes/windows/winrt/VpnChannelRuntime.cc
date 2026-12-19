@@ -17,6 +17,7 @@
 #include <partout.h>
 #include <partout/Log.h>
 #include "backend/Errors.h"
+#include "backend/PersistentStore.h"
 #include "backend/Platform.h"
 #include "backend/TunnelController.h"
 
@@ -190,6 +191,7 @@ void VpnChannelRuntime::Impl::Start() {
         } catch (...) {
             throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
         }
+        PersistentStore::Clear(decoded.id);
         const auto prepared = Profile::PrepareInteractive(
             decoded,
             [this](bool needs_otp) {
@@ -299,6 +301,8 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
     // Destroying the daemon joins its actor and drains accepted preparation,
     // detaches native receive callbacks, and releases its transports.
     if (daemon_started) {
+        // Hold preserves the final environment for the app. Stop releases the runtime.
+        partout_daemon_hold();
         partout_daemon_stop();
         daemon_started = false;
     }

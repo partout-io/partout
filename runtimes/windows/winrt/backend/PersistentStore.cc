@@ -48,14 +48,7 @@ void WriteValue(const Partout::PersistentStore &store, const char *key, const T 
 }
 
 namespace Partout {
-PersistentStore::PersistentStore(std::string id) : id_(std::move(id)) {
-    // A previous plugin process may have exited without cleaning up.
-    Clear();
-}
-
-PersistentStore::~PersistentStore() {
-    Clear();
-}
+PersistentStore::PersistentStore(std::string id) : id_(std::move(id)) {}
 
 void PersistentStore::SetConnectionStatus(const Models::ConnectionStatus &status) const noexcept {
     WriteValue(*this, ConnectionStatusKey, status);
@@ -108,11 +101,14 @@ std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEn
     }
 }
 
-void PersistentStore::Clear() const noexcept {
+void PersistentStore::Clear(const std::string &id) noexcept {
+    if (id.empty()) return;
     try {
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(id_);
-        if (settings.Containers().HasKey(name)) settings.DeleteContainer(name);
+        const auto name = winrt::to_hstring(id);
+        if (!settings.Containers().HasKey(name)) return;
+        settings.DeleteContainer(name);
+        Log::AppendDebug("Partout::PersistentStore: cleared environment for %s", Log::Sensitive(id.c_str()));
     } catch (...) {
         Log::AppendError("Partout: unable to clear tunnel state");
     }
@@ -129,7 +125,9 @@ void PersistentStore::SetEnvironmentValue(const char *key, const char *json) con
             const auto containers = settings.Containers();
             if (!containers.HasKey(name)) return;
             const auto values = containers.Lookup(name).Values();
-            if (values.HasKey(field)) values.Remove(field);
+            if (!values.HasKey(field)) return;
+            values.Remove(field);
+            Log::AppendDebug("Partout::PersistentStore: removed %s", key);
             return;
         }
         const auto container = settings.CreateContainer(name, ApplicationDataCreateDisposition::Always);
@@ -138,9 +136,13 @@ void PersistentStore::SetEnvironmentValue(const char *key, const char *json) con
             values.Insert(field, winrt::box_value(winrt::to_hstring(json)));
         } catch (...) {
             // Discard stale data if Windows rejects the replacement.
-            if (values.HasKey(field)) values.Remove(field);
+            if (values.HasKey(field)) {
+                values.Remove(field);
+                Log::AppendDebug("Partout::PersistentStore: removed stale %s", key);
+            }
             throw;
         }
+        Log::AppendDebug("Partout::PersistentStore: wrote %s", key);
     } catch (...) {
         Log::AppendError("Partout: unable to update tunnel state");
     }
