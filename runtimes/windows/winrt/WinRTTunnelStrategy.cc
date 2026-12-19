@@ -158,6 +158,16 @@ std::optional<Partout::Models::TunnelSnapshotEnvironment> ReadInterfaceEnvironme
     return Partout::WinRTTunnelStrategy::InterfaceEnvironment(row);
 }
 
+// Environment handles may outlive the agent and run on an existing UI apartment.
+template<typename Action>
+auto WithLocalSettings(Action action) {
+    const auto result = RoInitialize(RO_INIT_MULTITHREADED);
+    if (result != RPC_E_CHANGED_MODE) winrt::check_hresult(result);
+    const auto value = action();
+    if (SUCCEEDED(result)) RoUninitialize();
+    return value;
+}
+
 template<typename Action>
 auto WithAgent(const std::atomic_bool &canceled, Action action) {
     try {
@@ -185,17 +195,17 @@ bool WinRTTunnelStrategy::NamesEqual(const winrt::hstring &left, const winrt::hs
     return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
-std::optional<TunnelEnvironmentReader> WinRTTunnelStrategy::Environment(const std::string &id) const {
+std::optional<TunnelEnvironment> WinRTTunnelStrategy::Environment(const std::string &id) const {
     if (id.empty()) return std::nullopt;
     const PersistentStore store(environment_prefix_, id);
-    return TunnelEnvironmentReader([store](const std::string &key) -> std::optional<std::string> {
-        // LocalSettings also works on an existing UI apartment.
-        const auto result = RoInitialize(RO_INIT_MULTITHREADED);
-        if (FAILED(result) && result != RPC_E_CHANGED_MODE) return std::nullopt;
-        auto value = store.ReadEnvironmentValue(key);
-        if (SUCCEEDED(result)) RoUninitialize();
-        return value;
-    });
+    return TunnelEnvironment(
+        [store](const std::string &key) {
+            return WithLocalSettings([&] { return store.ReadEnvironmentValue(key); });
+        },
+        [store](const std::string &key) {
+            return WithLocalSettings([&] { return store.SetEnvironmentValue(key.c_str(), nullptr); });
+        }
+    );
 }
 
 std::optional<std::string> WinRTTunnelStrategy::DecodeId(const winrt::hstring &xml) {
@@ -292,8 +302,8 @@ std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() {
                     continue;
             }
             info.isEnabled = info.status.value != Models::TunnelStatus::inactive;
-            if (const auto reader = Environment(owned.id)) {
-                info.environment = reader->SnapshotEnvironment(info.status);
+            if (const auto environment = Environment(owned.id)) {
+                info.environment = environment->SnapshotEnvironment(info.status);
             }
             if (!info.environment && info.status.value == Models::TunnelStatus::active) {
                 info.environment = ReadInterfaceEnvironment(profile);

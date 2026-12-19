@@ -7,7 +7,7 @@
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/TunnelSnapshot.h>
 #include "TunnelCredentials.h"
-#include "TunnelEnvironmentReader.h"
+#include "TunnelEnvironment.h"
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -30,8 +30,8 @@ public:
     virtual void Disconnect(const std::string &id) = 0;
     virtual void Remove(const std::string &id) = 0;
 
-    // Readers may outlive the strategy and must own their lookup context.
-    virtual std::optional<TunnelEnvironmentReader> Environment(const std::string &) const {
+    // Environments may outlive the strategy and must own their lookup context.
+    virtual std::optional<TunnelEnvironment> Environment(const std::string &) const {
         return std::nullopt;
     }
 

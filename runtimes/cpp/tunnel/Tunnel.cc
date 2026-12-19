@@ -20,10 +20,10 @@ Tunnel::~Tunnel() = default;
 std::vector<Models::TunnelSnapshot> Tunnel::Fetch() try {
     RequireActive();
     auto snapshots = strategy_->Fetch();
-    std::map<std::string, TunnelEnvironmentReader> environments;
+    std::map<std::string, TunnelEnvironment> environments;
     for (const auto &snapshot : snapshots) {
-        if (auto reader = strategy_->Environment(snapshot.id)) {
-            environments.emplace(snapshot.id, std::move(*reader));
+        if (auto environment = strategy_->Environment(snapshot.id)) {
+            environments.emplace(snapshot.id, std::move(*environment));
         }
     }
     environments_ = std::move(environments);
@@ -38,7 +38,7 @@ std::map<std::string, PartoutError> Tunnel::ObservationErrors() const try {
     throw PartoutError::FromCurrentException();
 }
 
-std::optional<TunnelEnvironmentReader> Tunnel::Environment(const std::string &id) const try {
+std::optional<TunnelEnvironment> Tunnel::Environment(const std::string &id) const try {
     RequireActive();
     const auto it = environments_.find(id);
     if (it == environments_.end()) return std::nullopt;
@@ -47,7 +47,7 @@ std::optional<TunnelEnvironmentReader> Tunnel::Environment(const std::string &id
     throw PartoutError::FromCurrentException();
 }
 
-std::map<std::string, TunnelEnvironmentReader> Tunnel::AllEnvironments() const try {
+std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     RequireActive();
     return environments_;
 } catch (...) {

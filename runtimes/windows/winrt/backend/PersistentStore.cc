@@ -47,8 +47,8 @@ void PersistentStore::Clear() const noexcept {
     }
 }
 
-void PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
-    if (container_name_.empty() || !key || !*key) return;
+bool PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
+    if (container_name_.empty() || !key || !*key) return false;
     try {
         using winrt::Windows::Storage::ApplicationDataCreateDisposition;
         const auto settings = LocalSettings();
@@ -56,12 +56,12 @@ void PersistentStore::SetEnvironmentValue(const char *key, const char *json) con
         const auto field = winrt::to_hstring(key);
         if (!json) {
             const auto containers = settings.Containers();
-            if (!containers.HasKey(name)) return;
+            if (!containers.HasKey(name)) return true;
             const auto values = containers.Lookup(name).Values();
-            if (!values.HasKey(field)) return;
+            if (!values.HasKey(field)) return true;
             values.Remove(field);
             Log::AppendDebug("Partout::PersistentStore: removed %s", key);
-            return;
+            return true;
         }
         const auto container = settings.CreateContainer(name, ApplicationDataCreateDisposition::Always);
         const auto values = container.Values();
@@ -76,8 +76,10 @@ void PersistentStore::SetEnvironmentValue(const char *key, const char *json) con
             throw;
         }
         Log::AppendDebug("Partout::PersistentStore: wrote %s", key);
+        return true;
     } catch (...) {
         Log::AppendError("Partout: unable to update tunnel state");
+        return false;
     }
 }
 }

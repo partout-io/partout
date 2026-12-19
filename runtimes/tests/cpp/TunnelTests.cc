@@ -31,13 +31,18 @@ public:
     std::shared_ptr<std::map<std::string, std::string>> values =
         std::make_shared<std::map<std::string, std::string>>();
 
-    std::optional<Partout::TunnelEnvironmentReader> Environment(const std::string &id) const override {
-        return Partout::TunnelEnvironmentReader([values = values, id](const std::string &key)
-            -> std::optional<std::string> {
-            const auto it = values->find(id + "." + key);
-            if (it == values->end()) return std::nullopt;
-            return it->second;
-        });
+    std::optional<Partout::TunnelEnvironment> Environment(const std::string &id) const override {
+        return Partout::TunnelEnvironment(
+            [values = values, id](const std::string &key) -> std::optional<std::string> {
+                const auto it = values->find(id + "." + key);
+                if (it == values->end()) return std::nullopt;
+                return it->second;
+            },
+            [values = values, id](const std::string &key) {
+                values->erase(id + "." + key);
+                return true;
+            }
+        );
     }
 
     void Save(const Partout::Models::TaggedProfile &profile) override {
@@ -122,20 +127,25 @@ int main() {
     tunnel.Fetch();
     assert(tunnel.AllEnvironments().size() == 2);
     assert(!tunnel.Environment("missing"));
-    const auto reader = tunnel.Environment(first.id);
-    assert(reader && !reader->EnvironmentData("dataCount"));
+    const auto environment = tunnel.Environment(first.id);
+    assert(environment && !environment->EnvironmentData("dataCount"));
     const auto key = TunnelEnvironmentKeys::OpenVPN::ServerConfiguration;
-    assert(!reader->EnvironmentValue(key));
+    assert(!environment->EnvironmentValue(key));
     (*native->values)["first.OpenVPN.serverConfiguration"] = R"({"mtu":1400})";
-    const auto configuration = reader->EnvironmentValue(key);
+    const auto configuration = environment->EnvironmentValue(key);
     assert(configuration && configuration->mtu == 1400);
+    (*native->values)["second.OpenVPN.serverConfiguration"] = "null";
+    assert(environment->RemoveEnvironmentValue(key));
+    assert(!environment->EnvironmentData(key.name));
+    assert(environment->RemoveEnvironmentValue(key.name));
+    assert(tunnel.Environment(second.id)->EnvironmentData(key.name) == "null");
     (*native->values)["first.dataCount"] = R"({"received":3,"sent":4})";
-    const auto count = reader->EnvironmentValue<Models::DataCount>("dataCount");
+    const auto count = environment->EnvironmentValue<Models::DataCount>("dataCount");
     assert(count && count->received == 3 && count->sent == 4);
     assert(!tunnel.Environment(second.id)->EnvironmentData("dataCount"));
     (*native->values)["first.dataCount"] = "null";
-    assert(reader->EnvironmentData("dataCount") == "null");
-    assert(!reader->EnvironmentValue<Models::DataCount>("dataCount"));
+    assert(environment->EnvironmentData("dataCount") == "null");
+    assert(!environment->EnvironmentValue<Models::DataCount>("dataCount"));
     native->SetStatus(first.id, Models::TunnelStatus::active);
     Throws([&] {
         tunnel.Save(first);
