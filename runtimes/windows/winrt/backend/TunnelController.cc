@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
+#include "LoopbackSignal.h"
 #include "TunnelController.h"
 #include "NetworkSettings.h"
 #include <windows.h>
@@ -12,12 +13,43 @@
 #include <mutex>
 #include <utility>
 
+namespace {
+constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
+constexpr char LoopbackMarker = 'P';
+// Keep this low, 5 seconds already triggers Windows suspension.
+constexpr auto LoopbackInterval = std::chrono::seconds(2);
+
+void SendMarker(winrt::Windows::Networking::Vpn::VpnChannel const &channel, char marker) {
+    const auto packet = channel.GetVpnSendPacketBuffer();
+    try {
+        const auto buffer = packet.Buffer();
+        buffer.Length(1);
+        buffer.data()[0] = marker;
+        channel.AppendVpnSendPacketBuffer(packet);
+    } catch (...) {
+        // Best effort to return the unused buffer before ownership transfers.
+        try {
+            packet.Buffer().Length(0);
+            channel.AppendVpnSendPacketBuffer(packet);
+            channel.FlushVpnSendPacketBuffers();
+        } catch (...) {}
+        throw;
+    }
+    channel.FlushVpnSendPacketBuffers();
+}
+
+} // namespace
+
 using namespace winrt;
-using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
 
 namespace Partout {
+
+bool TunnelController::IsMarker(VpnPacketBuffer const &packet) {
+    const auto buffer = packet.Buffer();
+    return buffer.Length() == 1 && static_cast<char>(buffer.data()[0]) == LoopbackMarker;
+}
 
 TunnelController::TunnelController(
     VpnChannel const &channel,
@@ -43,24 +75,18 @@ TunnelController::~TunnelController() {
 }
 
 void TunnelController::AssociateTransport() {
-    // The channel requires an associated transport. All LINK traffic stays
-    // on independent sockets, including the initial handshake and rebinds.
-    Sockets::DatagramSocket idle;
+    auto signal = std::make_shared<LoopbackSignal>(LoopbackMarker);
+    Sockets::DatagramSocket transport;
     try {
-        state_.channel.AssociateTransport(idle, nullptr);
-        // TEST-NET-1 avoids DNS and any dependency on a real server.
-        const auto connect = idle.ConnectAsync(HostName{L"192.0.2.1"}, L"9");
-        if (connect.wait_for(TunnelController::TransportSetupTimeout) == AsyncStatus::Started) {
-            connect.Cancel();
-            throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
-        }
-        connect.GetResults();
+        state_.channel.AssociateTransport(transport, nullptr);
+        LoopbackSignal::Connect(signal, transport, TransportSetupTimeout);
     } catch (...) {
-        idle.Close();
+        transport.Close();
         throw;
     }
-    idle_transport_ = idle;
-    Log::AppendDebug("Partout::TunnelController: idle UDP transport ready");
+    signal_ = std::move(signal);
+    signal_transport_ = transport;
+    Log::AppendDebug("Partout::TunnelController: loopback transport ready");
 }
 
 std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
@@ -68,15 +94,24 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
     if (!started_ || !started_->load()) {
         auto started = std::make_shared<std::atomic_bool>(true);
         const NetworkSettings settings{info_json, controller_options_};
-        if (!idle_transport_) AssociateTransport();
+        if (!signal_transport_) AssociateTransport();
         // Windows requires null for an absent address family, not an empty view.
         state_.channel.StartWithMainTransport(
             settings.IPv4().Size() ? settings.IPv4().GetView() : nullptr,
             settings.IPv6().Size() ? settings.IPv6().GetView() : nullptr, VpnInterfaceId{nullptr},
             settings.Routes(), settings.Domains(), settings.MTU(), settings.MaxFrame(), false,
-            idle_transport_
+            signal_transport_
         );
         started_ = std::move(started);
+        try {
+            LoopbackSignal::Start(signal_, [channel = state_.channel](char marker) {
+                SendMarker(channel, marker);
+            }, LoopbackInterval);
+        } catch (...) {
+            Log::AppendError("Partout::TunnelController: loopback timer creation failed: HRESULT=0x%08x",
+                static_cast<unsigned int>(to_hresult().value)
+            );
+        }
         Log::AppendInfo("Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
@@ -94,6 +129,7 @@ void TunnelController::LogSnapshot(const char *json) const noexcept {
 
 void TunnelController::Cancel(const char *code) noexcept {
     if (on_cancel_(code)) return;
+    if (signal_) signal_->Stop();
     state_.SetTun(nullptr);
     if (!started_ || !started_->load()) return;
     // Stop can reenter Disconnect, which joins the daemon actor running this
@@ -116,6 +152,7 @@ void TunnelController::Cancel(const char *code) noexcept {
 }
 
 void TunnelController::Close() noexcept {
+    if (signal_) signal_->Stop();
     state_.SetTun(nullptr);
     if (started_ && started_->exchange(false)) {
         try {
@@ -128,9 +165,10 @@ void TunnelController::Close() noexcept {
     }
     // Release setup resources even if channel startup failed.
     try {
-        if (idle_transport_) idle_transport_.Close();
+        if (signal_transport_) signal_transport_.Close();
     } catch (...) {}
-    idle_transport_ = nullptr;
+    signal_transport_ = nullptr;
+    signal_.reset();
 }
 
 void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {

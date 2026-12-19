@@ -37,35 +37,6 @@ void WriteValue(const Partout::PersistentStore &store, const char *key, const T 
 }
 }
 
-namespace {
-
-// Independent Winsock reads do not activate the VPN background task. Keep one
-// activation alive until the session drains its sockets or Windows cancels it.
-struct SessionDeferral final {
-    const ULONGLONG started = GetTickCount64();
-    winrt::Windows::ApplicationModel::Background::BackgroundTaskDeferral deferral;
-    std::atomic_bool completed{false};
-
-    explicit SessionDeferral(
-        winrt::Windows::ApplicationModel::Background::IBackgroundTaskInstance const &task
-    ) : deferral(task.GetDeferral()) {}
-
-    ~SessionDeferral() {
-        Complete();
-    }
-
-    void Complete() noexcept {
-        if (completed.exchange(true)) return;
-        try {
-            deferral.Complete();
-        } catch (...) {
-            Partout::Log::AppendError("VPN background task completion failed");
-        }
-    }
-};
-
-} // namespace
-
 using namespace winrt;
 using namespace winrt::Windows::Networking::Vpn;
 
@@ -88,7 +59,6 @@ struct VpnChannelRuntime::Impl {
     std::string environment_prefix;
     std::atomic_bool canceled{false};
     bool daemon_started = false;
-    std::shared_ptr<SessionDeferral> background_task;
 
     // Packet callbacks borrow the controller only while holding this gate.
     // Stop waits for those borrows before destroying native state.
@@ -136,39 +106,6 @@ VpnChannelRuntime::VpnChannelRuntime(
 
 VpnChannelRuntime::~VpnChannelRuntime() = default;
 
-void VpnChannelRuntime::RetainBackgroundTask(
-    Windows::ApplicationModel::Background::IBackgroundTaskInstance const &task
-) noexcept try {
-    const auto needs_task = [this] {
-        return impl_->controller && (!impl_->background_task || impl_->background_task->completed.load());
-    };
-    {
-        std::lock_guard lock(impl_->controller_mutex);
-        if (!needs_task()) return;
-    }
-    // Neither task registration nor completion may run under the callback gate.
-    auto active = std::make_shared<SessionDeferral>(task);
-    task.Canceled([weak = std::weak_ptr<SessionDeferral>{active}](auto const &, auto reason) {
-        if (const auto pending = weak.lock()) {
-            const auto now = GetTickCount64();
-            pending->Complete();
-            Log::AppendInfo(
-                "VPN task canceled: reason=%d tick=%llu age_ms=%llu",
-                static_cast<int>(reason), now, now - pending->started
-            );
-        }
-    });
-    const auto started = active->started;
-    {
-        std::lock_guard lock(impl_->controller_mutex);
-        if (!needs_task()) return;
-        impl_->background_task.swap(active);
-    }
-    Log::AppendInfo("VPN task retained: tick=%llu", started);
-} catch (...) {
-    Log::AppendError("VPN background task deferral failed: HRESULT=0x%08x", static_cast<unsigned int>(to_hresult().value));
-}
-
 void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     impl_->CheckChannel(channel);
     impl_->Start();
@@ -199,8 +136,11 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
                                     VpnPacketBufferList const &decapsulated_packets,
                                     VpnPacketBufferList const &control_packets) try {
     impl_->CheckChannel(channel);
-    // The associated UDP transport is idle. Independent sockets deliver LINK.
-    (void)packet;
+    if (TunnelController::IsMarker(packet)) {
+        Log::AppendDebug("Partout::VpnChannelRuntime: marker decapsulated: tick=%llu", GetTickCount64());
+    } else {
+        Log::AppendError("Partout::VpnChannelRuntime: unexpected packet in Decapsulate");
+    }
     (void)decapsulated_packets;
     (void)control_packets;
 } catch (...) {
@@ -399,11 +339,9 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
         daemon_started = false;
     }
     std::unique_ptr<TunnelController> closing;
-    std::shared_ptr<SessionDeferral> pending;
     {
         std::lock_guard lock(controller_mutex);
         closing = std::move(controller);
-        pending = std::move(background_task);
     }
     // VpnChannel.Stop can reenter the plugin. Never hold the callback gate.
     closing.reset();
