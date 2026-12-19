@@ -41,7 +41,6 @@ void SendMarker(winrt::Windows::Networking::Vpn::VpnChannel const &channel, char
 } // namespace
 
 using namespace winrt;
-using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
 
@@ -77,19 +76,10 @@ TunnelController::~TunnelController() {
 
 void TunnelController::AssociateTransport() {
     auto signal = std::make_shared<LoopbackSignal>(LoopbackMarker);
-    const auto port = signal->Bind();
     Sockets::DatagramSocket transport;
     try {
         state_.channel.AssociateTransport(transport, nullptr);
-        const auto connect = transport.ConnectAsync(HostName{L"127.0.0.1"}, to_hstring(port));
-        if (connect.wait_for(TransportSetupTimeout) == AsyncStatus::Started) {
-            connect.Cancel();
-            throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
-        }
-        connect.GetResults();
-        const auto peer = std::stoul(transport.Information().LocalPort().c_str());
-        if (!peer || peer > UINT16_MAX) throw hresult_invalid_argument();
-        signal->Connect(static_cast<uint16_t>(peer));
+        LoopbackSignal::Connect(signal, transport, TransportSetupTimeout);
     } catch (...) {
         transport.Close();
         throw;

@@ -21,7 +21,6 @@ void LoopbackMarkers() {
     using namespace std::chrono_literals;
     constexpr char TestMarker = '\xA5';
     auto signal = std::make_shared<Partout::LoopbackSignal>(TestMarker);
-    const auto port = signal->Bind();
     winrt::Windows::Networking::Sockets::DatagramSocket receiver;
     struct Markers final {
         std::mutex mutex;
@@ -36,26 +35,44 @@ void LoopbackMarkers() {
         ++markers->count;
         markers->changed.notify_one();
     });
-    receiver.ConnectAsync(winrt::Windows::Networking::HostName{L"127.0.0.1"}, winrt::to_hstring(port)).get();
-    signal->Connect(static_cast<uint16_t>(std::stoul(receiver.Information().LocalPort().c_str())));
+    Partout::LoopbackSignal::Connect(signal, receiver, 5s);
     // Stand in for VpnChannel's send path with the connected WinRT socket.
-    Partout::LoopbackSignal::Start(signal, [receiver](char marker) {
-        winrt::Windows::Storage::Streams::DataWriter writer{receiver.OutputStream()};
+    const auto sendMarker = [](const auto &socket, char marker) {
+        winrt::Windows::Storage::Streams::DataWriter writer{socket.OutputStream()};
         writer.WriteByte(marker);
         const auto written = writer.StoreAsync().get();
         assert(written == 1);
         writer.DetachStream();
+    };
+    const auto expectQuiet = [&](unsigned count) {
+        std::unique_lock lock(markers->mutex);
+        assert(!markers->changed.wait_for(lock, 300ms, [&] { return markers->count != count; }));
+    };
+
+    // A bound peer must filter both the marker and the sender before echoing.
+    winrt::Windows::Networking::Sockets::DatagramSocket other;
+    other.MessageReceived([](auto const &, auto const &) { assert(false); });
+    const auto info = receiver.Information();
+    other.ConnectAsync(info.RemoteAddress(), info.RemotePort()).get();
+    Partout::LoopbackSignal::Start(signal, [](char) {}, 2s);
+    sendMarker(receiver, 'X');
+    sendMarker(other, TestMarker);
+    expectQuiet(0);
+    other.Close();
+    signal->Stop();
+
+    Partout::LoopbackSignal::Start(signal, [receiver, sendMarker](char marker) {
+        sendMarker(receiver, marker);
     }, 100ms);
+    unsigned stopped;
     {
         std::unique_lock lock(markers->mutex);
         assert(markers->changed.wait_for(lock, 2s, [&] { return markers->count >= 2; }));
+        stopped = markers->count;
     }
     signal->Stop();
-    {
-        std::unique_lock lock(markers->mutex);
-        const auto stopped = markers->count;
-        assert(!markers->changed.wait_for(lock, 300ms, [&] { return markers->count != stopped; }));
-    }
+    sendMarker(receiver, TestMarker);
+    expectQuiet(stopped);
     receiver.Close();
 }
 
