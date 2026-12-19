@@ -147,7 +147,9 @@ winrt::Windows::Networking::Vpn::VpnPlugInProfile Find(const winrt::Windows::Net
     return nullptr;
 }
 
-std::optional<Partout::Models::TunnelSnapshotEnvironment> Environment(const winrt::Windows::Networking::Vpn::VpnPlugInProfile &profile) {
+std::optional<Partout::Models::TunnelSnapshotEnvironment> ReadInterfaceEnvironment(
+    const winrt::Windows::Networking::Vpn::VpnPlugInProfile &profile
+) {
     // VpnManagementAgent has no counters. Resolve only this VPN's interface;
     // never substitute physical-adapter or machine-wide traffic.
     MIB_IF_ROW2 row{};
@@ -287,7 +289,7 @@ std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() {
             info.isEnabled = info.status.value != Models::TunnelStatus::inactive;
             if (info.status.value == Models::TunnelStatus::active) {
                 info.environment = PersistentStore::ReadSnapshotEnvironment(owned.id);
-                if (!info.environment) info.environment = Environment(profile);
+                if (!info.environment) info.environment = ReadInterfaceEnvironment(profile);
             }
             result.push_back(std::move(info));
         }
