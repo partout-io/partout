@@ -20,7 +20,8 @@
 namespace {
 void LoopbackMarkers() {
     using namespace std::chrono_literals;
-    auto signal = std::make_shared<Partout::LoopbackSignal>();
+    constexpr char TestMarker = '\xA5';
+    auto signal = std::make_shared<Partout::LoopbackSignal>(TestMarker);
     const auto port = signal->Bind();
     winrt::Windows::Networking::Sockets::DatagramSocket receiver;
     auto received = std::make_shared<std::promise<void>>();
@@ -30,7 +31,7 @@ void LoopbackMarkers() {
     auto count = std::make_shared<std::atomic_uint>(0);
     receiver.MessageReceived([received, second, count](auto const &, auto const &args) {
         const auto reader = args.GetDataReader();
-        assert(reader.UnconsumedBufferLength() == 1 && reader.ReadByte() == 'P');
+        assert(reader.UnconsumedBufferLength() == 1 && static_cast<char>(reader.ReadByte()) == TestMarker);
         const auto index = count->fetch_add(1);
         if (index == 0) received->set_value();
         if (index == 1) second->set_value();
@@ -38,7 +39,7 @@ void LoopbackMarkers() {
     receiver.ConnectAsync(winrt::Windows::Networking::HostName{L"127.0.0.1"}, winrt::to_hstring(port)).get();
     signal->Connect(static_cast<uint16_t>(std::stoul(receiver.Information().LocalPort().c_str())));
     // Stand in for VpnChannel's send path with the connected WinRT socket.
-    Partout::LoopbackSignal::Start(signal, [receiver](uint8_t marker) {
+    Partout::LoopbackSignal::Start(signal, [receiver](char marker) {
         winrt::Windows::Storage::Streams::DataWriter writer{receiver.OutputStream()};
         writer.WriteByte(marker);
         const auto written = writer.StoreAsync().get();

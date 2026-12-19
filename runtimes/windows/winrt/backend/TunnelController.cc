@@ -44,7 +44,7 @@ TunnelController::~TunnelController() {
 }
 
 void TunnelController::AssociateTransport() {
-    auto signal = std::make_shared<LoopbackSignal>();
+    auto signal = std::make_shared<LoopbackSignal>(LoopbackMarker);
     const auto port = signal->Bind();
     Sockets::DatagramSocket transport;
     try {
@@ -82,7 +82,7 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
         );
         started_ = std::move(started);
         try {
-            LoopbackSignal::Start(signal_, [channel = state_.channel](uint8_t marker) {
+            LoopbackSignal::Start(signal_, [channel = state_.channel](char marker) {
                 const auto packet = channel.GetVpnSendPacketBuffer();
                 try {
                     const auto buffer = packet.Buffer();
@@ -99,7 +99,7 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
                     throw;
                 }
                 channel.FlushVpnSendPacketBuffers();
-            });
+            }, LoopbackInterval);
         } catch (...) {
             Log::AppendError("Partout::TunnelController: loopback timer creation failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)

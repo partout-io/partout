@@ -18,7 +18,7 @@ namespace Partout {
 // marker crosses loopback. The independent LINK sockets carry all VPN data.
 class LoopbackSignal final {
 public:
-    LoopbackSignal() {
+    explicit LoopbackSignal(char marker) : marker_(marker) {
         WSADATA data{};
         const auto error = WSAStartup(MAKEWORD(2, 2), &data);
         if (error) throw winrt::hresult_error(HRESULT_FROM_WIN32(error));
@@ -58,8 +58,8 @@ public:
     // Keep callbacks independent of both packet paths and the controller lifetime.
     static void Start(
         const std::shared_ptr<LoopbackSignal> &signal,
-        std::function<void(uint8_t)> transmit,
-        std::chrono::milliseconds interval = std::chrono::seconds(2)
+        std::function<void(char)> transmit,
+        std::chrono::milliseconds interval
     ) {
         std::lock_guard lock(signal->mutex_);
         if (signal->timer_) return;
@@ -89,7 +89,7 @@ public:
 private:
     using Timer = winrt::Windows::System::Threading::ThreadPoolTimer;
 
-    void Exchange(const Timer &source, const std::function<void(uint8_t)> &transmit) {
+    void Exchange(const Timer &source, const std::function<void(char)> &transmit) {
         // A slow framework call must not overlap another exchange or block Stop.
         std::unique_lock exchange(exchange_mutex_, std::try_to_lock);
         if (!exchange) return;
@@ -98,7 +98,7 @@ private:
             if (timer_ != source) return;
         }
         try {
-            transmit('P');
+            transmit(marker_);
         } catch (...) {
             Log::AppendError("Partout::LoopbackSignal: marker send failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(winrt::to_hresult().value)
@@ -124,7 +124,7 @@ private:
             Log::AppendError("Partout::LoopbackSignal: marker receive failed: Winsock=%d", WSAGetLastError());
             return;
         }
-        if (size != 1 || marker[0] != 'P') {
+        if (size != 1 || marker[0] != marker_) {
             Log::AppendError("Partout::LoopbackSignal: unexpected datagram: bytes=%d", size);
             return;
         }
@@ -142,6 +142,7 @@ private:
         throw winrt::hresult_error(HRESULT_FROM_WIN32(error));
     }
 
+    const char marker_;
     SOCKET socket_ = INVALID_SOCKET;
     std::mutex mutex_;
     std::mutex exchange_mutex_;
