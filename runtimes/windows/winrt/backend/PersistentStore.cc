@@ -12,6 +12,10 @@ namespace {
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
+
+winrt::hstring ContainerName(const std::string &id) {
+    return winrt::to_hstring("Partout." + id);
+}
 }
 
 namespace Partout {
@@ -23,7 +27,7 @@ std::optional<std::string> PersistentStore::ReadEnvironmentValue(
     if (id.empty() || key.empty()) return std::nullopt;
     try {
         const auto containers = LocalSettings().Containers();
-        const auto name = winrt::to_hstring(id);
+        const auto name = ContainerName(id);
         if (!containers.HasKey(name)) return std::nullopt;
         const auto values = containers.Lookup(name).Values();
         const auto field = winrt::to_hstring(key);
@@ -38,7 +42,7 @@ void PersistentStore::Clear(const std::string &id) noexcept {
     if (id.empty()) return;
     try {
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(id);
+        const auto name = ContainerName(id);
         if (!settings.Containers().HasKey(name)) return;
         settings.DeleteContainer(name);
         Log::AppendDebug("Partout::PersistentStore: cleared environment for %s", Log::Sensitive(id.c_str()));
@@ -48,11 +52,11 @@ void PersistentStore::Clear(const std::string &id) noexcept {
 }
 
 void PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
-    if (!key || !*key) return;
+    if (id_.empty() || !key || !*key) return;
     try {
         using winrt::Windows::Storage::ApplicationDataCreateDisposition;
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(id_);
+        const auto name = ContainerName(id_);
         const auto field = winrt::to_hstring(key);
         if (!json) {
             const auto containers = settings.Containers();
