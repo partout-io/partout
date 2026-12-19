@@ -4,6 +4,8 @@
 
 #pragma once
 #include <partout/Json.h>
+#include <partout/models/TunnelSnapshotEnvironment.h>
+#include <partout/models/TunnelStatus.h>
 #include <functional>
 #include <optional>
 #include <string>
@@ -12,6 +14,10 @@
 namespace Partout {
 class TunnelEnvironmentReader final {
 public:
+    static constexpr char ConnectionStatusKey[] = "connectionStatus";
+    static constexpr char DataCountKey[] = "dataCount";
+    static constexpr char LastErrorCodeKey[] = "lastErrorCode";
+
     using Read = std::function<std::optional<std::string>(const std::string &)>;
 
     explicit TunnelEnvironmentReader(Read read) : read_(std::move(read)) {}
@@ -35,6 +41,29 @@ public:
         } catch (...) {
             return std::nullopt;
         }
+    }
+
+    std::optional<Models::TunnelSnapshotEnvironment> SnapshotEnvironment(const Models::TunnelStatus &status) const {
+        const auto connection = EnvironmentValue<Models::ConnectionStatus>(ConnectionStatusKey);
+        const auto count = EnvironmentValue<Models::DataCount>(DataCountKey);
+        const auto error = EnvironmentValue<std::string>(LastErrorCodeKey);
+        if (!connection && !count && !error) return std::nullopt;
+        // A retained error may be the only remaining value after shutdown.
+        Models::TunnelSnapshotEnvironment environment{};
+        if (connection) {
+            environment.connectionStatus = *connection;
+        } else {
+            using Status = Models::ConnectionStatus;
+            switch (status.value) {
+                case Models::TunnelStatus::active: environment.connectionStatus.value = Status::connected; break;
+                case Models::TunnelStatus::activating: environment.connectionStatus.value = Status::connecting; break;
+                case Models::TunnelStatus::deactivating: environment.connectionStatus.value = Status::disconnecting; break;
+                default: environment.connectionStatus.value = Status::disconnected; break;
+            }
+        }
+        if (count) environment.dataCount = *count;
+        environment.lastErrorCode = error;
+        return environment;
     }
 
 private:

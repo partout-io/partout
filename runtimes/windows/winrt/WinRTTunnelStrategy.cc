@@ -287,9 +287,9 @@ std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() {
                     continue;
             }
             info.isEnabled = info.status.value != Models::TunnelStatus::inactive;
-            if (info.status.value == Models::TunnelStatus::active) {
-                info.environment = PersistentStore::ReadSnapshotEnvironment(owned.id);
-                if (!info.environment) info.environment = ReadInterfaceEnvironment(profile);
+            info.environment = PersistentStore::ReadSnapshotEnvironment(owned.id, info.status);
+            if (!info.environment && info.status.value == Models::TunnelStatus::active) {
+                info.environment = ReadInterfaceEnvironment(profile);
             }
             result.push_back(std::move(info));
         }

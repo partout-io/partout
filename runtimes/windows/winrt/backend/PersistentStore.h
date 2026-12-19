@@ -4,6 +4,7 @@
 
 #pragma once
 #include <partout/models/TunnelSnapshotEnvironment.h>
+#include <partout/models/TunnelStatus.h>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -23,7 +24,9 @@ public:
     static std::optional<std::string> ReadEnvironmentValue(
         const std::string &id, const std::string &key
     ) noexcept;
-    static std::optional<Models::TunnelSnapshotEnvironment> ReadSnapshotEnvironment(const std::string &id) noexcept;
+    static std::optional<Models::TunnelSnapshotEnvironment> ReadSnapshotEnvironment(
+        const std::string &id, const Models::TunnelStatus &status
+    ) noexcept;
 
 private:
     std::string id_;

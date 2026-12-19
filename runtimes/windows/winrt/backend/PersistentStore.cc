@@ -5,16 +5,13 @@
 #include "PersistentStore.h"
 #include <partout/Log.h>
 #include <partout/Json.h>
+#include <partout/tunnel/TunnelEnvironmentReader.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
 #include <limits>
 #include <utility>
 
 namespace {
-constexpr char ConnectionStatusKey[] = "connectionStatus";
-constexpr char DataCountKey[] = "dataCount";
-constexpr char LastErrorCodeKey[] = "lastErrorCode";
-
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
@@ -24,17 +21,6 @@ std::optional<std::string> ReadJson(const Values &values, const std::string &key
     const auto field = winrt::to_hstring(key);
     if (!values.HasKey(field)) return std::nullopt;
     return winrt::to_string(winrt::unbox_value<winrt::hstring>(values.Lookup(field)));
-}
-
-template<typename T, typename Values>
-std::optional<T> ReadValue(const Values &values, const char *key) noexcept {
-    try {
-        const std::optional<std::string> json = ReadJson(values, key);
-        if (!json) return std::nullopt;
-        return Partout::Json::Parse(*json).Get<T>();
-    } catch (...) {
-        return std::nullopt;
-    }
 }
 
 template<typename T>
@@ -51,22 +37,22 @@ namespace Partout {
 PersistentStore::PersistentStore(std::string id) : id_(std::move(id)) {}
 
 void PersistentStore::SetConnectionStatus(const Models::ConnectionStatus &status) const noexcept {
-    WriteValue(*this, ConnectionStatusKey, status);
+    WriteValue(*this, TunnelEnvironmentReader::ConnectionStatusKey, status);
 }
 
 void PersistentStore::SetDataCount(uint64_t received, uint64_t sent) const noexcept {
     constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
     if (received > Maximum || sent > Maximum) {
-        SetEnvironmentValue(DataCountKey, nullptr);
+        SetEnvironmentValue(TunnelEnvironmentReader::DataCountKey, nullptr);
         return;
     }
     const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
-    WriteValue(*this, DataCountKey, count);
+    WriteValue(*this, TunnelEnvironmentReader::DataCountKey, count);
 }
 
 void PersistentStore::SetLastErrorCode(const char *code) const noexcept {
     if (!code) return;
-    WriteValue(*this, LastErrorCodeKey, code);
+    WriteValue(*this, TunnelEnvironmentReader::LastErrorCodeKey, code);
 }
 
 std::optional<std::string> PersistentStore::ReadEnvironmentValue(
@@ -83,19 +69,18 @@ std::optional<std::string> PersistentStore::ReadEnvironmentValue(
     }
 }
 
-std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEnvironment(const std::string &id) noexcept {
+std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEnvironment(
+    const std::string &id, const Models::TunnelStatus &status
+) noexcept {
     try {
         const auto containers = LocalSettings().Containers();
         const auto name = winrt::to_hstring(id);
         if (!containers.HasKey(name)) return std::nullopt;
         const auto values = containers.Lookup(name).Values();
-        const auto status = ReadValue<Models::ConnectionStatus>(values, ConnectionStatusKey);
-        if (!status) return std::nullopt;
-        Models::TunnelSnapshotEnvironment environment{};
-        environment.connectionStatus = *status;
-        environment.dataCount = ReadValue<Models::DataCount>(values, DataCountKey).value_or(Models::DataCount{});
-        environment.lastErrorCode = ReadValue<std::string>(values, LastErrorCodeKey);
-        return environment;
+        const TunnelEnvironmentReader reader([&values](const std::string &key) {
+            return ReadJson(values, key);
+        });
+        return reader.SnapshotEnvironment(status);
     } catch (...) {
         return std::nullopt;
     }
