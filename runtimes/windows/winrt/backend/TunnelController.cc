@@ -64,7 +64,7 @@ void TunnelController::AssociateTransport() {
     }
     signal_ = std::move(signal);
     signal_transport_ = transport;
-    Log::AppendInfo("VPN loopback transport ready");
+    Log::AppendDebug("Partout::TunnelController: loopback transport ready");
 }
 
 std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
@@ -101,7 +101,9 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
                 channel.FlushVpnSendPacketBuffers();
             });
         } catch (...) {
-            Log::AppendError("VPN loopback timer creation failed");
+            Log::AppendError("Partout::TunnelController: loopback timer creation failed: HRESULT=0x%08x",
+                static_cast<unsigned int>(to_hresult().value)
+            );
         }
         Log::AppendInfo("Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()

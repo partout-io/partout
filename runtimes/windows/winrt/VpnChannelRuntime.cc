@@ -203,9 +203,9 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
     // Drop loopback markers. Independent sockets deliver the actual LINK data.
     const auto buffer = packet.Buffer();
     if (buffer.Length() == 1 && buffer.data()[0] == 'P') {
-        Log::AppendInfo("VPN loopback Decapsulate: tick=%llu", GetTickCount64());
+        Log::AppendDebug("Partout::VpnChannelRuntime: loopback marker decapsulated: tick=%llu", GetTickCount64());
     } else {
-        Log::AppendError("VPN loopback unexpected Decapsulate: bytes=%u", buffer.Length());
+        Log::AppendError("Partout::VpnChannelRuntime: unexpected loopback packet: bytes=%u", buffer.Length());
     }
     (void)decapsulated_packets;
     (void)control_packets;

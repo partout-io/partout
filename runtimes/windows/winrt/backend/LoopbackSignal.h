@@ -80,7 +80,9 @@ public:
         try {
             if (timer) timer.Cancel();
         } catch (...) {
-            Log::AppendError("VPN loopback timer cancellation failed");
+            Log::AppendError("Partout::LoopbackSignal: timer cancellation failed: HRESULT=0x%08x",
+                static_cast<unsigned int>(winrt::to_hresult().value)
+            );
         }
     }
 
@@ -98,41 +100,41 @@ private:
         try {
             transmit('P');
         } catch (...) {
-            Log::AppendError("VPN loopback transmit failed: HRESULT=0x%08x",
+            Log::AppendError("Partout::LoopbackSignal: marker send failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(winrt::to_hresult().value)
             );
             return;
         }
-        Log::AppendInfo("VPN loopback send flushed: tick=%llu", GetTickCount64());
+        Log::AppendDebug("Partout::LoopbackSignal: marker flushed: tick=%llu", GetTickCount64());
 
         // The channel flush can complete before the UDP datagram arrives.
         WSAPOLLFD poll{socket_, POLLRDNORM, 0};
         const auto ready = WSAPoll(&poll, 1, 250);
         if (ready == SOCKET_ERROR) {
-            Log::AppendError("VPN loopback poll failed: WSA=%d", WSAGetLastError());
+            Log::AppendError("Partout::LoopbackSignal: poll failed: Winsock=%d", WSAGetLastError());
             return;
         }
         if (!ready) {
-            Log::AppendError("VPN loopback receive timed out");
+            Log::AppendError("Partout::LoopbackSignal: marker receive timed out");
             return;
         }
         char marker[2]{};
         const auto size = recv(socket_, marker, sizeof(marker), 0);
         if (size == SOCKET_ERROR) {
-            Log::AppendError("VPN loopback receive failed: WSA=%d", WSAGetLastError());
+            Log::AppendError("Partout::LoopbackSignal: marker receive failed: Winsock=%d", WSAGetLastError());
             return;
         }
         if (size != 1 || marker[0] != 'P') {
-            Log::AppendError("VPN loopback unexpected datagram");
+            Log::AppendError("Partout::LoopbackSignal: unexpected datagram: bytes=%d", size);
             return;
         }
         std::lock_guard lock(mutex_);
         if (timer_ != source) return;
         if (send(socket_, marker, 1, 0) != 1) {
-            Log::AppendError("VPN loopback echo failed: WSA=%d", WSAGetLastError());
+            Log::AppendError("Partout::LoopbackSignal: marker echo failed: Winsock=%d", WSAGetLastError());
             return;
         }
-        Log::AppendInfo("VPN loopback echoed: tick=%llu", GetTickCount64());
+        Log::AppendDebug("Partout::LoopbackSignal: marker echoed: tick=%llu", GetTickCount64());
     }
 
     [[noreturn]] static void ThrowSocketError() {
