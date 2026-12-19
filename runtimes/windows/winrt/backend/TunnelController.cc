@@ -16,6 +16,7 @@
 namespace {
 constexpr auto TransportSetupTimeout = std::chrono::seconds(5);
 constexpr char LoopbackMarker = 'P';
+// Keep this low, 5 seconds already triggers Windows suspension.
 constexpr auto LoopbackInterval = std::chrono::seconds(2);
 
 void SendMarker(winrt::Windows::Networking::Vpn::VpnChannel const &channel, char marker) {
