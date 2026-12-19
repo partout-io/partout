@@ -4,56 +4,18 @@
 
 #include "PersistentStore.h"
 #include <partout/Log.h>
-#include <partout/Json.h>
-#include <partout/tunnel/TunnelEnvironmentReader.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
-#include <limits>
 #include <utility>
 
 namespace {
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
-
-template<typename Values>
-std::optional<std::string> ReadJson(const Values &values, const std::string &key) {
-    const auto field = winrt::to_hstring(key);
-    if (!values.HasKey(field)) return std::nullopt;
-    return winrt::to_string(winrt::unbox_value<winrt::hstring>(values.Lookup(field)));
-}
-
-template<typename T>
-void WriteValue(const Partout::PersistentStore &store, const char *key, const T &value) noexcept {
-    try {
-        store.SetEnvironmentValue(key, Partout::Json(value).Encode().c_str());
-    } catch (...) {
-        Partout::Log::AppendError("Partout: unable to encode tunnel state");
-    }
-}
 }
 
 namespace Partout {
 PersistentStore::PersistentStore(std::string id) : id_(std::move(id)) {}
-
-void PersistentStore::SetConnectionStatus(const Models::ConnectionStatus &status) const noexcept {
-    WriteValue(*this, TunnelEnvironmentReader::ConnectionStatusKey, status);
-}
-
-void PersistentStore::SetDataCount(uint64_t received, uint64_t sent) const noexcept {
-    constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
-    if (received > Maximum || sent > Maximum) {
-        SetEnvironmentValue(TunnelEnvironmentReader::DataCountKey, nullptr);
-        return;
-    }
-    const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
-    WriteValue(*this, TunnelEnvironmentReader::DataCountKey, count);
-}
-
-void PersistentStore::SetLastErrorCode(const char *code) const noexcept {
-    if (!code) return;
-    WriteValue(*this, TunnelEnvironmentReader::LastErrorCodeKey, code);
-}
 
 std::optional<std::string> PersistentStore::ReadEnvironmentValue(
     const std::string &id, const std::string &key
@@ -63,24 +25,10 @@ std::optional<std::string> PersistentStore::ReadEnvironmentValue(
         const auto containers = LocalSettings().Containers();
         const auto name = winrt::to_hstring(id);
         if (!containers.HasKey(name)) return std::nullopt;
-        return ReadJson(containers.Lookup(name).Values(), key);
-    } catch (...) {
-        return std::nullopt;
-    }
-}
-
-std::optional<Models::TunnelSnapshotEnvironment> PersistentStore::ReadSnapshotEnvironment(
-    const std::string &id, const Models::TunnelStatus &status
-) noexcept {
-    try {
-        const auto containers = LocalSettings().Containers();
-        const auto name = winrt::to_hstring(id);
-        if (!containers.HasKey(name)) return std::nullopt;
         const auto values = containers.Lookup(name).Values();
-        const TunnelEnvironmentReader reader([&values](const std::string &key) {
-            return ReadJson(values, key);
-        });
-        return reader.SnapshotEnvironment(status);
+        const auto field = winrt::to_hstring(key);
+        if (!values.HasKey(field)) return std::nullopt;
+        return winrt::to_string(winrt::unbox_value<winrt::hstring>(values.Lookup(field)));
     } catch (...) {
         return std::nullopt;
     }

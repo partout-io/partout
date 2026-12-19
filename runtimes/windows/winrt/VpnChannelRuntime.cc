@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -15,13 +16,26 @@
 #include <partout/extensions/ProfileExtensions.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
+#include <partout/Json.h>
 #include <partout/Log.h>
 #include "backend/Errors.h"
 #include "backend/PersistentStore.h"
 #include "backend/Platform.h"
 #include "backend/TunnelController.h"
-
 #include <partout/models/ConnectionStatus.h>
+#include <partout/models/DataCount.h>
+#include <partout/tunnel/TunnelEnvironmentReader.h>
+
+namespace {
+template<typename T>
+void WriteValue(const Partout::PersistentStore &store, const char *key, const T &value) noexcept {
+    try {
+        store.SetEnvironmentValue(key, Partout::Json(value).Encode().c_str());
+    } catch (...) {
+        Partout::Log::AppendError("Partout: unable to encode tunnel state");
+    }
+}
+}
 
 using namespace winrt;
 using namespace winrt::Windows::Networking::Vpn;
@@ -255,14 +269,23 @@ void VpnChannelRuntime::Impl::Start() {
             const auto parsed = Models::TryReadStringEnum<Models::ConnectionStatus>(status);
             if (!parsed) return;
             auto &runtime = *static_cast<Impl *>(ctx);
-            runtime.controller->Store().SetConnectionStatus(*parsed);
+            WriteValue(runtime.controller->Store(), TunnelEnvironmentReader::ConnectionStatusKey, *parsed);
             runtime.OnConnectionStatus(*parsed);
         };
         bindings.events.set_data_count = [](void *ctx, uint64_t received, uint64_t sent) noexcept {
-            static_cast<Impl *>(ctx)->controller->Store().SetDataCount(received, sent);
+            const auto &store = static_cast<Impl *>(ctx)->controller->Store();
+            constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+            if (received > Maximum || sent > Maximum) {
+                store.SetEnvironmentValue(TunnelEnvironmentReader::DataCountKey, nullptr);
+                return;
+            }
+            const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
+            WriteValue(store, TunnelEnvironmentReader::DataCountKey, count);
         };
         bindings.events.set_last_error_code = [](void *ctx, const char *code) noexcept {
-            static_cast<Impl *>(ctx)->controller->Store().SetLastErrorCode(code);
+            if (!code) return;
+            const auto &store = static_cast<Impl *>(ctx)->controller->Store();
+            WriteValue(store, TunnelEnvironmentReader::LastErrorCodeKey, code);
         };
         bindings.events.remove = [](void *ctx, const char *key) noexcept {
             static_cast<Impl *>(ctx)->controller->Store().SetEnvironmentValue(key, nullptr);
