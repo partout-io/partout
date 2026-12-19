@@ -11,9 +11,31 @@ struct __pp_socket_struct {
     pp_socket_fd fd;
     bool unconnected;
     bool dual_stack;
+    ADDRESS_FAMILY outbound_family;
     pp_fd handle;
     long event_mask;
 };
+
+/* A dual-stack socket can be pinned for just one family. The other family
+ * would use normal routing, which may lead straight back into the tunnel.
+ * Snapshot once at open. A path change replaces the core-owned UDP socket. */
+static inline bool local_outbound_family(SOCKET fd, ADDRESS_FAMILY *family) {
+    DWORD ipv4 = 0, ipv6 = 0;
+    int size = sizeof(ipv6);
+    if (getsockopt(fd, IPPROTO_IPV6, IPV6_UNICAST_IF, (char *)&ipv6, &size) == SOCKET_ERROR)
+        return false;
+    size = sizeof(ipv4);
+    if (getsockopt(fd, IPPROTO_IP, IP_UNICAST_IF, (char *)&ipv4, &size) == SOCKET_ERROR) {
+        /* IPv4 may be disabled system-wide. Keep a pinned IPv6 path usable. */
+        if (!ipv6) return false;
+        *family = AF_INET6;
+        return true;
+    }
+    /* A configurator that pins neither family leaves routing unrestricted. */
+    if (ipv4 && !ipv6) *family = AF_INET;
+    if (ipv6 && !ipv4) *family = AF_INET6;
+    return true;
+}
 
 typedef int os_socklen_t;
 

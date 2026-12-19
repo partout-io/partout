@@ -194,6 +194,9 @@ pub fn build(b: *std.Build) void {
     if (target.result.os.tag != .windows) {
         test_module.addIncludePath(b.path("runtimes/include"));
         addCSourceFiles(test_module, &.{"runtimes/posix/platform.c"});
+    } else {
+        test_module.linkSystemLibrary("iphlpapi", .{});
+        addCSourceFiles(test_module, &.{"tests/c/socket_windows.c"});
     }
     test_module.addImport("source", test_source_module);
 
