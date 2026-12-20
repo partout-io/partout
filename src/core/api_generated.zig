@@ -2934,6 +2934,7 @@ pub const PartoutErrorCode = enum {
     openVPN,
     wireGuard,
     authentication,
+    conflict,
     crypto,
     decoding,
     dnsFailure,
@@ -2970,6 +2971,7 @@ pub const PartoutErrorCode = enum {
         if (std.mem.eql(u8, raw_value, "openVPN")) return .openVPN;
         if (std.mem.eql(u8, raw_value, "wireGuard")) return .wireGuard;
         if (std.mem.eql(u8, raw_value, "authentication")) return .authentication;
+        if (std.mem.eql(u8, raw_value, "conflict")) return .conflict;
         if (std.mem.eql(u8, raw_value, "crypto")) return .crypto;
         if (std.mem.eql(u8, raw_value, "decoding")) return .decoding;
         if (std.mem.eql(u8, raw_value, "dnsFailure")) return .dnsFailure;
@@ -3004,6 +3006,7 @@ pub const PartoutErrorCode = enum {
             .openVPN => "openVPN",
             .wireGuard => "wireGuard",
             .authentication => "authentication",
+            .conflict => "conflict",
             .crypto => "crypto",
             .decoding => "decoding",
             .dnsFailure => "dnsFailure",

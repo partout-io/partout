@@ -35,6 +35,7 @@ struct  PartoutErrorCode final
         openVPN,
         wireGuard,
         authentication,
+        conflict,
         crypto,
         decoding,
         dnsFailure,

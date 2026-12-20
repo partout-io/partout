@@ -44,6 +44,9 @@ int main() try {
     assert(pair && pair->code.value == Code::openVPN && pair->subCode == "tlsFailure");
     assert(!Error::ParseCode("openVPN."));
     assert(!Error::ParseCode("futureError"));
+    const auto conflict = Error::ParseCode("conflict");
+    assert(conflict && conflict->code.value == Code::conflict && !conflict->subCode);
+    assert(Error::FromPair(*conflict).Code().ToString() == "conflict");
     assert(Error::ParseCode("openVPN.futureSubcode")->subCode == "futureSubcode");
     for (const auto *invalid : {"{", "{}", R"({"code":42})", R"({"payload":null})"}) {
         try {

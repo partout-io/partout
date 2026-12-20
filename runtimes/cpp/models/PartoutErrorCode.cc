@@ -71,6 +71,7 @@ std::string PartoutErrorCode::ToString() const {
         case PartoutErrorCode::openVPN: return "openVPN";
         case PartoutErrorCode::wireGuard: return "wireGuard";
         case PartoutErrorCode::authentication: return "authentication";
+        case PartoutErrorCode::conflict: return "conflict";
         case PartoutErrorCode::crypto: return "crypto";
         case PartoutErrorCode::decoding: return "decoding";
         case PartoutErrorCode::dnsFailure: return "dnsFailure";
@@ -105,6 +106,7 @@ PartoutErrorCode PartoutErrorCode::FromString(const std::string& token) {
     if (token == "openVPN") return { PartoutErrorCode::openVPN };
     if (token == "wireGuard") return { PartoutErrorCode::wireGuard };
     if (token == "authentication") return { PartoutErrorCode::authentication };
+    if (token == "conflict") return { PartoutErrorCode::conflict };
     if (token == "crypto") return { PartoutErrorCode::crypto };
     if (token == "decoding") return { PartoutErrorCode::decoding };
     if (token == "dnsFailure") return { PartoutErrorCode::dnsFailure };
@@ -151,6 +153,9 @@ void to_json(nlohmann::json& j, const PartoutErrorCode& o)
         break;
     case PartoutErrorCode::ePartoutErrorCode::authentication:
         ::Partout::JsonCodec::Write(j, "authentication");
+        break;
+    case PartoutErrorCode::ePartoutErrorCode::conflict:
+        ::Partout::JsonCodec::Write(j, "conflict");
         break;
     case PartoutErrorCode::ePartoutErrorCode::crypto:
         ::Partout::JsonCodec::Write(j, "crypto");
@@ -247,6 +252,9 @@ void from_json(const nlohmann::json& j, PartoutErrorCode& o)
     }
     else if(s == "authentication") {
         parsed.value = PartoutErrorCode::ePartoutErrorCode::authentication;
+    }
+    else if(s == "conflict") {
+        parsed.value = PartoutErrorCode::ePartoutErrorCode::conflict;
     }
     else if(s == "crypto") {
         parsed.value = PartoutErrorCode::ePartoutErrorCode::crypto;
