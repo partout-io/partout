@@ -220,23 +220,10 @@ std::optional<std::string> WinRTTunnelStrategy::DecodeId(const winrt::hstring &x
         const XmlDocument document;
         document.LoadXml(xml, settings);
         const auto root = document.DocumentElement();
-        if (!root || root.TagName() != L"PartoutProfile" || root.GetAttribute(L"version") != L"1")
-            return std::nullopt;
-        std::wstring json;
-        bool has_connection_details = false;
-        for (const auto &node : root.ChildNodes()) {
-            if (node.NodeType() == NodeType::TextNode || node.NodeType() == NodeType::DataSectionNode) {
-                json += node.InnerText();
-            } else if (node.NodeType() == NodeType::ElementNode &&
-                       node.NodeName() == L"ConnectionDetails" && !has_connection_details) {
-                has_connection_details = true;
-            } else {
-                return std::nullopt;
-            }
-        }
-        const auto decoded = Models::TaggedProfile::FromJson(Json::Parse(winrt::to_string(json)));
-        if (decoded.id.empty()) return std::nullopt;
-        return decoded.id;
+        if (!root || root.TagName() != L"PartoutProfile") return std::nullopt;
+        const auto id = winrt::to_string(root.GetAttribute(L"id"));
+        if (id.empty()) return std::nullopt;
+        return id;
     } catch (...) {
         // Unrecognized configuration is not ours to modify. Never log payloads.
         return std::nullopt;
@@ -336,19 +323,6 @@ void WinRTTunnelStrategy::Save(const Models::TaggedProfile &profile) {
             if (NamesEqual(owned.profile.ProfileName(), name)) existing = owned.profile;
             else previous_names.push_back(owned.profile);
         }
-        using namespace winrt::Windows::Data::Xml::Dom;
-        const XmlDocument document;
-        auto root = document.CreateElement(L"PartoutProfile");
-        root.SetAttribute(L"version", L"1");
-        try {
-            root.InnerText(winrt::to_hstring(profile.ToJson().Encode()));
-        } catch (const Json::Error &) {
-            throw PartoutError({Models::PartoutErrorCode::encoding}, {}, std::current_exception());
-        }
-        document.AppendChild(root);
-        const auto xml = document.GetXml();
-        if (xml.size() > 1024 * 1024)
-            throw PartoutError({Models::PartoutErrorCode::invalidValue});
         // Windows identifies updates by entry name. Never update another entry
         // just because its display name matches this profile.
         for (const auto &other : Await(agent.GetProfilesAsync())) {
@@ -365,14 +339,16 @@ void WinRTTunnelStrategy::Save(const Models::TaggedProfile &profile) {
         target.ServerUris().Clear();
         // Required by Windows; Partout obtains actual endpoints from the profile.
         target.ServerUris().Append(Uri(winrt::to_hstring(server_uri_)));
-        target.CustomConfiguration(xml);
         target.RememberCredentials(false);
         // Despite its name, true makes the entry visible in Windows VPN Settings.
         target.RequireVpnClientAppUI(true);
-        // Add the replacement first: if Windows rejects the name/configuration,
-        // the old disconnected registration remains available.
+        const winrt::Windows::Data::Xml::Dom::XmlDocument document;
+        const auto root = document.CreateElement(L"PartoutProfile");
+        root.SetAttribute(L"id", winrt::to_hstring(profile.id));
+        document.AppendChild(root);
+        target.CustomConfiguration(document.GetXml());
         Check("Save VPN profile", existing ? Await(agent.UpdateProfileFromObjectAsync(target))
-                       : Await(agent.AddProfileFromObjectAsync(target)));
+                                          : Await(agent.AddProfileFromObjectAsync(target)));
         for (const auto &previous : previous_names) {
             Check("Remove renamed VPN profile", Await(agent.DeleteProfileAsync(previous)));
         }
@@ -417,10 +393,15 @@ void WinRTTunnelStrategy::Disconnect(const std::string &id) {
 
 void WinRTTunnelStrategy::Remove(const std::string &id) {
     WithAgent(canceled_, [&](const auto &agent) {
-        const auto profile = Find(agent, id);
-        if (profile) {
-            if (profile.ConnectionStatus() != VpnManagementConnectionStatus::Disconnected)
+        // A failed rename can leave multiple registrations for one ID.
+        std::vector<VpnPlugInProfile> matches;
+        for (const auto &owned : OwnedProfiles(agent)) {
+            if (owned.id != id) continue;
+            if (owned.profile.ConnectionStatus() != VpnManagementConnectionStatus::Disconnected)
                 throw PartoutError({Models::PartoutErrorCode::invalidValue});
+            matches.push_back(owned.profile);
+        }
+        for (const auto &profile : matches) {
             Check("Delete VPN profile", Await(agent.DeleteProfileAsync(profile)));
         }
         PersistentStore(environment_prefix_, id).Clear();

@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/winrt/WinRTTunnelStrategy.h>
-#include <winrt/Windows.Data.Xml.Dom.h>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -85,27 +84,17 @@ void TestInterfaceEnvironment() {
 }
 
 void TestDecodeId() {
-    Partout::Models::TaggedProfile profile{};
-    profile.id = "stable-id";
-    profile.name = "Office & Home";
-    using namespace winrt::Windows::Data::Xml::Dom;
-    const XmlDocument document;
-    const auto root = document.CreateElement(L"PartoutProfile");
-    root.SetAttribute(L"version", L"1");
-    root.InnerText(winrt::to_hstring(profile.ToJson().Encode()));
-    document.AppendChild(root);
-    assert(Partout::WinRTTunnelStrategy::DecodeId(document.GetXml()) == profile.id);
-    profile.name = "Renamed";
-    root.InnerText(winrt::to_hstring(profile.ToJson().Encode()));
-    const auto details = document.CreateElement(L"ConnectionDetails");
-    details.InnerText(L"Windows metadata is not profile JSON");
-    root.AppendChild(details);
-    assert(Partout::WinRTTunnelStrategy::DecodeId(document.GetXml()) == profile.id);
-    root.SetAttribute(L"version", L"2");
-    assert(!Partout::WinRTTunnelStrategy::DecodeId(document.GetXml()));
-    assert(!Partout::WinRTTunnelStrategy::DecodeId(L"malformed"));
-    assert(!Partout::WinRTTunnelStrategy::DecodeId(L"<PartoutProfile version='1'>{}</PartoutProfile>"));
-    assert(!Partout::WinRTTunnelStrategy::DecodeId(L"<!DOCTYPE x [<!ENTITY a 'secret'>]><PartoutProfile version='1'>&a;</PartoutProfile>"));
+    using Partout::WinRTTunnelStrategy;
+    assert(WinRTTunnelStrategy::DecodeId(L"<PartoutProfile id='stable-id'/>") == "stable-id");
+    assert(WinRTTunnelStrategy::DecodeId(
+        L"<PartoutProfile id='a&amp;b'><Metadata id='ignored'/>text</PartoutProfile>"
+    ) == "a&b");
+    assert(!WinRTTunnelStrategy::DecodeId(L"malformed"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile/>"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile id=''/>"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<Other id='x'/>"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile><Metadata id='x'/></PartoutProfile>"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<!DOCTYPE x><PartoutProfile id='x'/>"));
 }
 }
 
