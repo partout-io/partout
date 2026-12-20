@@ -92,6 +92,8 @@ void TestDecodeId() {
     assert(!WinRTTunnelStrategy::DecodeId(L"malformed"));
     assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile/>"));
     assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile id=''/>"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile id='   '/>"));
+    assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile id='broken>"));
     assert(!WinRTTunnelStrategy::DecodeId(L"<Other id='x'/>"));
     assert(!WinRTTunnelStrategy::DecodeId(L"<PartoutProfile><Metadata id='x'/></PartoutProfile>"));
     assert(!WinRTTunnelStrategy::DecodeId(L"<!DOCTYPE x><PartoutProfile id='x'/>"));

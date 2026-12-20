@@ -28,6 +28,10 @@
 #include <thread>
 
 namespace {
+bool IsValidProfileId(const std::string &id) {
+    return id.find_first_not_of(" \t\r\n") != std::string::npos;
+}
+
 thread_local const std::atomic_bool *cancellation = nullptr;
 struct Apartment {
     Apartment() {
@@ -222,7 +226,7 @@ std::optional<std::string> WinRTTunnelStrategy::DecodeId(const winrt::hstring &x
         const auto root = document.DocumentElement();
         if (!root || root.TagName() != L"PartoutProfile") return std::nullopt;
         const auto id = winrt::to_string(root.GetAttribute(L"id"));
-        if (id.empty()) return std::nullopt;
+        if (!IsValidProfileId(id)) return std::nullopt;
         return id;
     } catch (...) {
         // Unrecognized configuration is not ours to modify. Never log payloads.
@@ -307,7 +311,7 @@ std::map<std::string, PartoutError> WinRTTunnelStrategy::ObservationErrors() con
 }
 
 void WinRTTunnelStrategy::Save(const Models::TaggedProfile &profile) {
-    if (profile.id.empty()) throw PartoutError({Models::PartoutErrorCode::invalidField});
+    if (!IsValidProfileId(profile.id)) throw PartoutError({Models::PartoutErrorCode::invalidField});
     if (profile.name.empty()) throw PartoutError({Models::PartoutErrorCode::invalidField});
     WithAgent(canceled_, [&](const auto &agent) {
         const auto name = winrt::to_hstring(profile.name);
@@ -329,9 +333,11 @@ void WinRTTunnelStrategy::Save(const Models::TaggedProfile &profile) {
             if (!NamesEqual(other.ProfileName(), name))
                 continue;
             const auto plugin = other.try_as<VpnPlugInProfile>();
-            if (!plugin || plugin.VpnPluginPackageFamilyName() != family ||
-                DecodeId(plugin.CustomConfiguration()) != profile.id)
-                throw PartoutError({Models::PartoutErrorCode::invalidField});
+            if (!plugin || plugin.VpnPluginPackageFamilyName() != family)
+                throw PartoutError({Models::PartoutErrorCode::conflict});
+            const auto id = DecodeId(plugin.CustomConfiguration());
+            if (!id) throw PartoutError({Models::PartoutErrorCode::decoding});
+            if (*id != profile.id) throw PartoutError({Models::PartoutErrorCode::conflict});
         }
         auto target = existing ? existing : VpnPlugInProfile{};
         target.ProfileName(name);

@@ -12,6 +12,8 @@ public enum PartoutErrorCode: String, Sendable, Codable, CaseIterable {
     case wireGuard = "wireGuard"
     /** Authentication failure. */
     case authentication = "authentication"
+    /** The requested change conflicts with an existing resource or its current state. */
+    case conflict = "conflict"
     /** Crypto error. */
     case crypto = "crypto"
     /** Decoding error. */
@@ -26,9 +28,9 @@ public enum PartoutErrorCode: String, Sendable, Codable, CaseIterable {
     case incompatibleModules = "incompatibleModules"
     /** A module is incomplete (`userInfo` is the incomplete ``ModuleBuilder`` ID). */
     case incompleteModule = "incompleteModule"
-    /** Invalid field. */
+    /** A required field is missing or a field failed validation. */
     case invalidField = "invalidField"
-    /** Invalid value. */
+    /** A value or state is invalid for the requested operation. */
     case invalidValue = "invalidValue"
     /** I/O failure. */
     case ioFailure = "ioFailure"
