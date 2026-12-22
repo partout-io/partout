@@ -31,6 +31,8 @@ public:
     PARTOUT_RUNTIME_API std::optional<TunnelEnvironment> Environment(const std::string &id) const override;
 
 private:
+    void WillRemove(const std::string &id) override;
+
     bool HandlesLiveSaves() const override {
         return true;
     }

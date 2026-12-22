@@ -414,9 +414,13 @@ void WinRTTunnelStrategy::Save(const Models::TaggedProfile &profile) try {
     throw WinRT::FromCurrentException();
 }
 
-void WinRTTunnelStrategy::Remove(const std::string &id) try {
+void WinRTTunnelStrategy::WillRemove(const std::string &id) {
     CheckCancellation(impl_->cancelled);
     impl_->view.Remove(id);
+}
+
+void WinRTTunnelStrategy::Remove(const std::string &id) try {
+    WillRemove(id);
     impl_->Synchronize(id);
 } catch (...) {
     throw WinRT::FromCurrentException();
@@ -459,8 +463,6 @@ std::map<std::string, PartoutError> WinRTTunnelStrategy::ObservationErrors() con
 
 std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() try {
     CheckCancellation(impl_->cancelled);
-    // Record committed deletions before native observation or disconnection can fail.
-    for (const auto &id : pending_removals_) impl_->view.Remove(id);
     const Session session(impl_->cancelled);
     std::vector<Models::TunnelSnapshot> snapshots;
     std::map<std::string, PartoutError> errors;

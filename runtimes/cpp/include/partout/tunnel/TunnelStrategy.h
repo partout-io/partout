@@ -10,7 +10,6 @@
 #include "TunnelEnvironment.h"
 #include <map>
 #include <memory>
-#include <set>
 #include <stdexcept>
 
 namespace Partout {
@@ -49,10 +48,10 @@ public:
 
     virtual void Cancel() noexcept {}
 
-protected:
-    // Tunnel owns the queue. Live strategies must not retry saves for these IDs.
+private:
     friend class Tunnel;
-    std::set<std::string> pending_removals_;
+    // Record a committed deletion before observation. Native removal waits for disconnection.
+    virtual void WillRemove(const std::string &) {}
 };
 
 }
