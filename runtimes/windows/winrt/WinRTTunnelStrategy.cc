@@ -205,6 +205,7 @@ public:
                 if (auto decoded = coder_.decode(item.plugin.CustomConfiguration()))
                     item.id = std::move(decoded->id);
             }
+            // Registrations without a recognized ID still reserve their Windows VPN name.
             entries.push_back(std::move(item));
         }
         return entries;
