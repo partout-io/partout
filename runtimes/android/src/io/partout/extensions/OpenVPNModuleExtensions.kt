@@ -19,7 +19,7 @@ val OpenVPNModule.isInteractive: Boolean
 
 val OpenVPNModule.requiresCredentials: Boolean
     get() = configuration?.authUserPass == true &&
-        (credentials?.isEmpty ?: true)
+        credentials?.username.isNullOrEmpty()
 
 val OpenVPNCredentials.isEmpty: Boolean
     get() = username.isEmpty() && password.isEmpty()

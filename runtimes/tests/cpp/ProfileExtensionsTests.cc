@@ -78,13 +78,27 @@ int main() {
     Profile::PrepareInteractive(profile, prompt);
     assert(prompts == 1);
     auto &saved = std::get<Models::TaggedModuleOpenVpn>(profile.modules.front()).value;
+    auto partial = profile.modules.front();
+    auto &login = std::get<Models::TaggedModuleOpenVpn>(partial).value;
+    login.credentials->password.clear();
+    assert(Module::PrepareInteractive(partial, prompt) == partial);
+    assert(prompts == 1);
+    login.credentials->username.clear();
+    login.credentials->password = "saved-password";
+    const auto recovered = Module::PrepareInteractive(partial, prompt);
+    assert(prompts == 2);
+    assert(std::get<Models::TaggedModuleOpenVpn>(recovered).value.credentials->username == "entered-user");
+    login.configuration->authUserPass = false;
+    assert(Module::PrepareInteractive(partial, prompt) == partial);
+    assert(prompts == 2);
+
     saved.requiresInteractiveCredentials = true;
     Profile::PrepareInteractive(profile, prompt);
-    assert(prompts == 2);
+    assert(prompts == 3);
     saved.requiresInteractiveCredentials = false;
     saved.configuration->staticChallenge = true;
     Profile::PrepareInteractive(profile, prompt);
-    assert(prompts == 3);
+    assert(prompts == 4);
 
     expects_otp = true;
     saved.credentials->otpMethod.value = Method::append;

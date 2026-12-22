@@ -22,10 +22,10 @@ Models::TaggedModule Partout::Module::PrepareInteractive(
     auto &module = openvpn->value;
     const auto &configuration = module.configuration;
     const auto &saved = module.credentials;
-    const bool missing = !saved || (saved->username.empty() && saved->password.empty());
+    const bool missing_username = !saved || saved->username.empty();
     const bool interactive = module.requiresInteractiveCredentials.value_or(false) ||
         (configuration && (configuration->staticChallenge.value_or(false) ||
-            (configuration->authUserPass.value_or(false) && missing)));
+            (configuration->authUserPass.value_or(false) && missing_username)));
     if (!interactive) return prepared;
 
     const auto method = saved ? saved->otpMethod.value : Method::none;
