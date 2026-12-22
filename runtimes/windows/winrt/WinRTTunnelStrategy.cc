@@ -6,12 +6,12 @@
 #include <ws2ipdef.h>
 #include <netioapi.h>
 #include <partout/winrt/WinRTTunnelStrategy.h>
-#include <partout/winrt/ProfileConfiguration.h>
 #include "backend/Errors.h"
 #include "backend/PersistentStore.h"
 #include <appmodel.h>
 #include <roapi.h>
 #include <iphlpapi.h>
+#include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Networking.Vpn.h>
 #include <atomic>
 #include <winrt/Windows.Foundation.h>
@@ -19,13 +19,45 @@
 #include <winrt/Windows.Security.Credentials.h>
 #include <chrono>
 #include <limits>
-#include <set>
 #include <thread>
 
 namespace {
 namespace Vpn = winrt::Windows::Networking::Vpn;
 using Status = Vpn::VpnManagementConnectionStatus;
 using Code = Partout::Models::PartoutErrorCode;
+using Coder = Partout::WinRTTunnelStrategy::Coder;
+// A missing profile requests deletion. Release profile data as soon as the write succeeds.
+using PendingProfiles = std::map<std::string, std::optional<Partout::Models::TaggedProfile>>;
+
+constexpr wchar_t RootElementName[] = L"PartoutProfile";
+constexpr wchar_t IdFieldName[] = L"id";
+namespace Xml = winrt::Windows::Data::Xml::Dom;
+
+winrt::hstring EncodeId(const Partout::Models::TaggedProfile &profile) {
+    const Xml::XmlDocument xml;
+    const auto element = xml.CreateElement(RootElementName);
+    element.SetAttribute(IdFieldName, winrt::to_hstring(profile.id));
+    xml.AppendChild(element);
+    return xml.GetXml();
+}
+
+std::optional<Partout::Models::TaggedProfile> DecodeId(const winrt::hstring &configuration) try {
+    if (configuration.empty() || configuration.size() > 1024 * 1024) return {};
+    const Xml::XmlLoadSettings options;
+    options.ProhibitDtd(true);
+    options.ResolveExternals(false);
+    options.MaxElementDepth(8);
+    const Xml::XmlDocument xml;
+    xml.LoadXml(configuration, options);
+    const auto element = xml.DocumentElement();
+    if (!element || element.TagName() != RootElementName) return {};
+    Partout::Models::TaggedProfile profile{};
+    profile.id = winrt::to_string(element.GetAttribute(IdFieldName));
+    if (profile.id.find_first_not_of(" \t\r\n") == std::string::npos) return {};
+    return profile;
+} catch (const winrt::hresult_error &) {
+    return {};
+}
 
 void CheckCancellation(const std::atomic_bool &cancelled) {
     if (cancelled) throw Partout::PartoutError({Code::operationCancelled});
@@ -158,7 +190,8 @@ struct Registration final {
 // Keep all WinRT objects on the calling worker and within its apartment.
 class Session final {
 public:
-    explicit Session(const std::atomic_bool &cancelled) : cancelled_(cancelled) {}
+    Session(const std::atomic_bool &cancelled, const Coder &coder)
+        : cancelled_(cancelled), coder_(coder) {}
 
     std::vector<Registration> List() const {
         const auto profiles = Run(cancelled_, [&] {
@@ -169,7 +202,8 @@ public:
             CheckCancellation(cancelled_);
             Registration item{profile.ProfileName(), {}, profile.try_as<Vpn::VpnPlugInProfile>()};
             if (item.plugin && item.plugin.VpnPluginPackageFamilyName() == family_) {
-                item.id = Partout::WinRT::ProfileConfiguration::DecodeId(item.plugin.CustomConfiguration());
+                if (auto decoded = coder_.decode(item.plugin.CustomConfiguration()))
+                    item.id = std::move(decoded->id);
             }
             entries.push_back(std::move(item));
         }
@@ -182,16 +216,15 @@ public:
         }));
     }
 
-    void Apply(
-        const std::string &id, const std::optional<winrt::hstring> &name,
-        const std::string &uri, const std::set<std::string> &pending
-    ) {
+    void Apply(const std::string &id, const std::string &uri, const PendingProfiles &pending) {
+        const auto &profile = pending.at(id);
+        const auto name = profile ? winrt::to_hstring(profile->name) : winrt::hstring{};
         bool reassigned = false;
         Vpn::VpnPlugInProfile match{nullptr};
         std::vector<Vpn::VpnPlugInProfile> obsolete;
         if (!registrations_) registrations_ = List();
         for (const auto &entry : *registrations_) {
-            if (name && NamesEqual(*name, entry.name)) {
+            if (profile && NamesEqual(name, entry.name)) {
                 // Source names are unique. A different pending owner is being
                 // renamed or deleted, so its Windows name can be reused.
                 reassigned = entry.id != id;
@@ -206,11 +239,11 @@ public:
             if (old.ConnectionStatus() != Status::Disconnected)
                 throw Partout::PartoutError({Code::invalidValue});
         }
-        if (name) {
+        if (profile) {
             const auto target = match && !reassigned ? match : Vpn::VpnPlugInProfile{};
-            target.ProfileName(*name);
+            target.ProfileName(name);
             target.VpnPluginPackageFamilyName(family_);
-            target.CustomConfiguration(Partout::WinRT::ProfileConfiguration::EncodeId(id));
+            target.CustomConfiguration(coder_.encode(*profile));
             target.RememberCredentials(false);
             target.RequireVpnClientAppUI(true);
             const auto servers = target.ServerUris();
@@ -250,6 +283,7 @@ public:
 
 private:
     const std::atomic_bool &cancelled_;
+    const Coder &coder_;
     Apartment apartment_;
     winrt::hstring family_ = PackageFamily();
     Vpn::VpnManagementAgent agent_;
@@ -258,11 +292,9 @@ private:
 }
 
 namespace Partout::WinRT {
-// Only names and IDs survive a source notification. A pending ID absent
-// from the source denotes an explicit deletion.
 struct ProfileView final {
     std::map<std::string, winrt::hstring> names;
-    std::set<std::string> pending;
+    PendingProfiles pending;
 
     void Prepare(const std::vector<Models::TaggedProfile> &profiles, const std::atomic_bool &cancelled) {
         ProfileView snapshot;
@@ -272,9 +304,9 @@ struct ProfileView final {
             snapshot.Save(profile);
         }
         // Retry explicit deletions unless the snapshot restored the ID.
-        for (const auto &id : pending) {
+        for (const auto &[id, profile] : pending) {
             CheckCancellation(cancelled);
-            if (!names.count(id) && !snapshot.names.count(id)) snapshot.pending.insert(id);
+            if (!profile && !snapshot.names.count(id)) snapshot.pending.emplace(id, std::nullopt);
         }
         *this = std::move(snapshot);
     }
@@ -292,13 +324,13 @@ struct ProfileView final {
             CheckNameOwner(name, other, id == profile.id);
         }
         names[profile.id] = name;
-        pending.insert(profile.id);
+        pending.insert_or_assign(profile.id, profile);
     }
 
     void Remove(const std::string &id) {
         ValidateId(id);
         names.erase(id);
-        pending.insert(id);
+        pending.insert_or_assign(id, std::nullopt);
     }
 
 private:
@@ -312,10 +344,15 @@ private:
 }
 
 namespace Partout {
+WinRTTunnelStrategy::Coder WinRTTunnelStrategy::Coder::Default() {
+    return {EncodeId, DecodeId};
+}
+
 struct WinRTTunnelStrategy::Impl final {
-    Impl(std::string uri, std::string prefix)
-        : server_uri(std::move(uri)), environment_prefix(std::move(prefix)) {
-        if (server_uri.empty() || environment_prefix.empty()) throw PartoutError({Code::invalidValue});
+    Impl(std::string uri, std::string prefix, Coder profile_coder)
+        : server_uri(std::move(uri)), environment_prefix(std::move(prefix)), coder(std::move(profile_coder)) {
+        if (server_uri.empty() || environment_prefix.empty() || !coder.encode || !coder.decode)
+            throw PartoutError({Code::invalidValue});
     }
 
     void Synchronize(const std::optional<std::string> &requested);
@@ -323,6 +360,7 @@ struct WinRTTunnelStrategy::Impl final {
 
     std::string server_uri;
     std::string environment_prefix;
+    Coder coder;
     WinRT::ProfileView view;
     std::atomic_bool cancelled{false};
     std::map<std::string, PartoutError> errors;
@@ -334,15 +372,12 @@ void WinRTTunnelStrategy::Impl::Synchronize(const std::optional<std::string> &re
     std::optional<Session> session;
     std::optional<PartoutError> failure;
     for (auto it = view.pending.begin(); it != view.pending.end();) {
-        const auto &id = *it;
-        const auto found = view.names.find(id);
-        std::optional<winrt::hstring> name;
-        if (found != view.names.end()) name = found->second;
+        const auto &[id, profile] = *it;
         try {
             CheckCancellation(cancelled);
-            if (!session) session.emplace(cancelled);
-            session->Apply(id, name, server_uri, view.pending);
-            if (!name) PersistentStore(environment_prefix, id).Clear();
+            if (!session) session.emplace(cancelled, coder);
+            session->Apply(id, server_uri, view.pending);
+            if (!profile) PersistentStore(environment_prefix, id).Clear();
         } catch (...) {
             const auto error = WinRT::FromCurrentException();
             if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw error;
@@ -360,14 +395,15 @@ void WinRTTunnelStrategy::Impl::SetConnection(const std::string &id, bool connec
     CheckCancellation(cancelled);
     if (id.empty()) throw PartoutError({Code::invalidField});
     if (connect) Synchronize(id);
-    Session(cancelled).SetConnection(id, connect, credentials);
+    Session(cancelled, coder).SetConnection(id, connect, credentials);
     if (!connect) Synchronize(std::nullopt);
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
 
-WinRTTunnelStrategy::WinRTTunnelStrategy(std::string server_uri, std::string environment_prefix)
-    : impl_(std::make_unique<Impl>(std::move(server_uri), std::move(environment_prefix))) {}
+WinRTTunnelStrategy::WinRTTunnelStrategy(
+    std::string server_uri, std::string environment_prefix, Coder coder
+) : impl_(std::make_unique<Impl>(std::move(server_uri), std::move(environment_prefix), std::move(coder))) {}
 
 WinRTTunnelStrategy::~WinRTTunnelStrategy() = default;
 
@@ -449,7 +485,7 @@ std::map<std::string, PartoutError> WinRTTunnelStrategy::ObservationErrors() con
 
 std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() try {
     CheckCancellation(impl_->cancelled);
-    const Session session(impl_->cancelled);
+    const Session session(impl_->cancelled, impl_->coder);
     std::vector<Models::TunnelSnapshot> snapshots;
     std::map<std::string, PartoutError> errors;
     std::map<std::string, size_t> indices;

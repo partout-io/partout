@@ -10,7 +10,9 @@ int main() {
     if (Partout::Runtime::Version().empty()) return 1;
     constexpr char EnvironmentPrefix[] = "RuntimeLinkTests";
     // Construction and cancellation do not alter VPN registrations.
-    Partout::Tunnel tunnel(std::make_unique<Partout::WinRTTunnelStrategy>("https://localhost", EnvironmentPrefix));
+    Partout::Tunnel tunnel(std::make_unique<Partout::WinRTTunnelStrategy>(
+        "https://localhost", EnvironmentPrefix, Partout::WinRTTunnelStrategy::Coder::Default()
+    ));
     tunnel.Cancel();
     try {
         // Resolves runtime methods against the combined shared library.
