@@ -207,25 +207,18 @@ public:
                 throw Partout::PartoutError({Code::invalidValue});
         }
         if (name) {
-            const winrt::Windows::Foundation::Uri endpoint(winrt::to_hstring(uri));
-            const auto xml = Partout::WinRT::ProfileConfiguration::EncodeId(id);
-            if (!match || match.ProfileName() != *name || match.CustomConfiguration() != xml ||
-                match.ServerUris().Size() != 1 || !match.ServerUris().GetAt(0).Equals(endpoint) ||
-                match.RememberCredentials() || !match.RequireVpnClientAppUI()) {
-                if (match && match.ConnectionStatus() != Status::Disconnected)
-                    throw Partout::PartoutError({Code::invalidValue});
-                const auto target = match && !reassigned ? match : Vpn::VpnPlugInProfile{};
-                target.ProfileName(*name);
-                target.VpnPluginPackageFamilyName(family_);
-                target.CustomConfiguration(xml);
-                target.RememberCredentials(false);
-                target.RequireVpnClientAppUI(true);
-                target.ServerUris().Clear();
-                target.ServerUris().Append(endpoint);
-                CheckResult(Run(cancelled_, [&] {
-                    return match ? agent_.UpdateProfileFromObjectAsync(target) : agent_.AddProfileFromObjectAsync(target);
-                }));
-            }
+            const auto target = match && !reassigned ? match : Vpn::VpnPlugInProfile{};
+            target.ProfileName(*name);
+            target.VpnPluginPackageFamilyName(family_);
+            target.CustomConfiguration(Partout::WinRT::ProfileConfiguration::EncodeId(id));
+            target.RememberCredentials(false);
+            target.RequireVpnClientAppUI(true);
+            const auto servers = target.ServerUris();
+            servers.Clear();
+            servers.Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(uri)));
+            CheckResult(Run(cancelled_, [&] {
+                return match ? agent_.UpdateProfileFromObjectAsync(target) : agent_.AddProfileFromObjectAsync(target);
+            }));
         }
         // Windows keys profiles by name. Retire the old name only after the new one exists.
         if (reassigned || !obsolete.empty()) registrations_.reset();
