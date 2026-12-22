@@ -65,6 +65,21 @@ void Tunnel::Validate(
 
 void Tunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
     RequireActive();
+    // The snapshot is committed even if the native synchronization below fails.
+    for (const auto &profile : profiles) pending_removals_.erase(profile.id);
+    if (pending_profile_) {
+        const auto target = std::find_if(profiles.begin(), profiles.end(), [&](const auto &profile) {
+            return profile.id == pending_profile_->id;
+        });
+        if (target == profiles.end()) {
+            pending_profile_.reset();
+            pending_credentials_.reset();
+            connection_requested_ = false;
+            saw_connecting_ = false;
+        } else {
+            pending_profile_ = *target;
+        }
+    }
     strategy_->Prepare(profiles);
 } catch (...) {
     throw PartoutError::FromCurrentException();

@@ -44,6 +44,31 @@ void TestProfileChanges() {
     ExpectError({Code::ioFailure}, [&] { strategy.Save(second); });
 }
 
+void TestSnapshotReload() {
+    Partout::WinRTTunnelStrategy strategy("https://localhost", "tests");
+    Partout::Models::TaggedProfile first{};
+    first.id = "a";
+    first.name = "Office";
+    auto second = first;
+    second.id = "b";
+    second.name = "Home";
+    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first, second}); });
+
+    // A snapshot can swap names even though individual saves would conflict.
+    std::swap(first.name, second.name);
+    ExpectError({Code::conflict}, [&] { strategy.Save(first); });
+    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first, second}); });
+    auto duplicate = second;
+    duplicate.name = "HOME";
+    ExpectError({Code::conflict}, [&] { strategy.Save(duplicate); });
+
+    // Only the explicit deletion should survive an empty snapshot.
+    ExpectError({Code::ioFailure}, [&] { strategy.Remove(first.id); });
+    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({}); });
+    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first}); });
+    strategy.Prepare({});
+}
+
 void TestStrategyValidation() {
     Partout::WinRTTunnelStrategy strategy("https://localhost", "tests");
     Partout::Models::TaggedProfile profile{};
@@ -105,6 +130,7 @@ void TestProfileConfiguration() {
 int main() {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     TestProfileChanges();
+    TestSnapshotReload();
     TestStrategyValidation();
     TestProfileConfiguration();
 }

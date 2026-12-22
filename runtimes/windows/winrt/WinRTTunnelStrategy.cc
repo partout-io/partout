@@ -145,10 +145,8 @@ std::optional<Partout::Models::TunnelSnapshotEnvironment> InterfaceEnvironment(c
     return result;
 }
 
-bool CheckNameOwner(const winrt::hstring &name, const winrt::hstring &existing, bool same_profile) {
-    if (!NamesEqual(name, existing)) return false;
-    if (!same_profile) throw Partout::PartoutError({Code::conflict});
-    return true;
+void CheckNameOwner(const winrt::hstring &name, const winrt::hstring &existing, bool same_profile) {
+    if (!same_profile && NamesEqual(name, existing)) throw Partout::PartoutError({Code::conflict});
 }
 
 struct Registration final {
@@ -184,18 +182,25 @@ public:
         }));
     }
 
-    void Apply(const std::string &id, const std::optional<winrt::hstring> &name, const std::string &uri) {
+    void Apply(
+        const std::string &id, const std::optional<winrt::hstring> &name,
+        const std::string &uri, const std::set<std::string> &pending
+    ) {
+        bool reassigned = false;
         Vpn::VpnPlugInProfile match{nullptr};
         std::vector<Vpn::VpnPlugInProfile> obsolete;
-        // A batch has unique IDs and names. Reload only when retiring a name
-        // that another source profile may need later in this batch.
         if (!registrations_) registrations_ = List();
         for (const auto &entry : *registrations_) {
-            const bool same_profile = entry.id == id;
-            const bool same_name = name && CheckNameOwner(*name, entry.name, same_profile);
-            if (!same_profile) continue;
-            if (same_name) match = entry.plugin;
-            else obsolete.push_back(entry.plugin);
+            if (name && NamesEqual(*name, entry.name)) {
+                // Source names are unique. A different pending owner is being
+                // renamed or deleted, so its Windows name can be reused.
+                reassigned = entry.id != id;
+                if (reassigned && (!entry.id || !pending.count(*entry.id)))
+                    throw Partout::PartoutError({Code::conflict});
+                match = entry.plugin;
+            } else if (entry.id == id) {
+                obsolete.push_back(entry.plugin);
+            }
         }
         for (const auto &old : obsolete) {
             if (old.ConnectionStatus() != Status::Disconnected)
@@ -209,7 +214,7 @@ public:
                 match.RememberCredentials() || !match.RequireVpnClientAppUI()) {
                 if (match && match.ConnectionStatus() != Status::Disconnected)
                     throw Partout::PartoutError({Code::invalidValue});
-                const auto target = match ? match : Vpn::VpnPlugInProfile{};
+                const auto target = match && !reassigned ? match : Vpn::VpnPlugInProfile{};
                 target.ProfileName(*name);
                 target.VpnPluginPackageFamilyName(family_);
                 target.CustomConfiguration(xml);
@@ -223,7 +228,7 @@ public:
             }
         }
         // Windows keys profiles by name. Retire the old name only after the new one exists.
-        if (!obsolete.empty()) registrations_.reset();
+        if (reassigned || !obsolete.empty()) registrations_.reset();
         for (const auto &old : obsolete) Delete(old);
     }
 
@@ -271,6 +276,11 @@ public:
             CheckCancellation(cancelled);
             snapshot.Save(profile);
         }
+        // Retry explicit deletions unless the snapshot restored the ID.
+        for (const auto &id : pending_) {
+            CheckCancellation(cancelled);
+            if (!names_.count(id) && !snapshot.names_.count(id)) snapshot.pending_.insert(id);
+        }
         *this = std::move(snapshot);
     }
 
@@ -305,7 +315,7 @@ public:
             std::optional<winrt::hstring> name;
             if (found != names_.end()) name = found->second;
             try {
-                apply(id, name);
+                apply(id, name, pending_);
             } catch (...) {
                 const auto error = FromCurrentException();
                 if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw error;
@@ -350,10 +360,10 @@ struct WinRTTunnelStrategy::Impl final {
 
 void WinRTTunnelStrategy::Impl::Synchronize(const std::optional<std::string> &requested) {
     std::optional<Session> session;
-    view.Synchronize(requested, [&](const auto &id, const auto &name) {
+    view.Synchronize(requested, [&](const auto &id, const auto &name, const auto &pending) {
         CheckCancellation(cancelled);
         if (!session) session.emplace(cancelled);
-        session->Apply(id, name, server_uri);
+        session->Apply(id, name, server_uri, pending);
         if (!name) PersistentStore(environment_prefix, id).Clear();
     });
 }

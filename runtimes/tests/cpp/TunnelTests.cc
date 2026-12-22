@@ -15,6 +15,8 @@ public:
     std::map<std::string, Partout::PartoutError> errors;
     std::optional<Partout::TunnelCredentials> credentials;
     std::vector<std::string> connections;
+    std::vector<std::string> removals;
+    std::string last_saved_name;
     unsigned saves = 0;
     bool canceled = false;
     std::exception_ptr failure;
@@ -47,6 +49,7 @@ public:
 
     void Save(const Partout::Models::TaggedProfile &profile) override {
         ++saves;
+        last_saved_name = profile.name;
         Partout::Models::TunnelSnapshot snapshot{};
         snapshot.id = profile.id;
         snapshot.status.value = Partout::Models::TunnelStatus::inactive;
@@ -75,6 +78,7 @@ public:
     }
 
     void Remove(const std::string &id) override {
+        removals.push_back(id);
         snapshots.erase(std::remove_if(snapshots.begin(), snapshots.end(), [&](const auto &snapshot) {
             return snapshot.id == id;
         }), snapshots.end());
@@ -101,6 +105,59 @@ Partout::Models::TaggedProfile Profile(const std::string &id) {
     return profile;
 }
 
+void TestReloadDuringHandover() {
+    using Status = Partout::Models::TunnelStatus;
+    const auto current = Profile("current");
+    auto target = Profile("target");
+    target.name = "Office";
+    for (const bool restored : {false, true}) {
+        auto backend = std::make_unique<Backend>();
+        auto *native = backend.get();
+        Partout::Tunnel tunnel(std::move(backend));
+        tunnel.Save(current);
+        native->SetStatus(current.id, Status::active);
+        tunnel.Connect(target, Partout::TunnelCredentials{"user", "temporary"});
+        assert(tunnel.PendingProfile() == target.id && native->connections.empty());
+
+        auto latest = target;
+        latest.name = "Home";
+        std::vector<Partout::Models::TaggedProfile> snapshot{current};
+        if (restored) snapshot.push_back(latest);
+        tunnel.Prepare(snapshot);
+        const auto saves = native->saves;
+        native->SetStatus(current.id, Status::inactive);
+        tunnel.Advance();
+        if (restored) {
+            assert(native->connections == std::vector<std::string>{target.id});
+            assert(native->last_saved_name == latest.name);
+            assert(native->credentials && native->credentials->password == "temporary");
+        } else {
+            assert(!tunnel.PendingProfile() && native->connections.empty());
+            assert(!native->credentials && native->saves == saves);
+        }
+    }
+}
+
+void TestReloadDuringRemoval() {
+    auto backend = std::make_unique<Backend>();
+    auto *native = backend.get();
+    Partout::Tunnel tunnel(std::move(backend));
+    const auto restored = Profile("restored");
+    const auto deleted = Profile("deleted");
+    for (const auto &profile : {restored, deleted}) {
+        tunnel.Save(profile);
+        native->SetStatus(profile.id, Partout::Models::TunnelStatus::active);
+        tunnel.Remove(profile.id);
+    }
+    assert(native->removals.empty());
+    tunnel.Prepare({restored});
+    native->SetStatus(deleted.id, Partout::Models::TunnelStatus::inactive);
+    tunnel.Advance();
+    assert(native->removals == std::vector<std::string>{deleted.id});
+    const auto snapshots = tunnel.Fetch();
+    assert(snapshots.size() == 1 && snapshots.front().id == restored.id);
+}
+
 void Throws(const std::function<void()> &operation) {
     bool threw = false;
     try {
@@ -115,6 +172,8 @@ void Throws(const std::function<void()> &operation) {
 using namespace Partout;
 
 int main() {
+    TestReloadDuringHandover();
+    TestReloadDuringRemoval();
     auto backend = std::make_unique<Backend>();
     auto *native = backend.get();
     Tunnel tunnel(std::move(backend));
