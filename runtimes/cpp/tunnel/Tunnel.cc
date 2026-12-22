@@ -54,8 +54,21 @@ std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     throw PartoutError::FromCurrentException();
 }
 
+void Tunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
+    RequireActive();
+    strategy_->Prepare(profiles);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
+}
+
 void Tunnel::Save(const Models::TaggedProfile &profile) try {
     RequireActive();
+    if (strategy_->HandlesLiveSaves()) {
+        if (pending_profile_ && pending_profile_->id == profile.id) pending_profile_ = profile;
+        pending_removals_.erase(profile.id);
+        strategy_->Save(profile);
+        return;
+    }
     if (pending_profile_) throw PartoutError({Models::PartoutErrorCode::invalidValue});
     const auto tunnels = Fetch();
     if (const auto errors = ObservationErrors(); errors.count(profile.id))

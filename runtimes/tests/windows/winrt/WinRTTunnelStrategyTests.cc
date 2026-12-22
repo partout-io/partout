@@ -9,6 +9,64 @@
 #include <system_error>
 
 namespace {
+using Code = Partout::Models::PartoutErrorCode;
+
+void ExpectError(Code code, const std::function<void()> &operation) {
+    try {
+        operation();
+        assert(false);
+    } catch (const Partout::PartoutError &error) {
+        assert(error.Code().value == code.value);
+    }
+}
+
+void TestProfileChanges() {
+    // The test runs in an STA. VPN management requires an MTA, so native
+    // writes fail before any Windows VPN registrations can be changed.
+    Partout::WinRTTunnelStrategy strategy("https://localhost", "tests");
+    Partout::Models::TaggedProfile first{};
+    first.id = "a";
+    first.name = "Office";
+    auto second = first;
+    second.id = "b";
+    second.name = "OFFICE";
+    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first}); });
+    ExpectError({Code::conflict}, [&] { strategy.Save(second); });
+
+    // A failed Windows write must still leave the latest persisted name
+    // reserved. Renaming or removing its owner releases the previous name.
+    first.name = "Home";
+    ExpectError({Code::ioFailure}, [&] { strategy.Save(first); });
+    ExpectError({Code::ioFailure}, [&] { strategy.Save(second); });
+    second.name = "HOME";
+    ExpectError({Code::conflict}, [&] { strategy.Save(second); });
+    ExpectError({Code::ioFailure}, [&] { strategy.Remove(first.id); });
+    ExpectError({Code::ioFailure}, [&] { strategy.Save(second); });
+}
+
+void TestStrategyValidation() {
+    Partout::WinRTTunnelStrategy strategy("https://localhost", "tests");
+    Partout::Models::TaggedProfile profile{};
+    profile.id = "a";
+    profile.name = "Office";
+    auto duplicate = profile;
+    duplicate.id = "b";
+    duplicate.name = "office";
+    ExpectError({Code::conflict}, [&] { strategy.Prepare({profile, duplicate}); });
+    strategy.Prepare({});
+    ExpectError({Code::invalidField}, [&] { strategy.Save({}); });
+    ExpectError({Code::invalidField}, [&] { strategy.Remove("  "); });
+    ExpectError({Code::invalidField}, [&] { strategy.Connect(""); });
+    strategy.Cancel();
+    ExpectError({Code::operationCancelled}, [&] { strategy.Prepare({}); });
+    ExpectError({Code::operationCancelled}, [&] { strategy.Save(profile); });
+    ExpectError({Code::operationCancelled}, [&] { strategy.Fetch(); });
+    ExpectError({Code::operationCancelled}, [&] { strategy.Connect(profile.id); });
+    ExpectError({Code::operationCancelled}, [&] { strategy.ConnectWithCredentials(profile.id, {}); });
+    ExpectError({Code::operationCancelled}, [&] { strategy.Disconnect(profile.id); });
+    ExpectError({Code::operationCancelled}, [&] { strategy.Remove(profile.id); });
+}
+
 void TestNamesEqual() {
     assert(Partout::WinRTTunnelStrategy::NamesEqual(L"Office", L"Office"));
     assert(Partout::WinRTTunnelStrategy::NamesEqual(L"Office", L"office"));
@@ -101,7 +159,9 @@ void TestDecodeId() {
 }
 
 int main() {
-    winrt::init_apartment();
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    TestProfileChanges();
+    TestStrategyValidation();
     TestNamesEqual();
     TestReadConnectionStatus();
     TestInterfaceEnvironment();

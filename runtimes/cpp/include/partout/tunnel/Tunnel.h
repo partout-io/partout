@@ -34,6 +34,8 @@ public:
     PARTOUT_RUNTIME_API std::optional<TunnelEnvironment> Environment(const std::string &id) const;
     PARTOUT_RUNTIME_API std::map<std::string, TunnelEnvironment> AllEnvironments() const;
 
+    // Supply the persisted snapshot at startup, then call Save or Remove after each commit.
+    PARTOUT_RUNTIME_API void Prepare(const std::vector<Models::TaggedProfile> &profiles);
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile);
     // Installs the supplied profile after any active connection has stopped.
     PARTOUT_RUNTIME_API void Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials = {});
