@@ -33,10 +33,6 @@ public:
 private:
     void WillRemove(const std::string &id) override;
 
-    bool HandlesLiveSaves() const override {
-        return true;
-    }
-
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

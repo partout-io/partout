@@ -56,11 +56,7 @@ public:
         const auto existing = std::find_if(snapshots.begin(), snapshots.end(), [&](const auto &item) {
             return item.id == profile.id;
         });
-        if (existing == snapshots.end()) {
-            snapshots.push_back(snapshot);
-            return;
-        }
-        *existing = snapshot;
+        if (existing == snapshots.end()) snapshots.push_back(snapshot);
     }
 
     void Connect(const std::string &id) override {
@@ -158,6 +154,21 @@ void TestReloadDuringRemoval() {
     assert(snapshots.size() == 1 && snapshots.front().id == restored.id);
 }
 
+void TestSaveSupersedesRemoval() {
+    auto backend = std::make_unique<Backend>();
+    auto *native = backend.get();
+    Partout::Tunnel tunnel(std::move(backend));
+    const auto profile = Profile("restored");
+    tunnel.Save(profile);
+    native->SetStatus(profile.id, Partout::Models::TunnelStatus::active);
+    tunnel.Remove(profile.id);
+    native->SetStatus(profile.id, Partout::Models::TunnelStatus::inactive);
+    tunnel.Save(profile);
+    tunnel.Advance();
+    assert(native->removals.empty());
+    assert(tunnel.Fetch().size() == 1);
+}
+
 void TestDeferredRemovalRetry() {
     auto backend = std::make_unique<Backend>();
     auto *native = backend.get();
@@ -209,6 +220,7 @@ using namespace Partout;
 int main() {
     TestReloadDuringHandover();
     TestReloadDuringRemoval();
+    TestSaveSupersedesRemoval();
     TestDeferredRemovalRetry();
     auto backend = std::make_unique<Backend>();
     auto *native = backend.get();
@@ -242,9 +254,8 @@ int main() {
     assert(environment->EnvironmentData("dataCount") == "null");
     assert(!environment->EnvironmentValue<Models::DataCount>("dataCount"));
     native->SetStatus(first.id, Models::TunnelStatus::active);
-    Throws([&] {
-        tunnel.Save(first);
-    });
+    tunnel.Save(first);
+    assert(tunnel.Fetch().front().status.value == Models::TunnelStatus::active);
 
     // Handover waits for observed disconnection and never persists login data.
     TunnelCredentials credentials{};
@@ -252,9 +263,11 @@ int main() {
     credentials.password = "one-time";
     tunnel.Connect(second, credentials);
     assert(tunnel.PendingProfile() == second.id);
-    Throws([&] {
-        tunnel.Save(first);
-    });
+    auto updated = second;
+    updated.name = "Renamed";
+    tunnel.Save(updated);
+    tunnel.Save(first);
+    const auto saves = native->saves;
     assert(native->connections.empty());
     tunnel.Advance();
     assert(native->connections.empty());
@@ -262,10 +275,9 @@ int main() {
     tunnel.Advance();
     assert(native->connections == std::vector<std::string>{second.id});
     assert(native->credentials->password == "one-time");
-    assert(native->saves == 4);
-    Throws([&] {
-        tunnel.Save(first);
-    });
+    assert(native->saves == saves + 1 && native->last_saved_name == updated.name);
+    tunnel.Save(first);
+    assert(tunnel.PendingProfile() == second.id);
     native->SetStatus(second.id, Models::TunnelStatus::active);
     tunnel.Advance();
     assert(!tunnel.PendingProfile());
@@ -273,6 +285,7 @@ int main() {
 
     // A third-party strategy cannot leak an untyped exception through Tunnel.
     native->failure = std::make_exception_ptr(std::runtime_error("PRIVATE_SECRET"));
+    tunnel.Save(first);
     try {
         tunnel.Fetch();
         assert(false);
@@ -288,11 +301,9 @@ int main() {
     }
     native->failure = {};
 
-    // An unobservable registration must not be treated as an absent one.
+    // Only connection and removal require observation.
     native->errors.insert_or_assign(first.id, Partout::PartoutError({Partout::Models::PartoutErrorCode::ioFailure}));
-    Throws([&] {
-        tunnel.Save(first);
-    });
+    tunnel.Save(first);
     Throws([&] {
         tunnel.Connect(first);
     });
@@ -302,7 +313,7 @@ int main() {
     const auto cause = std::make_exception_ptr(std::runtime_error("PRIVATE_SECRET"));
     native->errors.insert_or_assign(first.id, PartoutError({Models::PartoutErrorCode::timeout}, {}, cause));
     for (const auto &action : std::vector<std::function<void()>>{
-        [&] { tunnel.Save(first); }, [&] { tunnel.Connect(first); }, [&] { tunnel.Remove(first.id); }
+        [&] { tunnel.Connect(first); }, [&] { tunnel.Remove(first.id); }
     }) {
         try {
             action();

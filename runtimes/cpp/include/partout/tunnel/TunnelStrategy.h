@@ -29,10 +29,8 @@ public:
         for (const auto &profile : profiles) Save(profile);
     }
 
-    virtual bool HandlesLiveSaves() const {
-        return false;
-    }
-
+    // Apply committed changes regardless of connection state. The strategy
+    // decides when the native registration can be updated.
     virtual void Save(const Models::TaggedProfile &profile) = 0;
     virtual void Connect(const std::string &id) = 0;
     virtual void ConnectWithCredentials(const std::string &, const TunnelCredentials &) {

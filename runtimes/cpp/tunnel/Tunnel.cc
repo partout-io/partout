@@ -87,20 +87,8 @@ void Tunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
 
 void Tunnel::Save(const Models::TaggedProfile &profile) try {
     RequireActive();
-    if (strategy_->HandlesLiveSaves()) {
-        if (pending_profile_ && pending_profile_->id == profile.id) pending_profile_ = profile;
-        pending_removals_.erase(profile.id);
-        strategy_->Save(profile);
-        return;
-    }
-    if (pending_profile_) throw PartoutError({Models::PartoutErrorCode::invalidValue});
-    const auto tunnels = Fetch();
-    if (const auto errors = ObservationErrors(); errors.count(profile.id))
-        throw errors.at(profile.id);
-    for (const auto &tunnel : tunnels) {
-        if (tunnel.id == profile.id && (tunnel.isEnabled || tunnel.status.value != Models::TunnelStatus::inactive))
-            throw PartoutError({Models::PartoutErrorCode::invalidValue});
-    }
+    if (pending_profile_ && pending_profile_->id == profile.id) pending_profile_ = profile;
+    pending_removals_.erase(profile.id);
     strategy_->Save(profile);
 } catch (...) {
     throw PartoutError::FromCurrentException();
