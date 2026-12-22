@@ -3,15 +3,15 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/extensions/ModuleExtensions.h>
+#include <partout/tunnel/FakeTunnelStrategy.h>
 #include <partout/tunnel/Tunnel.h>
 #include <cassert>
-#include <algorithm>
 #include <functional>
 
 namespace {
 class Backend final : public Partout::TunnelStrategy {
 public:
-    std::vector<Partout::Models::TunnelSnapshot> snapshots;
+    Partout::FakeTunnelStrategy fake;
     std::map<std::string, Partout::PartoutError> errors;
     std::optional<Partout::TunnelCredentials> credentials;
     std::vector<std::string> connections;
@@ -23,7 +23,7 @@ public:
 
     std::vector<Partout::Models::TunnelSnapshot> Fetch() override {
         if (failure) std::rethrow_exception(failure);
-        return snapshots;
+        return fake.Fetch();
     }
 
     std::map<std::string, Partout::PartoutError> ObservationErrors() const override {
@@ -50,13 +50,7 @@ public:
     void Save(const Partout::Models::TaggedProfile &profile) override {
         ++saves;
         last_saved_name = profile.name;
-        Partout::Models::TunnelSnapshot snapshot{};
-        snapshot.id = profile.id;
-        snapshot.status.value = Partout::Models::TunnelStatus::inactive;
-        const auto existing = std::find_if(snapshots.begin(), snapshots.end(), [&](const auto &item) {
-            return item.id == profile.id;
-        });
-        if (existing == snapshots.end()) snapshots.push_back(snapshot);
+        fake.Save(profile);
     }
 
     void Connect(const std::string &id) override {
@@ -75,9 +69,7 @@ public:
 
     void Remove(const std::string &id) override {
         removals.push_back(id);
-        snapshots.erase(std::remove_if(snapshots.begin(), snapshots.end(), [&](const auto &snapshot) {
-            return snapshot.id == id;
-        }), snapshots.end());
+        fake.Remove(id);
     }
 
     void Cancel() noexcept override {
@@ -85,13 +77,7 @@ public:
     }
 
     void SetStatus(const std::string &id, Partout::Models::TunnelStatus::eTunnelStatus status) {
-        for (auto &snapshot : snapshots) {
-            if (snapshot.id != id) continue;
-            snapshot.status.value = status;
-            snapshot.isEnabled = status != Partout::Models::TunnelStatus::inactive;
-            return;
-        }
-        throw std::runtime_error("Missing test registration");
+        fake.SetStatus(id, status);
     }
 };
 
@@ -99,6 +85,30 @@ Partout::Models::TaggedProfile Profile(const std::string &id) {
     Partout::Models::TaggedProfile profile{};
     profile.id = id;
     return profile;
+}
+
+void TestFakeTunnelStrategy() {
+    using Status = Partout::Models::TunnelStatus;
+    Partout::FakeTunnelStrategy fake;
+    const auto profile = Profile("demo");
+    fake.Save(profile);
+    fake.Connect(profile.id);
+    fake.Save(profile);
+    const auto active = fake.Fetch();
+    assert(active.size() == 1 && active.front().id == profile.id);
+    assert(active.front().isEnabled && active.front().status.value == Status::active);
+    fake.Disconnect(profile.id);
+    const auto inactive = fake.Fetch();
+    assert(!inactive.front().isEnabled && inactive.front().status.value == Status::inactive);
+    fake.Remove(profile.id);
+    fake.Disconnect(profile.id);
+    assert(fake.Fetch().empty());
+    try {
+        fake.Connect(profile.id);
+        assert(false);
+    } catch (const Partout::PartoutError &error) {
+        assert(error.Code().value == Partout::Models::PartoutErrorCode::invalidValue);
+    }
 }
 
 void TestReloadDuringHandover() {
@@ -218,6 +228,7 @@ void Throws(const std::function<void()> &operation) {
 using namespace Partout;
 
 int main() {
+    TestFakeTunnelStrategy();
     TestReloadDuringHandover();
     TestReloadDuringRemoval();
     TestSaveSupersedesRemoval();
@@ -230,7 +241,7 @@ int main() {
     tunnel.Save(first);
     tunnel.Save(second);
     tunnel.Save(first);
-    assert(native->snapshots.size() == 2);
+    assert(native->Fetch().size() == 2);
     tunnel.Fetch();
     assert(tunnel.AllEnvironments().size() == 2);
     assert(!tunnel.Environment("missing"));
@@ -345,12 +356,12 @@ int main() {
     assert(tunnel.PendingProfile() == third.id);
     tunnel.Remove(third.id);
     assert(!tunnel.PendingProfile());
-    assert(native->snapshots.size() == 3);
+    assert(native->Fetch().size() == 3);
     tunnel.Advance();
-    assert(native->snapshots.size() == 3);
+    assert(native->Fetch().size() == 3);
     native->SetStatus(third.id, Models::TunnelStatus::inactive);
     tunnel.Advance();
-    assert(native->snapshots.size() == 2);
+    assert(native->Fetch().size() == 2);
 
     assert(!tunnel.Environment(third.id));
 
@@ -367,6 +378,6 @@ int main() {
     Throws([&] {
         tunnel.Connect(second);
     });
-    assert(native->snapshots.front().status.value == Models::TunnelStatus::activating);
+    assert(native->Fetch().front().status.value == Models::TunnelStatus::activating);
     return 0;
 }
