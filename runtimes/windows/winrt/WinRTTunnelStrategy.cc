@@ -202,7 +202,7 @@ public:
             CheckCancellation(cancelled_);
             Registration item{profile.ProfileName(), {}, profile.try_as<Vpn::VpnPlugInProfile>()};
             if (item.plugin && item.plugin.VpnPluginPackageFamilyName() == family_) {
-                if (auto decoded = coder_.decode(item.plugin.CustomConfiguration()))
+                if (auto decoded = coder_.decode(item.plugin.CustomConfiguration()); decoded && !decoded->id.empty())
                     item.id = std::move(decoded->id);
             }
             // Registrations without a recognized ID still reserve their Windows VPN name.
