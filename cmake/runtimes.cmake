@@ -17,6 +17,7 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
         "${PARTOUT_CPP_ROOT}/PartoutError.cc"
         "${PARTOUT_CPP_ROOT}/extensions/ModuleExtensions.cc"
         "${PARTOUT_CPP_ROOT}/extensions/ProfileExtensions.cc"
+        "${PARTOUT_CPP_ROOT}/tunnel/FakeTunnelStrategy.cc"
         "${PARTOUT_CPP_ROOT}/tunnel/Tunnel.cc")
     add_library(partout-cpp-runtime STATIC ${partout_cpp_sources})
     add_library(Partout::CppRuntime ALIAS partout-cpp-runtime)
@@ -51,6 +52,7 @@ if(PP_BUILD_WINRT)
 
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/SocketPolicy.cc
+        runtimes/windows/winrt/ProfileConfiguration.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Errors.cc

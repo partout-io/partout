@@ -22,6 +22,15 @@ public:
         return {};
     }
 
+    // Check platform constraints before persistence without changing registrations.
+    virtual void Validate(const Models::TaggedProfile &, const std::vector<Models::TaggedProfile> &) const {}
+
+    virtual void Prepare(const std::vector<Models::TaggedProfile> &profiles) {
+        for (const auto &profile : profiles) Save(profile);
+    }
+
+    // Apply committed changes regardless of connection state. The strategy
+    // decides when the native registration can be updated.
     virtual void Save(const Models::TaggedProfile &profile) = 0;
     virtual void Connect(const std::string &id) = 0;
     virtual void ConnectWithCredentials(const std::string &, const TunnelCredentials &) {
@@ -36,6 +45,11 @@ public:
     }
 
     virtual void Cancel() noexcept {}
+
+private:
+    friend class Tunnel;
+    // Record a committed deletion before observation. Native removal waits for disconnection.
+    virtual void WillRemove(const std::string &) {}
 };
 
 }
