@@ -20,10 +20,10 @@ Tunnel::~Tunnel() = default;
 std::vector<Models::TunnelSnapshot> Tunnel::Fetch() try {
     RequireActive();
     auto snapshots = strategy_->Fetch();
-    std::map<std::string, TunnelEnvironmentReader> environments;
+    std::map<std::string, TunnelEnvironment> environments;
     for (const auto &snapshot : snapshots) {
-        if (auto reader = strategy_->Environment(snapshot.id)) {
-            environments.emplace(snapshot.id, std::move(*reader));
+        if (auto environment = strategy_->Environment(snapshot.id)) {
+            environments.emplace(snapshot.id, std::move(*environment));
         }
     }
     environments_ = std::move(environments);
@@ -38,7 +38,7 @@ std::map<std::string, PartoutError> Tunnel::ObservationErrors() const try {
     throw PartoutError::FromCurrentException();
 }
 
-std::optional<TunnelEnvironmentReader> Tunnel::Environment(const std::string &id) const try {
+std::optional<TunnelEnvironment> Tunnel::Environment(const std::string &id) const try {
     RequireActive();
     const auto it = environments_.find(id);
     if (it == environments_.end()) return std::nullopt;
@@ -47,23 +47,48 @@ std::optional<TunnelEnvironmentReader> Tunnel::Environment(const std::string &id
     throw PartoutError::FromCurrentException();
 }
 
-std::map<std::string, TunnelEnvironmentReader> Tunnel::AllEnvironments() const try {
+std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     RequireActive();
     return environments_;
 } catch (...) {
     throw PartoutError::FromCurrentException();
 }
 
+void Tunnel::Validate(
+    const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
+) const try {
+    RequireActive();
+    strategy_->Validate(candidate, profiles);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
+}
+
+void Tunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
+    RequireActive();
+    // The snapshot is committed even if the native synchronization below fails.
+    for (const auto &profile : profiles) pending_removals_.erase(profile.id);
+    if (pending_profile_) {
+        const auto target = std::find_if(profiles.begin(), profiles.end(), [&](const auto &profile) {
+            return profile.id == pending_profile_->id;
+        });
+        if (target == profiles.end()) {
+            pending_profile_.reset();
+            pending_credentials_.reset();
+            connection_requested_ = false;
+            saw_connecting_ = false;
+        } else {
+            pending_profile_ = *target;
+        }
+    }
+    strategy_->Prepare(profiles);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
+}
+
 void Tunnel::Save(const Models::TaggedProfile &profile) try {
     RequireActive();
-    if (pending_profile_) throw PartoutError({Models::PartoutErrorCode::invalidValue});
-    const auto tunnels = Fetch();
-    if (const auto errors = ObservationErrors(); errors.count(profile.id))
-        throw errors.at(profile.id);
-    for (const auto &tunnel : tunnels) {
-        if (tunnel.id == profile.id && (tunnel.isEnabled || tunnel.status.value != Models::TunnelStatus::inactive))
-            throw PartoutError({Models::PartoutErrorCode::invalidValue});
-    }
+    if (pending_profile_ && pending_profile_->id == profile.id) pending_profile_ = profile;
+    pending_removals_.erase(profile.id);
     strategy_->Save(profile);
 } catch (...) {
     throw PartoutError::FromCurrentException();
@@ -103,10 +128,12 @@ void Tunnel::Disconnect(const std::string &id) try {
 }
 
 void Tunnel::Remove(const std::string &id) try {
+    RequireActive();
     if (pending_profile_ && pending_profile_->id == id) {
         pending_profile_.reset();
         pending_credentials_.reset();
     }
+    strategy_->WillRemove(id);
     const auto tunnels = Fetch();
     if (const auto errors = ObservationErrors(); errors.count(id))
         throw errors.at(id);
@@ -137,10 +164,21 @@ std::optional<std::string> Tunnel::PendingProfile() const {
 }
 
 void Tunnel::Advance() try {
-    auto removals = std::move(pending_removals_);
-    pending_removals_.clear();
-    for (const auto &id : removals) Remove(id);
-    if (!pending_profile_) return;
+    // Handover has its own deadline. Retry deferred deletions on idle polls.
+    if (!pending_profile_) {
+        std::optional<PartoutError> failure;
+        const auto removals = pending_removals_;
+        for (const auto &id : removals) {
+            try {
+                Remove(id);
+            } catch (const PartoutError &error) {
+                if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw;
+                if (!failure) failure = error;
+            }
+        }
+        if (failure) throw *failure;
+        return;
+    }
     try {
         const auto tunnels = Fetch();
         const auto errors = ObservationErrors();

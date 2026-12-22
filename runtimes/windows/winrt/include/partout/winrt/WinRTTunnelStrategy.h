@@ -3,58 +3,49 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/PartoutError.h>
-#include <chrono>
-#include <partout/Export.h>
-#include <winsock2.h>
-#include <ws2ipdef.h>
-#include <netioapi.h>
 #include <partout/tunnel/TunnelStrategy.h>
-#include <atomic>
 #include <functional>
-#include <optional>
-#include <string>
-#include <winrt/Windows.Networking.Vpn.h>
+#include <memory>
+#include <winrt/base.h>
 
 namespace Partout {
 class WinRTTunnelStrategy final : public TunnelStrategy {
 public:
-    // Maximum wait for a connect request, including credentials and engine startup.
-    static constexpr auto ConnectRequestTimeout = std::chrono::seconds(120);
-    // Default wait for native management operations, such as enumeration or disconnection.
-    static constexpr auto ManagementOperationTimeout = std::chrono::seconds(60);
-    // Delay between checks for asynchronous completion, cancellation, or timeout.
-    static constexpr auto AsyncPollInterval = std::chrono::milliseconds(20);
+    struct Coder final {
+        // Store only the ID in XML. The plugin resolves it against the external profile store.
+        static PARTOUT_RUNTIME_API Coder Default();
 
-    PARTOUT_RUNTIME_API static std::optional<std::string> DecodeId(const winrt::hstring &xml);
-    PARTOUT_RUNTIME_API static bool NamesEqual(const winrt::hstring &left, const winrt::hstring &right);
-    PARTOUT_RUNTIME_API static std::optional<winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus> ReadConnectionStatus(
-        const std::function<winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus()> &read,
-        std::optional<PartoutError> &error
+        std::function<winrt::hstring(const Models::TaggedProfile &)> encode;
+        // Return nullopt for unknown configurations. Only the profile ID is required.
+        std::function<std::optional<Models::TaggedProfile>(const winrt::hstring &)> decode;
+    };
+
+    PARTOUT_RUNTIME_API WinRTTunnelStrategy(
+        std::string server_uri, std::string environment_prefix, Coder coder
     );
-    PARTOUT_RUNTIME_API static std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const MIB_IF_ROW2 &row);
-
-    // Use the same nonempty environment prefix as VpnChannelRuntime.
-    PARTOUT_RUNTIME_API explicit WinRTTunnelStrategy(
-        const std::string &server_uri,
-        std::string environment_prefix
-    );
-
     PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;
 
-    PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch() override;
-    PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const override;
-    PARTOUT_RUNTIME_API std::optional<TunnelEnvironmentReader> Environment(const std::string &id) const override;
+    // Validate against the committed snapshot before writing to the external store.
+    PARTOUT_RUNTIME_API void Validate(
+        const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
+    ) const override;
+
+    PARTOUT_RUNTIME_API void Prepare(const std::vector<Models::TaggedProfile> &profiles) override;
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile) override;
+    PARTOUT_RUNTIME_API void Remove(const std::string &id) override;
     PARTOUT_RUNTIME_API void Connect(const std::string &id) override;
     PARTOUT_RUNTIME_API void ConnectWithCredentials(const std::string &id, const TunnelCredentials &credentials) override;
     PARTOUT_RUNTIME_API void Disconnect(const std::string &id) override;
-    PARTOUT_RUNTIME_API void Remove(const std::string &id) override;
     PARTOUT_RUNTIME_API void Cancel() noexcept override;
+
+    PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch() override;
+    PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const override;
+    PARTOUT_RUNTIME_API std::optional<TunnelEnvironment> Environment(const std::string &id) const override;
+
 private:
-    std::string server_uri_;
-    std::string environment_prefix_;
-    std::atomic_bool canceled_{false};
-    std::map<std::string, PartoutError> observation_errors_;
+    void WillRemove(const std::string &id) override;
+
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 }

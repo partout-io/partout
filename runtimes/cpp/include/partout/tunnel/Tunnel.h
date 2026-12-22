@@ -30,10 +30,17 @@ public:
     PARTOUT_RUNTIME_API std::vector<Models::TunnelSnapshot> Fetch();
     PARTOUT_RUNTIME_API std::map<std::string, PartoutError> ObservationErrors() const;
 
-    // Readers follow the profiles in the most recent Fetch and read live values.
-    PARTOUT_RUNTIME_API std::optional<TunnelEnvironmentReader> Environment(const std::string &id) const;
-    PARTOUT_RUNTIME_API std::map<std::string, TunnelEnvironmentReader> AllEnvironments() const;
+    // Environments follow the profiles in the most recent Fetch and read live values.
+    PARTOUT_RUNTIME_API std::optional<TunnelEnvironment> Environment(const std::string &id) const;
+    PARTOUT_RUNTIME_API std::map<std::string, TunnelEnvironment> AllEnvironments() const;
 
+    // Validate a proposed change against the committed profiles before writing it.
+    PARTOUT_RUNTIME_API void Validate(
+        const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
+    ) const;
+
+    // Supply the persisted snapshot at startup, then call Save or Remove after each commit.
+    PARTOUT_RUNTIME_API void Prepare(const std::vector<Models::TaggedProfile> &profiles);
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile);
     // Installs the supplied profile after any active connection has stopped.
     PARTOUT_RUNTIME_API void Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials = {});
@@ -52,7 +59,7 @@ private:
     std::unique_ptr<TunnelStrategy> strategy_;
     std::optional<Models::TaggedProfile> pending_profile_;
     std::optional<TunnelCredentials> pending_credentials_;
-    std::map<std::string, TunnelEnvironmentReader> environments_;
+    std::map<std::string, TunnelEnvironment> environments_;
     std::set<std::string> pending_removals_;
     bool connection_requested_ = false;
     bool saw_connecting_ = false;

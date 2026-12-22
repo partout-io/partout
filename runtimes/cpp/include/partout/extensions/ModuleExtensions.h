@@ -5,7 +5,7 @@
 #include <functional>
 #include <partout/Export.h>
 #include <partout/tunnel/TunnelCredentials.h>
-#include <partout/tunnel/TunnelEnvironmentReader.h>
+#include <partout/tunnel/TunnelEnvironment.h>
 #include <partout/models/OpenVpnConfiguration.h>
 #include <partout/models/TaggedModule.h>
 

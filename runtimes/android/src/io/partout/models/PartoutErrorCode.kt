@@ -31,7 +31,7 @@ import kotlinx.serialization.Serializable
 /**
  * 
  *
- * Values: openVPN,wireGuard,authentication,crypto,decoding,dnsFailure,encoding,fdUnavailable,incompatibleModules,incompleteModule,invalidField,invalidValue,ioFailure,keychainAddItem,keychainItemNotFound,linkNotActive,networkChanged,noActiveModules,operationCancelled,outOfMemory,parsing,releasedObject,requiredImplementation,socketConfiguration,timeout,tunNotAvailable,unhandled,unknownImportedModule,unknownModuleHandler
+ * Values: openVPN,wireGuard,authentication,conflict,crypto,decoding,dnsFailure,encoding,fdUnavailable,incompatibleModules,incompleteModule,invalidField,invalidValue,ioFailure,keychainAddItem,keychainItemNotFound,linkNotActive,networkChanged,noActiveModules,operationCancelled,outOfMemory,parsing,releasedObject,requiredImplementation,socketConfiguration,timeout,tunNotAvailable,unhandled,unknownImportedModule,unknownModuleHandler
  */
 @Serializable
 enum class PartoutErrorCode(val value: kotlin.String) {
@@ -53,6 +53,12 @@ enum class PartoutErrorCode(val value: kotlin.String) {
      */
     @SerialName(value = "authentication")
     authentication("authentication"),
+
+    /**
+     * The requested change conflicts with an existing resource or its current state.
+     */
+    @SerialName(value = "conflict")
+    conflict("conflict"),
 
     /**
      * Crypto error.
@@ -97,13 +103,13 @@ enum class PartoutErrorCode(val value: kotlin.String) {
     incompleteModule("incompleteModule"),
 
     /**
-     * Invalid field.
+     * A required field is missing or a field failed validation.
      */
     @SerialName(value = "invalidField")
     invalidField("invalidField"),
 
     /**
-     * Invalid value.
+     * A value or state is invalid for the requested operation.
      */
     @SerialName(value = "invalidValue")
     invalidValue("invalidValue"),

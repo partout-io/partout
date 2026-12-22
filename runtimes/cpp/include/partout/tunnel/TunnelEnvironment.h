@@ -17,15 +17,17 @@ struct TunnelEnvironmentKey final {
     const char *name;
 };
 
-class TunnelEnvironmentReader final {
+class TunnelEnvironment final {
 public:
     static constexpr char ConnectionStatusKey[] = "connectionStatus";
     static constexpr char DataCountKey[] = "dataCount";
     static constexpr char LastErrorCodeKey[] = "lastErrorCode";
 
     using Read = std::function<std::optional<std::string>(const std::string &)>;
+    using Remove = std::function<bool(const std::string &)>;
 
-    explicit TunnelEnvironmentReader(Read read) : read_(std::move(read)) {}
+    explicit TunnelEnvironment(Read read, Remove remove = {})
+        : read_(std::move(read)), remove_(std::move(remove)) {}
 
     // Raw UTF-8 JSON. A stored JSON null is distinct from a missing key.
     std::optional<std::string> EnvironmentData(const std::string &key) const noexcept {
@@ -53,6 +55,21 @@ public:
         return EnvironmentValue<T>(key.name);
     }
 
+    // Removing an absent key succeeds. Read-only environments return false.
+    bool RemoveEnvironmentValue(const std::string &key) const noexcept {
+        if (key.empty() || !remove_) return false;
+        try {
+            return remove_(key);
+        } catch (...) {
+            return false;
+        }
+    }
+
+    template<typename T>
+    bool RemoveEnvironmentValue(TunnelEnvironmentKey<T> key) const {
+        return RemoveEnvironmentValue(key.name);
+    }
+
     std::optional<Models::TunnelSnapshotEnvironment> SnapshotEnvironment(const Models::TunnelStatus &status) const {
         const auto connection = EnvironmentValue<Models::ConnectionStatus>(ConnectionStatusKey);
         const auto count = EnvironmentValue<Models::DataCount>(DataCountKey);
@@ -78,5 +95,6 @@ public:
 
 private:
     Read read_;
+    Remove remove_;
 };
 }

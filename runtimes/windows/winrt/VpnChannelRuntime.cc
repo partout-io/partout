@@ -24,7 +24,7 @@
 #include "backend/TunnelController.h"
 #include <partout/models/ConnectionStatus.h>
 #include <partout/models/DataCount.h>
-#include <partout/tunnel/TunnelEnvironmentReader.h>
+#include <partout/tunnel/TunnelEnvironment.h>
 
 namespace {
 template<typename T>
@@ -136,8 +136,11 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
                                     VpnPacketBufferList const &decapsulated_packets,
                                     VpnPacketBufferList const &control_packets) try {
     impl_->CheckChannel(channel);
-    // The associated UDP transport is idle. Independent sockets deliver LINK.
-    (void)packet;
+    if (TunnelController::IsMarker(packet)) {
+        Log::AppendDebug("Partout::VpnChannelRuntime: marker decapsulated: tick=%llu", GetTickCount64());
+    } else {
+        Log::AppendError("Partout::VpnChannelRuntime: unexpected packet in Decapsulate");
+    }
     (void)decapsulated_packets;
     (void)control_packets;
 } catch (...) {
@@ -275,23 +278,23 @@ void VpnChannelRuntime::Impl::Start() {
             const auto parsed = Models::TryReadStringEnum<Models::ConnectionStatus>(status);
             if (!parsed) return;
             auto &runtime = *static_cast<Impl *>(ctx);
-            WriteValue(runtime.controller->Store(), TunnelEnvironmentReader::ConnectionStatusKey, *parsed);
+            WriteValue(runtime.controller->Store(), TunnelEnvironment::ConnectionStatusKey, *parsed);
             runtime.OnConnectionStatus(*parsed);
         };
         bindings.events.set_data_count = [](void *ctx, uint64_t received, uint64_t sent) noexcept {
             const auto &store = static_cast<Impl *>(ctx)->controller->Store();
             constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
             if (received > Maximum || sent > Maximum) {
-                store.SetEnvironmentValue(TunnelEnvironmentReader::DataCountKey, nullptr);
+                store.SetEnvironmentValue(TunnelEnvironment::DataCountKey, nullptr);
                 return;
             }
             const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
-            WriteValue(store, TunnelEnvironmentReader::DataCountKey, count);
+            WriteValue(store, TunnelEnvironment::DataCountKey, count);
         };
         bindings.events.set_last_error_code = [](void *ctx, const char *code) noexcept {
             if (!code) return;
             const auto &store = static_cast<Impl *>(ctx)->controller->Store();
-            WriteValue(store, TunnelEnvironmentReader::LastErrorCodeKey, code);
+            WriteValue(store, TunnelEnvironment::LastErrorCodeKey, code);
         };
         bindings.events.remove = [](void *ctx, const char *key) noexcept {
             static_cast<Impl *>(ctx)->controller->Store().SetEnvironmentValue(key, nullptr);

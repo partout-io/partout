@@ -12,7 +12,7 @@ public:
     PersistentStore(const std::string &prefix, const std::string &id);
 
     void Clear() const noexcept;
-    void SetEnvironmentValue(const char *key, const char *json) const noexcept;
+    bool SetEnvironmentValue(const char *key, const char *json) const noexcept;
     std::optional<std::string> ReadEnvironmentValue(const std::string &key) const noexcept;
 
 private:

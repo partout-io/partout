@@ -1,16 +1,81 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
+#include "backend/LoopbackSignal.h"
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Networking.h>
+#include <winrt/Windows.Networking.Sockets.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include "backend/Platform.h"
 #include "backend/Tun.h"
 #include <array>
 #include <cassert>
 #include <chrono>
+#include <condition_variable>
 #include <future>
 #include <memory>
 #include <mutex>
 
 namespace {
+void LoopbackMarkers() {
+    using namespace std::chrono_literals;
+    constexpr char TestMarker = '\xA5';
+    auto signal = std::make_shared<Partout::LoopbackSignal>(TestMarker);
+    winrt::Windows::Networking::Sockets::DatagramSocket receiver;
+    struct Markers final {
+        std::mutex mutex;
+        std::condition_variable changed;
+        unsigned count = 0;
+    };
+    auto markers = std::make_shared<Markers>();
+    receiver.MessageReceived([markers](auto const &, auto const &args) {
+        const auto reader = args.GetDataReader();
+        assert(reader.UnconsumedBufferLength() == 1 && static_cast<char>(reader.ReadByte()) == TestMarker);
+        std::lock_guard lock(markers->mutex);
+        ++markers->count;
+        markers->changed.notify_one();
+    });
+    Partout::LoopbackSignal::Connect(signal, receiver, 5s);
+    // Stand in for VpnChannel's send path with the connected WinRT socket.
+    const auto sendMarker = [](const auto &socket, char marker) {
+        winrt::Windows::Storage::Streams::DataWriter writer{socket.OutputStream()};
+        writer.WriteByte(marker);
+        const auto written = writer.StoreAsync().get();
+        assert(written == 1);
+        writer.DetachStream();
+    };
+    const auto expectQuiet = [&](unsigned count) {
+        std::unique_lock lock(markers->mutex);
+        assert(!markers->changed.wait_for(lock, 300ms, [&] { return markers->count != count; }));
+    };
+
+    // A bound peer must filter both the marker and the sender before echoing.
+    winrt::Windows::Networking::Sockets::DatagramSocket other;
+    other.MessageReceived([](auto const &, auto const &) { assert(false); });
+    const auto info = receiver.Information();
+    other.ConnectAsync(info.RemoteAddress(), info.RemotePort()).get();
+    Partout::LoopbackSignal::Start(signal, [](char) {}, 2s);
+    sendMarker(receiver, 'X');
+    sendMarker(other, TestMarker);
+    expectQuiet(0);
+    other.Close();
+    signal->Stop();
+
+    Partout::LoopbackSignal::Start(signal, [receiver, sendMarker](char marker) {
+        sendMarker(receiver, marker);
+    }, 100ms);
+    unsigned stopped;
+    {
+        std::unique_lock lock(markers->mutex);
+        assert(markers->changed.wait_for(lock, 2s, [&] { return markers->count >= 2; }));
+        stopped = markers->count;
+    }
+    signal->Stop();
+    sendMarker(receiver, TestMarker);
+    expectQuiet(stopped);
+    receiver.Close();
+}
+
 void ReceivePackets() {
     auto queue = std::make_unique<Partout::ReceiveQueue>();
     uint8_t bytes[2]{1, 2};
@@ -107,6 +172,8 @@ void SocketPolicy() {
 } // namespace
 
 int main() {
+    winrt::init_apartment();
+    LoopbackMarkers();
     ReceivePackets();
     QueueBounds();
     ReplaceTun();
