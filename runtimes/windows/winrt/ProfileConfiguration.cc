@@ -5,13 +5,18 @@
 #include <partout/winrt/ProfileConfiguration.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 
+namespace {
+constexpr wchar_t RootElementName[] = L"PartoutProfile";
+constexpr wchar_t IdFieldName[] = L"id";
+}
+
 namespace Partout::WinRT::ProfileConfiguration {
 namespace Xml = winrt::Windows::Data::Xml::Dom;
 
 winrt::hstring EncodeId(const std::string &id) {
     const Xml::XmlDocument xml;
-    const auto element = xml.CreateElement(L"PartoutProfile");
-    element.SetAttribute(L"id", winrt::to_hstring(id));
+    const auto element = xml.CreateElement(RootElementName);
+    element.SetAttribute(IdFieldName, winrt::to_hstring(id));
     xml.AppendChild(element);
     return xml.GetXml();
 }
@@ -25,8 +30,8 @@ std::optional<std::string> DecodeId(const winrt::hstring &configuration) try {
     const Xml::XmlDocument xml;
     xml.LoadXml(configuration, options);
     const auto element = xml.DocumentElement();
-    if (!element || element.TagName() != L"PartoutProfile") return {};
-    const auto id = winrt::to_string(element.GetAttribute(L"id"));
+    if (!element || element.TagName() != RootElementName) return {};
+    const auto id = winrt::to_string(element.GetAttribute(IdFieldName));
     if (id.find_first_not_of(" \t\r\n") == std::string::npos) return {};
     return id;
 } catch (const winrt::hresult_error &) {
