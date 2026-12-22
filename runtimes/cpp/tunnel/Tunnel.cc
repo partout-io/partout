@@ -66,7 +66,7 @@ void Tunnel::Validate(
 void Tunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
     RequireActive();
     // The snapshot is committed even if the native synchronization below fails.
-    for (const auto &profile : profiles) pending_removals_.erase(profile.id);
+    for (const auto &profile : profiles) strategy_->pending_removals_.erase(profile.id);
     if (pending_profile_) {
         const auto target = std::find_if(profiles.begin(), profiles.end(), [&](const auto &profile) {
             return profile.id == pending_profile_->id;
@@ -89,7 +89,7 @@ void Tunnel::Save(const Models::TaggedProfile &profile) try {
     RequireActive();
     if (strategy_->HandlesLiveSaves()) {
         if (pending_profile_ && pending_profile_->id == profile.id) pending_profile_ = profile;
-        pending_removals_.erase(profile.id);
+        strategy_->pending_removals_.erase(profile.id);
         strategy_->Save(profile);
         return;
     }
@@ -140,11 +140,22 @@ void Tunnel::Disconnect(const std::string &id) try {
 }
 
 void Tunnel::Remove(const std::string &id) try {
+    RequireActive();
     if (pending_profile_ && pending_profile_->id == id) {
         pending_profile_.reset();
         pending_credentials_.reset();
     }
-    const auto tunnels = Fetch();
+    // Let live strategies supersede pending saves before observation can fail.
+    // Only a deferred disconnect belongs in Advance's retry queue.
+    const bool inserted = strategy_->HandlesLiveSaves() && strategy_->pending_removals_.insert(id).second;
+    std::vector<Models::TunnelSnapshot> tunnels;
+    try {
+        tunnels = Fetch();
+    } catch (...) {
+        if (inserted) strategy_->pending_removals_.erase(id);
+        throw;
+    }
+    if (inserted) strategy_->pending_removals_.erase(id);
     if (const auto errors = ObservationErrors(); errors.count(id))
         throw errors.at(id);
     for (const auto &tunnel : tunnels) {
@@ -156,14 +167,14 @@ void Tunnel::Remove(const std::string &id) try {
             throw errors.at(id);
         for (const auto &current : current_tunnels) {
             if (current.id == id && current.status.value != Models::TunnelStatus::inactive) {
-                pending_removals_.insert(id);
+                strategy_->pending_removals_.insert(id);
                 return;
             }
         }
     }
     strategy_->Remove(id);
     environments_.erase(id);
-    pending_removals_.erase(id);
+    strategy_->pending_removals_.erase(id);
 } catch (...) {
     throw PartoutError::FromCurrentException();
 }
@@ -174,8 +185,8 @@ std::optional<std::string> Tunnel::PendingProfile() const {
 }
 
 void Tunnel::Advance() try {
-    auto removals = std::move(pending_removals_);
-    pending_removals_.clear();
+    // Remove erases completed IDs. Leave failed and unvisited IDs queued.
+    const auto removals = strategy_->pending_removals_;
     for (const auto &id : removals) Remove(id);
     if (!pending_profile_) return;
     try {

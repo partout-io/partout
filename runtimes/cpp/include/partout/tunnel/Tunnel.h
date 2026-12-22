@@ -9,7 +9,6 @@
 #include <atomic>
 #include <chrono>
 #include <optional>
-#include <set>
 
 namespace Partout {
 // Owns registration, connection handover, and pending activation. Snapshots use
@@ -60,7 +59,6 @@ private:
     std::optional<Models::TaggedProfile> pending_profile_;
     std::optional<TunnelCredentials> pending_credentials_;
     std::map<std::string, TunnelEnvironment> environments_;
-    std::set<std::string> pending_removals_;
     bool connection_requested_ = false;
     bool saw_connecting_ = false;
     std::chrono::steady_clock::time_point handover_started_;

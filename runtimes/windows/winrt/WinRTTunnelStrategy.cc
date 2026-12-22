@@ -285,7 +285,7 @@ public:
     }
 
     bool Tracks(const std::string &id) const {
-        return !has_snapshot_ || names_.count(id);
+        return !has_snapshot_ || names_.count(id) || pending_.count(id);
     }
 
     void Save(const Models::TaggedProfile &profile) {
@@ -306,6 +306,8 @@ public:
         pending_.insert(id);
     }
 
+    // With no requested ID, suppress failures. An empty ID reports the first
+    // failure, and a nonempty ID reports only its own. Cancellation always propagates.
     template<class Apply>
     void Synchronize(const std::optional<std::string> &requested, Apply apply) {
         std::optional<PartoutError> failure;
@@ -457,6 +459,8 @@ std::map<std::string, PartoutError> WinRTTunnelStrategy::ObservationErrors() con
 
 std::vector<Models::TunnelSnapshot> WinRTTunnelStrategy::Fetch() try {
     CheckCancellation(impl_->cancelled);
+    // Record committed deletions before native observation or disconnection can fail.
+    for (const auto &id : pending_removals_) impl_->view.Remove(id);
     const Session session(impl_->cancelled);
     std::vector<Models::TunnelSnapshot> snapshots;
     std::map<std::string, PartoutError> errors;

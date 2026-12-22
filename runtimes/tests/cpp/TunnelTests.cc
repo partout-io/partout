@@ -158,6 +158,32 @@ void TestReloadDuringRemoval() {
     assert(snapshots.size() == 1 && snapshots.front().id == restored.id);
 }
 
+void TestDeferredRemovalRetry() {
+    auto backend = std::make_unique<Backend>();
+    auto *native = backend.get();
+    Partout::Tunnel tunnel(std::move(backend));
+    for (const auto &profile : {Profile("a"), Profile("b"), Profile("c")}) {
+        tunnel.Save(profile);
+        native->SetStatus(profile.id, Partout::Models::TunnelStatus::active);
+        tunnel.Remove(profile.id);
+        native->SetStatus(profile.id, Partout::Models::TunnelStatus::inactive);
+    }
+
+    native->errors.emplace("b", Partout::PartoutError({Partout::Models::PartoutErrorCode::ioFailure}));
+    try {
+        tunnel.Advance();
+        assert(false);
+    } catch (const Partout::PartoutError &error) {
+        assert(error.Code().value == Partout::Models::PartoutErrorCode::ioFailure);
+    }
+    assert(native->removals == std::vector<std::string>{"a"});
+    native->errors.clear();
+    tunnel.Advance();
+    tunnel.Advance();
+    assert((native->removals == std::vector<std::string>{"a", "b", "c"}));
+    assert(tunnel.Fetch().empty());
+}
+
 void Throws(const std::function<void()> &operation) {
     bool threw = false;
     try {
@@ -174,6 +200,7 @@ using namespace Partout;
 int main() {
     TestReloadDuringHandover();
     TestReloadDuringRemoval();
+    TestDeferredRemovalRetry();
     auto backend = std::make_unique<Backend>();
     auto *native = backend.get();
     Tunnel tunnel(std::move(backend));

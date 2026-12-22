@@ -44,6 +44,27 @@ void TestProfileChanges() {
     ExpectError({Code::ioFailure}, [&] { strategy.Save(second); });
 }
 
+void TestRemovalAfterFailedSave() {
+    Partout::Tunnel tunnel(std::make_unique<Partout::WinRTTunnelStrategy>("https://localhost", "tests"));
+    ExpectError({Code::invalidField}, [&] { tunnel.Remove(" "); });
+    tunnel.Advance();
+    Partout::Models::TaggedProfile profile{};
+    profile.id = "a";
+    profile.name = "Office";
+    ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
+    ExpectError({Code::ioFailure}, [&] { tunnel.Remove(profile.id); });
+
+    // The failed save must no longer reserve the name, even when Fetch fails.
+    profile.id = "b";
+    ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
+    // An empty snapshot drops B's save but should still retry A's deletion.
+    ExpectError({Code::ioFailure}, [&] { tunnel.Prepare({}); });
+    tunnel.Advance();
+    profile.id = "a";
+    ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
+    tunnel.Advance();
+}
+
 void TestSnapshotReload() {
     Partout::WinRTTunnelStrategy strategy("https://localhost", "tests");
     Partout::Models::TaggedProfile first{};
@@ -130,6 +151,7 @@ void TestProfileConfiguration() {
 int main() {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     TestProfileChanges();
+    TestRemovalAfterFailedSave();
     TestSnapshotReload();
     TestStrategyValidation();
     TestProfileConfiguration();
