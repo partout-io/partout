@@ -33,8 +33,29 @@ bool IsValidProfileId(const std::string &id) {
 }
 
 thread_local const std::atomic_bool *cancellation = nullptr;
-struct Apartment {
-    Apartment() {
+
+class Apartment final {
+public:
+    enum class Requirement { MTA, Any };
+
+    explicit Apartment(Requirement requirement) {
+        if (requirement == Requirement::MTA) KeepMTAAlive();
+        const auto result = RoInitialize(RO_INIT_MULTITHREADED);
+        if (result == RPC_E_CHANGED_MODE && requirement == Requirement::Any) return;
+        winrt::check_hresult(result);
+        initialized_ = true;
+    }
+
+    Apartment(const Apartment &) = delete;
+    Apartment &operator=(const Apartment &) = delete;
+
+    ~Apartment() {
+        if (initialized_) RoUninitialize();
+    }
+private:
+    bool initialized_ = false;
+
+    static void KeepMTAAlive() {
         // WinRT activation factories are cached across workers. Keep their MTA
         // alive for the process lifetime, including after a worker has exited.
         static const auto process_apartment = [] {
@@ -43,11 +64,6 @@ struct Apartment {
             return cookie;
         }();
         (void)process_apartment;
-        winrt::init_apartment(winrt::apartment_type::multi_threaded);
-    }
-
-    ~Apartment() {
-        winrt::uninit_apartment();
     }
 };
 
@@ -162,21 +178,11 @@ std::optional<Partout::Models::TunnelSnapshotEnvironment> ReadInterfaceEnvironme
     return Partout::WinRTTunnelStrategy::InterfaceEnvironment(row);
 }
 
-// Environment handles may outlive the agent and run on an existing UI apartment.
-template<typename Action>
-auto WithLocalSettings(Action action) {
-    const auto result = RoInitialize(RO_INIT_MULTITHREADED);
-    if (result != RPC_E_CHANGED_MODE) winrt::check_hresult(result);
-    const auto value = action();
-    if (SUCCEEDED(result)) RoUninitialize();
-    return value;
-}
-
 template<typename Action>
 auto WithAgent(const std::atomic_bool &canceled, Action action) {
     try {
         if (canceled.load()) throw Partout::PartoutError({Partout::Models::PartoutErrorCode::operationCancelled});
-        Apartment apartment;
+        const Apartment apartment(Apartment::Requirement::MTA);
         struct CancellationScope {
             const std::atomic_bool *previous = cancellation;
             ~CancellationScope() {
@@ -202,12 +208,15 @@ bool WinRTTunnelStrategy::NamesEqual(const winrt::hstring &left, const winrt::hs
 std::optional<TunnelEnvironment> WinRTTunnelStrategy::Environment(const std::string &id) const {
     if (id.empty()) return std::nullopt;
     const PersistentStore store(environment_prefix_, id);
+    // Environment handles may outlive the agent and run on an existing UI apartment.
     return TunnelEnvironment(
         [store](const std::string &key) {
-            return WithLocalSettings([&] { return store.ReadEnvironmentValue(key); });
+            const Apartment apartment(Apartment::Requirement::Any);
+            return store.ReadEnvironmentValue(key);
         },
         [store](const std::string &key) {
-            return WithLocalSettings([&] { return store.SetEnvironmentValue(key.c_str(), nullptr); });
+            const Apartment apartment(Apartment::Requirement::Any);
+            return store.SetEnvironmentValue(key.c_str(), nullptr);
         }
     );
 }
