@@ -22,6 +22,9 @@ public:
         return {};
     }
 
+    // Check platform constraints before persistence without changing registrations.
+    virtual void Validate(const Models::TaggedProfile &, const std::vector<Models::TaggedProfile> &) const {}
+
     virtual void Prepare(const std::vector<Models::TaggedProfile> &profiles) {
         for (const auto &profile : profiles) Save(profile);
     }

@@ -125,6 +125,12 @@ winrt::hstring Configuration(const std::string &id) {
     return xml.GetXml();
 }
 
+bool CheckNameOwner(const winrt::hstring &name, const winrt::hstring &existing, bool same_profile) {
+    if (!Partout::WinRTTunnelStrategy::NamesEqual(name, existing)) return false;
+    if (!same_profile) throw Partout::PartoutError({Code::conflict});
+    return true;
+}
+
 struct Registration final {
     winrt::hstring name;
     std::optional<std::string> id;
@@ -165,11 +171,9 @@ public:
         // that another source profile may need later in this batch.
         if (!registrations_) registrations_ = List();
         for (const auto &entry : *registrations_) {
-            const bool same_name = name && Partout::WinRTTunnelStrategy::NamesEqual(entry.name, *name);
-            if (entry.id != id) {
-                if (same_name) throw Partout::PartoutError({Code::conflict});
-                continue;
-            }
+            const bool same_profile = entry.id == id;
+            const bool same_name = name && CheckNameOwner(*name, entry.name, same_profile);
+            if (!same_profile) continue;
             if (same_name) match = entry.plugin;
             else obsolete.push_back(entry.plugin);
         }
@@ -260,8 +264,7 @@ public:
             throw PartoutError({Models::PartoutErrorCode::invalidField});
         const auto name = winrt::to_hstring(profile.name);
         for (const auto &[id, other] : names_) {
-            if (id != profile.id && WinRTTunnelStrategy::NamesEqual(name, other))
-                throw PartoutError({Models::PartoutErrorCode::conflict});
+            CheckNameOwner(name, other, id == profile.id);
         }
         names_[profile.id] = name;
         pending_.insert(profile.id);
@@ -316,6 +319,19 @@ WinRTTunnelStrategy::WinRTTunnelStrategy(std::string server_uri, std::string env
 }
 
 WinRTTunnelStrategy::~WinRTTunnelStrategy() = default;
+
+void WinRTTunnelStrategy::Validate(
+    const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
+) const try {
+    CheckCancellation(cancelled_);
+    const auto name = winrt::to_hstring(candidate.name);
+    for (const auto &profile : profiles) {
+        CheckCancellation(cancelled_);
+        CheckNameOwner(name, winrt::to_hstring(profile.name), candidate.id == profile.id);
+    }
+} catch (...) {
+    throw WinRT::FromCurrentException();
+}
 
 bool WinRTTunnelStrategy::NamesEqual(const winrt::hstring &a, const winrt::hstring &b) {
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;

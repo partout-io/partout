@@ -22,6 +22,11 @@ public:
     PARTOUT_RUNTIME_API WinRTTunnelStrategy(std::string server_uri, std::string environment_prefix);
     PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;
 
+    // Validate against the committed snapshot before writing to the external store.
+    PARTOUT_RUNTIME_API void Validate(
+        const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
+    ) const override;
+
     PARTOUT_RUNTIME_API void Prepare(const std::vector<Models::TaggedProfile> &profiles) override;
     PARTOUT_RUNTIME_API void Save(const Models::TaggedProfile &profile) override;
     PARTOUT_RUNTIME_API void Remove(const std::string &id) override;

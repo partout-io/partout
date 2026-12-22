@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/winrt/WinRTTunnelStrategy.h>
+#include <partout/tunnel/Tunnel.h>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -52,6 +53,15 @@ void TestStrategyValidation() {
     auto duplicate = profile;
     duplicate.id = "b";
     duplicate.name = "office";
+    Partout::Tunnel tunnel(std::make_unique<Partout::WinRTTunnelStrategy>("https://localhost", "tests"));
+    ExpectError({Code::conflict}, [&] { tunnel.Validate(duplicate, {profile}); });
+    auto renamed = profile;
+    renamed.name = "OFFICE";
+    tunnel.Validate(renamed, {profile});
+    renamed.name = "Home";
+    tunnel.Validate(renamed, {profile, duplicate});
+    tunnel.Cancel();
+    ExpectError({Code::operationCancelled}, [&] { tunnel.Validate(renamed, {}); });
     ExpectError({Code::conflict}, [&] { strategy.Prepare({profile, duplicate}); });
     strategy.Prepare({});
     ExpectError({Code::invalidField}, [&] { strategy.Save({}); });

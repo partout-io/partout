@@ -54,6 +54,15 @@ std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     throw PartoutError::FromCurrentException();
 }
 
+void Tunnel::Validate(
+    const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
+) const try {
+    RequireActive();
+    strategy_->Validate(candidate, profiles);
+} catch (...) {
+    throw PartoutError::FromCurrentException();
+}
+
 void Tunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
     RequireActive();
     strategy_->Prepare(profiles);
