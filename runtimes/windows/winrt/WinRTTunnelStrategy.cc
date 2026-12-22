@@ -267,8 +267,10 @@ private:
 namespace Partout::WinRT {
 // Only names and IDs survive a source notification. A pending ID absent
 // from the source denotes an explicit deletion.
-class ProfileView final {
-public:
+struct ProfileView final {
+    std::map<std::string, winrt::hstring> names;
+    std::set<std::string> pending;
+
     void Prepare(const std::vector<Models::TaggedProfile> &profiles, const std::atomic_bool &cancelled) {
         ProfileView snapshot;
         snapshot.has_snapshot_ = true;
@@ -277,15 +279,15 @@ public:
             snapshot.Save(profile);
         }
         // Retry explicit deletions unless the snapshot restored the ID.
-        for (const auto &id : pending_) {
+        for (const auto &id : pending) {
             CheckCancellation(cancelled);
-            if (!names_.count(id) && !snapshot.names_.count(id)) snapshot.pending_.insert(id);
+            if (!names.count(id) && !snapshot.names.count(id)) snapshot.pending.insert(id);
         }
         *this = std::move(snapshot);
     }
 
     bool Tracks(const std::string &id) const {
-        return !has_snapshot_ || names_.count(id) || pending_.count(id);
+        return !has_snapshot_ || names.count(id) || pending.count(id);
     }
 
     void Save(const Models::TaggedProfile &profile) {
@@ -293,42 +295,17 @@ public:
         if (profile.name.empty() || profile.name.find('\0') != std::string::npos)
             throw PartoutError({Models::PartoutErrorCode::invalidField});
         const auto name = winrt::to_hstring(profile.name);
-        for (const auto &[id, other] : names_) {
+        for (const auto &[id, other] : names) {
             CheckNameOwner(name, other, id == profile.id);
         }
-        names_[profile.id] = name;
-        pending_.insert(profile.id);
+        names[profile.id] = name;
+        pending.insert(profile.id);
     }
 
     void Remove(const std::string &id) {
         ValidateId(id);
-        names_.erase(id);
-        pending_.insert(id);
-    }
-
-    // With no requested ID, suppress failures. An empty ID reports the first
-    // failure, and a nonempty ID reports only its own. Cancellation always propagates.
-    template<class Apply>
-    void Synchronize(const std::optional<std::string> &requested, Apply apply) {
-        std::optional<PartoutError> failure;
-        for (auto it = pending_.begin(); it != pending_.end();) {
-            const auto &id = *it;
-            const auto found = names_.find(id);
-            std::optional<winrt::hstring> name;
-            if (found != names_.end()) name = found->second;
-            try {
-                apply(id, name, pending_);
-            } catch (...) {
-                const auto error = FromCurrentException();
-                if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw error;
-                // A failed retry for another ID must not prevent this operation.
-                if (requested && (*requested == id || (requested->empty() && !failure))) failure = error;
-                ++it;
-                continue;
-            }
-            it = pending_.erase(it);
-        }
-        if (failure) throw *failure;
+        names.erase(id);
+        pending.insert(id);
     }
 
 private:
@@ -337,8 +314,6 @@ private:
             throw PartoutError({Models::PartoutErrorCode::invalidField});
     }
 
-    std::map<std::string, winrt::hstring> names_;
-    std::set<std::string> pending_;
     bool has_snapshot_ = false;
 };
 }
@@ -360,14 +335,32 @@ struct WinRTTunnelStrategy::Impl final {
     std::map<std::string, PartoutError> errors;
 };
 
+// With no requested ID, suppress failures. An empty ID reports the first
+// failure, and a nonempty ID reports only its own. Cancellation always propagates.
 void WinRTTunnelStrategy::Impl::Synchronize(const std::optional<std::string> &requested) {
     std::optional<Session> session;
-    view.Synchronize(requested, [&](const auto &id, const auto &name, const auto &pending) {
-        CheckCancellation(cancelled);
-        if (!session) session.emplace(cancelled);
-        session->Apply(id, name, server_uri, pending);
-        if (!name) PersistentStore(environment_prefix, id).Clear();
-    });
+    std::optional<PartoutError> failure;
+    for (auto it = view.pending.begin(); it != view.pending.end();) {
+        const auto &id = *it;
+        const auto found = view.names.find(id);
+        std::optional<winrt::hstring> name;
+        if (found != view.names.end()) name = found->second;
+        try {
+            CheckCancellation(cancelled);
+            if (!session) session.emplace(cancelled);
+            session->Apply(id, name, server_uri, view.pending);
+            if (!name) PersistentStore(environment_prefix, id).Clear();
+        } catch (...) {
+            const auto error = WinRT::FromCurrentException();
+            if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw error;
+            // A failed retry for another ID must not prevent this operation.
+            if (requested && (*requested == id || (requested->empty() && !failure))) failure = error;
+            ++it;
+            continue;
+        }
+        it = view.pending.erase(it);
+    }
+    if (failure) throw *failure;
 }
 
 void WinRTTunnelStrategy::Impl::SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials) try {

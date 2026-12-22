@@ -176,10 +176,21 @@ std::optional<std::string> Tunnel::PendingProfile() const {
 }
 
 void Tunnel::Advance() try {
-    // Remove erases completed IDs. Leave failed and unvisited IDs queued.
-    const auto removals = pending_removals_;
-    for (const auto &id : removals) Remove(id);
-    if (!pending_profile_) return;
+    // Handover has its own deadline. Retry deferred deletions on idle polls.
+    if (!pending_profile_) {
+        std::optional<PartoutError> failure;
+        const auto removals = pending_removals_;
+        for (const auto &id : removals) {
+            try {
+                Remove(id);
+            } catch (const PartoutError &error) {
+                if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw;
+                if (!failure) failure = error;
+            }
+        }
+        if (failure) throw *failure;
+        return;
+    }
     try {
         const auto tunnels = Fetch();
         const auto errors = ObservationErrors();

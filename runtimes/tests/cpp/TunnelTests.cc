@@ -176,12 +176,21 @@ void TestDeferredRemovalRetry() {
     } catch (const Partout::PartoutError &error) {
         assert(error.Code().value == Partout::Models::PartoutErrorCode::ioFailure);
     }
-    assert(native->removals == std::vector<std::string>{"a"});
+    assert((native->removals == std::vector<std::string>{"a", "c"}));
+
+    // B remains unobservable throughout D's handover.
+    tunnel.Connect(Profile("d"));
+    assert(native->connections == std::vector<std::string>{"d"});
+    native->SetStatus("d", Partout::Models::TunnelStatus::active);
+    tunnel.Advance();
+    assert(!tunnel.PendingProfile());
+
     native->errors.clear();
     tunnel.Advance();
     tunnel.Advance();
-    assert((native->removals == std::vector<std::string>{"a", "b", "c"}));
-    assert(tunnel.Fetch().empty());
+    assert((native->removals == std::vector<std::string>{"a", "c", "b"}));
+    const auto remaining = tunnel.Fetch();
+    assert(remaining.size() == 1 && remaining.front().id == "d");
 }
 
 void Throws(const std::function<void()> &operation) {
