@@ -6,6 +6,19 @@ import PartoutCore
 import Testing
 
 struct InteractiveLoginTests {
+    @Test
+    func authUserPassPromptsForMissingUsername() {
+        var module = OpenVPNModule(id: UniqueID(), configuration: .init(authUserPass: true))
+        #expect(module.isInteractive)
+        module.credentials = .init(username: "", password: "secret", otpMethod: .none)
+        #expect(module.isInteractive)
+        module.configuration?.authUserPass = false
+        #expect(!module.isInteractive)
+        module.configuration?.authUserPass = true
+        module.credentials = .init(username: "user", password: "", otpMethod: .none)
+        #expect(!module.isInteractive)
+    }
+
     @Test(arguments: [OpenVPN.Credentials.OTPMethod.none, .append, .encode])
     func preparesOpenVPNWithoutChangingOriginal(method: OpenVPN.Credentials.OTPMethod) throws {
         var configuration = OpenVPN.Configuration.Builder()

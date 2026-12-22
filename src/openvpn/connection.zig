@@ -99,6 +99,10 @@ const OpenVPNConnection = struct {
             value
         else
             return error.IncompleteModule;
+        if (source_configuration.auth_user_pass orelse false) {
+            const supplied = openvpn.credentials orelse return error.IncompleteModule;
+            if (supplied.username.len == 0) return error.IncompleteModule;
+        }
         var configuration = try configuration_mod.applyingActiveModules(
             allocator,
             source_configuration,

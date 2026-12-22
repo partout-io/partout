@@ -73,13 +73,14 @@ add_dependency "$maven_central" org/jetbrains/kotlinx/kotlinx-serialization-json
     "$repo_root/runtimes/android/tests/DNSSettingsTest.kt" \
     "$repo_root/runtimes/android/tests/IPSettingsTest.kt" \
     "$repo_root/runtimes/android/tests/LoggingTest.kt" \
+    "$repo_root/runtimes/android/tests/OpenVPNModuleTest.kt" \
     -classpath "$classpath" \
     -Xplugin="$serialization_plugin" \
     -jvm-target 21 \
     -d "$work_dir/classes"
 
 # Execute the Kotlin tests on the host JVM.
-for test in DNSSettingsTest IPSettingsTest LoggingTest; do
+for test in DNSSettingsTest IPSettingsTest LoggingTest OpenVPNModuleTest; do
     java -cp "$work_dir/classes:$classpath:$kotlin_home/lib/kotlin-stdlib.jar" "io.partout.$test"
 done
 
