@@ -44,7 +44,6 @@ public:
 
 private:
     void AssociateTransport();
-    void Close() noexcept;
     Models::TunnelControllerOptions controller_options_;
     PersistentStore store_;
     NetworkMonitor monitor_;
