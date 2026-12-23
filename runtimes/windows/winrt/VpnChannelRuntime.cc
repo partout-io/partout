@@ -23,6 +23,7 @@
 #include "backend/Channel.h"
 #include "backend/Errors.h"
 #include "backend/NetworkMonitor.h"
+#include "backend/NetworkSettings.h"
 #include "backend/PersistentStore.h"
 #include "backend/Platform.h"
 #include <partout/models/ConnectionStatus.h>
@@ -353,7 +354,8 @@ partout_daemon_bindings VpnChannelRuntime::Impl::Bindings() noexcept {
     functions.set_tunnel = [](void *ctx, const char *, const char *json) noexcept -> partout_tun {
         auto &runtime = *static_cast<Impl *>(ctx);
         try {
-            return WinRT::WrapTun(runtime.channel->Start(json, runtime.controller_options));
+            const NetworkSettings settings{json, runtime.controller_options};
+            return WinRT::WrapTun(runtime.channel->Start(settings));
         } catch (...) {
             Log::AppendError("Partout: channel start failed: HRESULT=0x%08x",
                 static_cast<unsigned>(to_hresult().value)

@@ -194,11 +194,10 @@ void Channel::AssociateTransport() {
     Log::AppendDebug("Partout::Channel: loopback transport ready");
 }
 
-std::unique_ptr<Tun> Channel::Start(const char *info_json, const Models::TunnelControllerOptions &options) {
+std::unique_ptr<Tun> Channel::Start(const NetworkSettings &settings) {
     auto tun = std::make_unique<Tun>(*this);
     if (!started_ || !started_->load()) {
         auto started = std::make_shared<std::atomic_bool>(true);
-        const NetworkSettings settings{info_json, options};
         if (!signal_transport_) AssociateTransport();
         // Windows requires null for an absent address family, not an empty view.
         vpn_channel_.StartWithMainTransport(

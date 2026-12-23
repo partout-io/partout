@@ -4,7 +4,6 @@
 
 #pragma once
 #include "Tun.h"
-#include <partout/models/TunnelControllerOptions.h>
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Networking.Vpn.h>
 #include <atomic>
@@ -13,6 +12,7 @@
 
 namespace Partout {
 class LoopbackSignal;
+class NetworkSettings;
 
 class Channel final {
 public:
@@ -23,7 +23,7 @@ public:
     Channel(const Channel &) = delete;
     Channel &operator=(const Channel &) = delete;
 
-    std::unique_ptr<Tun> Start(const char *info_json, const Models::TunnelControllerOptions &options);
+    std::unique_ptr<Tun> Start(const NetworkSettings &settings);
     void StopAsync() noexcept;
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
