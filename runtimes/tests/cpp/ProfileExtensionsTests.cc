@@ -65,7 +65,12 @@ int main() {
         return entered;
     };
     const auto original = profile.ToJson();
+    assert(Module::IsInteractive(profile.modules.front()));
+    assert(!Module::IsInteractive(profile.modules.back()));
+    assert(Profile::IsInteractive(profile));
     auto prepared = Profile::PrepareInteractive(profile, prompt);
+    assert(!Profile::IsInteractive(prepared));
+    assert(Profile::InteractiveModules(prepared).empty());
     assert(prompts == 1);
     assert(profile.ToJson() == original);
     auto &module = std::get<Models::TaggedModuleOpenVpn>(prepared.modules.front()).value;
@@ -81,22 +86,27 @@ int main() {
     auto partial = profile.modules.front();
     auto &login = std::get<Models::TaggedModuleOpenVpn>(partial).value;
     login.credentials->password.clear();
+    assert(!Module::IsInteractive(partial));
     assert(Module::PrepareInteractive(partial, prompt) == partial);
     assert(prompts == 1);
     login.credentials->username.clear();
     login.credentials->password = "saved-password";
+    assert(Module::IsInteractive(partial));
     const auto recovered = Module::PrepareInteractive(partial, prompt);
     assert(prompts == 2);
     assert(std::get<Models::TaggedModuleOpenVpn>(recovered).value.credentials->username == "entered-user");
     login.configuration->authUserPass = false;
+    assert(!Module::IsInteractive(partial));
     assert(Module::PrepareInteractive(partial, prompt) == partial);
     assert(prompts == 2);
 
     saved.requiresInteractiveCredentials = true;
+    assert(Profile::IsInteractive(profile));
     Profile::PrepareInteractive(profile, prompt);
     assert(prompts == 3);
     saved.requiresInteractiveCredentials = false;
     saved.configuration->staticChallenge = true;
+    assert(Profile::IsInteractive(profile));
     Profile::PrepareInteractive(profile, prompt);
     assert(prompts == 4);
 
@@ -122,9 +132,13 @@ int main() {
     auto second = std::get<Models::TaggedModuleOpenVpn>(profile.modules.front());
     second.value.id = "second";
     multiple.modules.push_back(second);
-    multiple.activeModulesIds.push_back(second.value.id);
+    multiple.activeModulesIds.insert(multiple.activeModulesIds.begin(), second.value.id);
     second.value.id = "inactive";
     multiple.modules.push_back(second);
+    const auto interactive = Profile::InteractiveModules(multiple);
+    assert(interactive.size() == 2);
+    assert(interactive.front() == &multiple.modules[0]);
+    assert(interactive.back() == &multiple.modules[2]);
     const auto before_multiple = multiple.ToJson();
     const auto before_prompts = prompts;
     const auto all_prepared = Profile::PrepareInteractive(multiple, prompt);
@@ -162,6 +176,8 @@ int main() {
     }
     assert(rejected && profile.ToJson() == before_cancellation);
     profile.activeModulesIds.clear();
+    assert(!Profile::IsInteractive(profile));
+    assert(Profile::InteractiveModules(profile).empty());
     const auto before_inactive = prompts;
     assert(Profile::PrepareInteractive(profile, prompt).ToJson() == profile.ToJson());
     assert(prompts == before_inactive);

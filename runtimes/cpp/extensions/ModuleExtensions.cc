@@ -12,21 +12,26 @@ bool IsBlank(const std::string &value) {
 
 using namespace Partout;
 
+bool Partout::Module::IsInteractive(const Models::TaggedModule &tagged) {
+    const auto *openvpn = std::get_if<Models::TaggedModuleOpenVpn>(&tagged);
+    if (!openvpn) return false;
+    const auto &module = openvpn->value;
+    if (module.requiresInteractiveCredentials.value_or(false)) return true;
+    const auto &configuration = module.configuration;
+    if (!configuration) return false;
+    if (configuration->staticChallenge.value_or(false)) return true;
+    return configuration->authUserPass.value_or(false) &&
+        (!module.credentials || module.credentials->username.empty());
+}
+
 Models::TaggedModule Partout::Module::PrepareInteractive(
     const Models::TaggedModule &tagged, const CredentialPrompt &prompt
 ) try {
     using Method = Models::OpenVpnCredentialsOTPMethod;
+    if (!IsInteractive(tagged)) return tagged;
     auto prepared = tagged;
-    const auto openvpn = std::get_if<Models::TaggedModuleOpenVpn>(&prepared);
-    if (!openvpn) return prepared;
-    auto &module = openvpn->value;
-    const auto &configuration = module.configuration;
+    auto &module = std::get<Models::TaggedModuleOpenVpn>(prepared).value;
     const auto &saved = module.credentials;
-    const bool missing_username = !saved || saved->username.empty();
-    const bool interactive = module.requiresInteractiveCredentials.value_or(false) ||
-        (configuration && (configuration->staticChallenge.value_or(false) ||
-            (configuration->authUserPass.value_or(false) && missing_username)));
-    if (!interactive) return prepared;
 
     const auto method = saved ? saved->otpMethod.value : Method::none;
     const bool needs_otp = method != Method::none;

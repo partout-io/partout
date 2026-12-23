@@ -24,6 +24,15 @@ bool IsActive(const Partout::Models::TaggedProfile &profile, const std::string &
     const auto &active = profile.activeModulesIds;
     return std::find(active.begin(), active.end(), id) != active.end();
 }
+
+bool IsActiveInteractive(
+    const Partout::Models::TaggedProfile &profile,
+    const Partout::Models::TaggedModule &module
+) {
+    if (!Partout::Module::IsInteractive(module)) return false;
+    const auto id = ModuleId(module);
+    return id && IsActive(profile, *id);
+}
 }
 
 using namespace Partout;
@@ -46,13 +55,29 @@ void Partout::Profile::ForEachTunnelModule(
     }
 }
 
+bool Partout::Profile::IsInteractive(const Models::TaggedProfile &profile) {
+    for (const auto &module : profile.modules) {
+        if (IsActiveInteractive(profile, module)) return true;
+    }
+    return false;
+}
+
+std::vector<const Models::TaggedModule *> Partout::Profile::InteractiveModules(
+    const Models::TaggedProfile &profile
+) {
+    std::vector<const Models::TaggedModule *> modules;
+    for (const auto &module : profile.modules) {
+        if (IsActiveInteractive(profile, module)) modules.push_back(&module);
+    }
+    return modules;
+}
+
 Models::TaggedProfile Partout::Profile::PrepareInteractive(
     const Models::TaggedProfile &profile, const CredentialPrompt &prompt
 ) {
     auto prepared = profile;
     for (auto &module : prepared.modules) {
-        const auto id = ModuleId(module);
-        if (!id || !IsActive(profile, *id)) continue;
+        if (!IsActiveInteractive(profile, module)) continue;
         module = Module::PrepareInteractive(module, prompt);
     }
     return prepared;

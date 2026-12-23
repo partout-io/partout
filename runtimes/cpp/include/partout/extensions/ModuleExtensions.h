@@ -15,6 +15,8 @@ using CredentialPrompt = std::function<TunnelCredentials(bool needs_otp)>;
 }
 
 namespace Partout::Module {
+PARTOUT_RUNTIME_API bool IsInteractive(const Models::TaggedModule &module);
+
 // Prepare connection-local credentials when required; preserve other modules.
 // The returned module must never be saved.
 PARTOUT_RUNTIME_API Models::TaggedModule PrepareInteractive(
