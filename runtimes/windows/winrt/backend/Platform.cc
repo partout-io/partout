@@ -6,7 +6,7 @@
 #include <system_error>
 #include "NetworkMonitor.h"
 #include "Platform.h"
-#include "TunnelController.h"
+#include "Tun.h"
 #include <partout/Log.h>
 
 namespace {
@@ -52,84 +52,34 @@ const partout_tun_callbacks TunCallbacks{
 };
 } // namespace
 
-namespace Partout {
-partout_controller_functions ControllerFunctions() {
-    partout_controller_functions functions{};
-    functions.set_delegate = [](void *raw, const partout_controller_delegate *delegate) {
-        auto controller = static_cast<Partout::TunnelController *>(raw);
-        if (!controller) return;
-        if (!delegate) {
-            controller->Monitor().Stop();
-            return;
-        }
-        controller->Monitor().Start([callbacks = *delegate](bool reachable, bool changed) {
-            Log::AppendInfo("Partout: physical network changed: reachable=%s, refresh=%s",
-                reachable ? "true" : "false", changed ? "true" : "false"
-            );
-            const partout_reachability info{reachable};
-            if (callbacks.on_reachability) callbacks.on_reachability(callbacks.ctx, &info);
-            // Notify the daemon that the available physical path has changed.
-            if (changed && reachable && callbacks.on_better_path)
-                callbacks.on_better_path(callbacks.ctx);
-        });
-    };
-    functions.set_tunnel = [](void *raw, const char *, const char *json) -> partout_tun {
-        auto controller = static_cast<Partout::TunnelController *>(raw);
-        if (!controller) return nullptr;
-        try {
-            auto tun = controller->Open(json);
-            if (!tun) return nullptr;
-            const auto wrapped = partout_tun_wrap_callbacks(tun.get(), &TunCallbacks);
-            if (wrapped) tun.release();
-            return wrapped;
-        } catch (...) {
-            Log::AppendError("Partout: channel open failed: HRESULT=0x%08x",
-                static_cast<unsigned>(winrt::to_hresult().value)
-            );
-            return nullptr;
-        }
-    };
-    // Daemon events already update the individual environment fields.
-    functions.report_snapshot = [](void *raw, const char *json) noexcept {
-        auto controller = static_cast<TunnelController *>(raw);
-        if (!controller || !json) return;
-        controller->LogSnapshot(json);
-    };
-    functions.set_environment_value = [](void *raw, const char *key, const char *json) noexcept {
-        auto controller = static_cast<Partout::TunnelController *>(raw);
-        if (!controller) return;
-        controller->Store().SetEnvironmentValue(key, json);
-    };
-    functions.clear_tunnel = [](void *raw, bool kill_switch) {
-        auto controller = static_cast<Partout::TunnelController *>(raw);
-        if (!controller) return;
-        if (kill_switch) Log::AppendNotice("Partout: kill switch not implemented");
-        // FIXME: ###, Do nothing, retain the routes to avoid temporary leaks
-    };
-    functions.cancel_tunnel = [](void *raw, const char *code) noexcept {
-        auto controller = static_cast<Partout::TunnelController *>(raw);
-        if (!controller) return;
-        controller->Cancel(code);
-    };
-    functions.configure_sockets = [](
-        void *, const partout_reachability *, const partout_socket_descriptor *sockets, size_t count
-    ) {
-        try {
-            if (!count) return true;
-            if (!sockets) return false;
-            uint32_t ipv4, ipv6;
-            if (!PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
-            return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
-        } catch (const std::system_error &error) {
-            Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
-            return false;
-        } catch (...) {
-            Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
-                static_cast<unsigned>(winrt::to_hresult().value)
-            );
-            return false;
-        }
-    };
-    return functions;
+namespace Partout::WinRT {
+partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept {
+    if (!tun) return nullptr;
+    const auto wrapped = partout_tun_wrap_callbacks(tun.get(), &TunCallbacks);
+    if (wrapped) tun.release();
+    return wrapped;
 }
-} // namespace Partout
+
+bool ConfigureSockets(
+    void *,
+    const partout_reachability *,
+    const partout_socket_descriptor *sockets,
+    size_t count
+) noexcept {
+    try {
+        if (!count) return true;
+        if (!sockets) return false;
+        uint32_t ipv4, ipv6;
+        if (!PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
+        return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
+    } catch (const std::system_error &error) {
+        Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
+        return false;
+    } catch (...) {
+        Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
+            static_cast<unsigned>(winrt::to_hresult().value)
+        );
+        return false;
+    }
+}
+} // namespace Partout::WinRT
