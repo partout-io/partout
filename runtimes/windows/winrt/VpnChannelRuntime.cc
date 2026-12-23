@@ -42,6 +42,17 @@ void EnsureMultithreadedApartment() {
     (void)apartment;
 }
 
+partout_crypto CryptoBackend(Partout::Runtime::CryptoBackend backend) {
+    using Backend = Partout::Runtime::CryptoBackend;
+    switch (backend) {
+    case Backend::Default: return PartoutCryptoDefault;
+    case Backend::OpenSSL: return PartoutCryptoOpenSSL;
+    case Backend::MbedTLS: return PartoutCryptoMbedTLS;
+    case Backend::Native: return PartoutCryptoNative;
+    }
+    throw winrt::hresult_invalid_argument();
+}
+
 template<typename T>
 void WriteValue(const Partout::PersistentStore &store, const char *key, const T &value) noexcept {
     try {
@@ -94,12 +105,31 @@ struct VpnChannelRuntime::Impl final {
         std::string prefix,
         Models::TunnelControllerOptions controller_options_value,
         ErrorLocalizer localizer
-    );
-    ~Impl();
+    )
+        : vpn_channel(value), profile(profile_json),
+          cache_dir(daemon_options.cache_dir.value_or(std::string())),
+          c_daemon_options{}, controller_options(std::move(controller_options_value)),
+          localize_error(std::move(localizer)), environment_prefix(std::move(prefix)) {
+        if (!vpn_channel || profile.empty() || environment_prefix.empty()) {
+            throw hresult_invalid_argument();
+        }
+        c_daemon_options.starts_immediately = daemon_options.starts_immediately;
+        c_daemon_options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
+        c_daemon_options.cache_dir = daemon_options.cache_dir ? cache_dir.c_str() : nullptr;
+        c_daemon_options.min_data_count_delta = daemon_options.min_data_count_delta;
+        c_daemon_options.crypto = CryptoBackend(daemon_options.crypto);
+    }
+
+    ~Impl() {
+        Stop();
+    }
 
     void Start();
     void Stop() noexcept;
-    partout_daemon_bindings Bindings() noexcept;
+    std::string PrepareProfile();
+    TunnelCredentials RequestCredentials(bool needs_otp) const;
+    static partout_controller_functions ControllerFunctions() noexcept;
+    partout_daemon_events Events() noexcept;
     void SetDelegate(const partout_controller_delegate *delegate);
     void OnCancel(const char *code) noexcept;
     void ReportError(const Models::PartoutErrorPair &pair) noexcept;
@@ -142,13 +172,19 @@ void VpnChannelRuntime::Disconnect(VpnChannel const &channel) try {
     throw WinRT::FromCurrentException();
 }
 
+void VpnChannelRuntime::Cancel() noexcept {
+    impl_->canceled.store(true);
+    std::scoped_lock lock(impl_->startup_mutex);
+    impl_->startup_status = Impl::StartupStatus::failed;
+    impl_->startup_changed.notify_all();
+}
+
 void VpnChannelRuntime::Encapsulate(
     VpnChannel const &channel,
     VpnPacketBufferList const &packets,
-    VpnPacketBufferList const &encapsulated_packets
+    VpnPacketBufferList const &
 ) try {
     impl_->CheckChannel(channel);
-    (void)encapsulated_packets;
     std::lock_guard lock(impl_->channel_mutex);
     if (impl_->channel) impl_->channel->Encapsulate(packets);
 } catch (...) {
@@ -158,8 +194,8 @@ void VpnChannelRuntime::Encapsulate(
 void VpnChannelRuntime::Decapsulate(
     VpnChannel const &channel,
     VpnPacketBuffer const &packet,
-    VpnPacketBufferList const &decapsulated_packets,
-    VpnPacketBufferList const &control_packets
+    VpnPacketBufferList const &,
+    VpnPacketBufferList const &
 ) try {
     impl_->CheckChannel(channel);
     if (Channel::IsMarker(packet)) {
@@ -167,60 +203,16 @@ void VpnChannelRuntime::Decapsulate(
     } else {
         Log::AppendError("Partout::VpnChannelRuntime: unexpected packet in Decapsulate");
     }
-    (void)decapsulated_packets;
-    (void)control_packets;
 } catch (...) {
     throw WinRT::FromCurrentException();
 }
 
-void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel,
-                                            VpnPacketBuffer &keep_alive_packet) try {
+void VpnChannelRuntime::GetKeepAlivePayload(VpnChannel const &channel, VpnPacketBuffer &keep_alive_packet) try {
     impl_->CheckChannel(channel);
     keep_alive_packet = nullptr;
     Log::AppendDebug("Partout::VpnChannelRuntime: keepalive requested: payload=none");
 } catch (...) {
     throw WinRT::FromCurrentException();
-}
-
-void VpnChannelRuntime::Cancel() noexcept {
-    impl_->canceled.store(true);
-    std::scoped_lock lock(impl_->startup_mutex);
-    impl_->startup_status = Impl::StartupStatus::failed;
-    impl_->startup_changed.notify_all();
-}
-
-// Runtime implementation.
-
-VpnChannelRuntime::Impl::Impl(
-    VpnChannel const &value,
-    const std::string &profile_json,
-    const Runtime::DaemonOptions &daemon_options,
-    std::string prefix,
-    Models::TunnelControllerOptions controller_options_value,
-    ErrorLocalizer localizer
-)
-    : vpn_channel(value), profile(profile_json),
-      cache_dir(daemon_options.cache_dir.value_or(std::string())),
-      c_daemon_options{}, controller_options(std::move(controller_options_value)),
-      localize_error(std::move(localizer)), environment_prefix(std::move(prefix)) {
-    if (!vpn_channel || profile.empty() || environment_prefix.empty()) {
-        throw hresult_invalid_argument();
-    }
-    c_daemon_options.starts_immediately = daemon_options.starts_immediately;
-    c_daemon_options.cancels_unrecoverable = daemon_options.cancels_unrecoverable;
-    c_daemon_options.cache_dir = daemon_options.cache_dir ? cache_dir.c_str() : nullptr;
-    c_daemon_options.min_data_count_delta = daemon_options.min_data_count_delta;
-    switch (daemon_options.crypto) {
-        case Runtime::CryptoBackend::Default: c_daemon_options.crypto = PartoutCryptoDefault; break;
-        case Runtime::CryptoBackend::OpenSSL: c_daemon_options.crypto = PartoutCryptoOpenSSL; break;
-        case Runtime::CryptoBackend::MbedTLS: c_daemon_options.crypto = PartoutCryptoMbedTLS; break;
-        case Runtime::CryptoBackend::Native: c_daemon_options.crypto = PartoutCryptoNative; break;
-        default: throw hresult_invalid_argument();
-    }
-}
-
-VpnChannelRuntime::Impl::~Impl() {
-    Stop();
 }
 
 void VpnChannelRuntime::Impl::Start() {
@@ -233,68 +225,24 @@ void VpnChannelRuntime::Impl::Start() {
     }
     Log::AppendDebug("Partout::VpnChannelRuntime: connect requested");
     try {
-        Models::TaggedProfile decoded;
-        try {
-            decoded = Models::TaggedProfile::FromJson(Json::Parse(profile));
-        } catch (...) {
-            throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
-        }
-        store.emplace(environment_prefix, decoded.id);
-        store->Clear();
-        const auto prepared = Profile::PrepareInteractive(
-            decoded,
-            [this](bool needs_otp) {
-                using winrt::Windows::Foundation::AsyncStatus;
-                if (canceled.load()) throw hresult_canceled();
-                const auto type = needs_otp ? VpnCredentialType::UsernameOtpPin :
-                    VpnCredentialType::UsernamePassword;
-                const auto operation = vpn_channel.RequestCredentialsAsync(type);
-                const auto deadline = std::chrono::steady_clock::now() + VpnChannelRuntime::CredentialPromptTimeout;
-                while (operation.Status() == AsyncStatus::Started) {
-                    if (canceled.load()) {
-                        try {
-                            operation.Cancel();
-                        } catch (...) {}
-                        throw hresult_canceled();
-                    }
-                    if (std::chrono::steady_clock::now() >= deadline) {
-                        try {
-                            operation.Cancel();
-                        } catch (...) {}
-                        throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
-                    }
-                    std::this_thread::sleep_for(VpnChannelRuntime::AsyncPollInterval);
-                }
-                if (canceled.load()) throw hresult_canceled();
-                const auto result = operation.GetResults();
-                if (!result) throw hresult_canceled();
-                const auto passkey = result.PasskeyCredential();
-                if (!passkey) throw hresult_canceled();
-                TunnelCredentials credentials{};
-                credentials.username = to_string(passkey.UserName());
-                credentials.password = to_string(passkey.Password());
-                return credentials;
-            }
-        );
-        if (canceled.load()) throw hresult_canceled();
-        // Neither the registration nor the stored profile receives these credentials.
-        std::string connection_profile;
-        try {
-            connection_profile = prepared.ToJson().Encode();
-        } catch (...) {
-            throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
-        }
+        const auto connection_profile = PrepareProfile();
         EnsureMultithreadedApartment();
         monitor.emplace();
         {
             std::lock_guard lock(channel_mutex);
             channel = std::make_unique<Channel>(vpn_channel);
         }
-        const auto bindings = Bindings();
-        partout_daemon_start_args args{};
-        args.profile = connection_profile.c_str();
-        args.options = c_daemon_options;
-        args.bindings = &bindings;
+        // The daemon borrows this runtime until Stop drains both callback tables.
+        const partout_daemon_bindings bindings{
+            .controller = this,
+            .controller_functions = ControllerFunctions(),
+            .events = Events()
+        };
+        const partout_daemon_start_args args{
+            .profile = connection_profile.c_str(),
+            .options = c_daemon_options,
+            .bindings = &bindings
+        };
         // The C ABI consumes the bindings even if startup fails.
         if (partout_daemon_start(&args) != PartoutCompletionCodeOK) {
             throw hresult_error(E_FAIL, L"Unable to start Partout daemon");
@@ -343,11 +291,54 @@ void VpnChannelRuntime::Impl::Stop() noexcept {
     } catch (...) {}
 }
 
-partout_daemon_bindings VpnChannelRuntime::Impl::Bindings() noexcept {
-    // Both callback tables borrow this runtime until daemon destruction.
-    partout_daemon_bindings bindings{};
-    bindings.controller = this;
-    auto &functions = bindings.controller_functions;
+std::string VpnChannelRuntime::Impl::PrepareProfile() {
+    Models::TaggedProfile decoded;
+    try {
+        decoded = Models::TaggedProfile::FromJson(Json::Parse(profile));
+    } catch (...) {
+        throw PartoutError::FromCurrentException({Models::PartoutErrorCode::decoding});
+    }
+    store.emplace(environment_prefix, decoded.id);
+    store->Clear();
+    const auto prepared = Profile::PrepareInteractive(decoded, [this](bool needs_otp) {
+        return RequestCredentials(needs_otp);
+    });
+    if (canceled.load()) throw hresult_canceled();
+    // Credentials belong only to the profile passed to the daemon.
+    try {
+        return prepared.ToJson().Encode();
+    } catch (...) {
+        throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
+    }
+}
+
+TunnelCredentials VpnChannelRuntime::Impl::RequestCredentials(bool needs_otp) const {
+    using winrt::Windows::Foundation::AsyncStatus;
+    if (canceled.load()) throw hresult_canceled();
+    const auto type = needs_otp ? VpnCredentialType::UsernameOtpPin : VpnCredentialType::UsernamePassword;
+    const auto operation = vpn_channel.RequestCredentialsAsync(type);
+    const auto deadline = std::chrono::steady_clock::now() + CredentialPromptTimeout;
+    while (operation.Status() == AsyncStatus::Started) {
+        const bool interrupted = canceled.load();
+        if (interrupted || std::chrono::steady_clock::now() >= deadline) {
+            try {
+                operation.Cancel();
+            } catch (...) {}
+            if (interrupted) throw hresult_canceled();
+            throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        }
+        std::this_thread::sleep_for(AsyncPollInterval);
+    }
+    if (canceled.load()) throw hresult_canceled();
+    const auto result = operation.GetResults();
+    if (!result) throw hresult_canceled();
+    const auto passkey = result.PasskeyCredential();
+    if (!passkey) throw hresult_canceled();
+    return {to_string(passkey.UserName()), to_string(passkey.Password())};
+}
+
+partout_controller_functions VpnChannelRuntime::Impl::ControllerFunctions() noexcept {
+    partout_controller_functions functions{};
     functions.set_delegate = [](void *ctx, const partout_controller_delegate *delegate) {
         static_cast<Impl *>(ctx)->SetDelegate(delegate);
     };
@@ -381,15 +372,20 @@ partout_daemon_bindings VpnChannelRuntime::Impl::Bindings() noexcept {
         static_cast<Impl *>(ctx)->OnCancel(code);
     };
     functions.configure_sockets = WinRT::ConfigureSockets;
-    bindings.events.ctx = this;
-    bindings.events.set_connection_status = [](void *ctx, const char *status) noexcept {
+    return functions;
+}
+
+partout_daemon_events VpnChannelRuntime::Impl::Events() noexcept {
+    partout_daemon_events events{};
+    events.ctx = this;
+    events.set_connection_status = [](void *ctx, const char *status) noexcept {
         const auto parsed = Models::TryReadStringEnum<Models::ConnectionStatus>(status);
         if (!parsed) return;
         auto &runtime = *static_cast<Impl *>(ctx);
         WriteValue(*runtime.store, TunnelEnvironment::ConnectionStatusKey, *parsed);
         runtime.OnConnectionStatus(*parsed);
     };
-    bindings.events.set_data_count = [](void *ctx, uint64_t received, uint64_t sent) noexcept {
+    events.set_data_count = [](void *ctx, uint64_t received, uint64_t sent) noexcept {
         const auto &runtime = *static_cast<Impl *>(ctx);
         constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
         if (received > Maximum || sent > Maximum) {
@@ -399,15 +395,15 @@ partout_daemon_bindings VpnChannelRuntime::Impl::Bindings() noexcept {
         const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
         WriteValue(*runtime.store, TunnelEnvironment::DataCountKey, count);
     };
-    bindings.events.set_last_error_code = [](void *ctx, const char *code) noexcept {
+    events.set_last_error_code = [](void *ctx, const char *code) noexcept {
         if (!code) return;
         const auto &runtime = *static_cast<Impl *>(ctx);
         WriteValue(*runtime.store, TunnelEnvironment::LastErrorCodeKey, code);
     };
-    bindings.events.remove = [](void *ctx, const char *key) noexcept {
+    events.remove = [](void *ctx, const char *key) noexcept {
         static_cast<Impl *>(ctx)->store->SetEnvironmentValue(key, nullptr);
     };
-    return bindings;
+    return events;
 }
 
 void VpnChannelRuntime::Impl::SetDelegate(const partout_controller_delegate *delegate) {
@@ -458,7 +454,7 @@ void VpnChannelRuntime::Impl::ReportError(const Models::PartoutErrorPair &pair) 
 
 void VpnChannelRuntime::Impl::WaitForConnection() {
     std::unique_lock lock(startup_mutex);
-    const bool completed = startup_changed.wait_for(lock, VpnChannelRuntime::StartupTimeout, [this] {
+    const bool completed = startup_changed.wait_for(lock, StartupTimeout, [this] {
         return StartupCompleteLocked();
     });
     if (canceled.load()) throw hresult_canceled();
