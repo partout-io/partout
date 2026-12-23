@@ -60,7 +60,7 @@ Channel::~Channel() {
         try {
             state_.channel.Stop();
         } catch (...) {
-            Log::AppendError("Partout::Channel: close failed: HRESULT=0x%08x",
+            Log::AppendError("Partout::Channel: stop failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
@@ -86,7 +86,7 @@ void Channel::AssociateTransport() {
     Log::AppendDebug("Partout::Channel: loopback transport ready");
 }
 
-std::unique_ptr<Tun> Channel::Open(const char *info_json, const Models::TunnelControllerOptions &options) {
+std::unique_ptr<Tun> Channel::Start(const char *info_json, const Models::TunnelControllerOptions &options) {
     auto tun = std::make_unique<Tun>(state_);
     if (!started_ || !started_->load()) {
         auto started = std::make_shared<std::atomic_bool>(true);
@@ -113,7 +113,7 @@ std::unique_ptr<Tun> Channel::Open(const char *info_json, const Models::TunnelCo
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
-        Log::AppendInfo("Partout::Channel: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
+        Log::AppendInfo("Partout::Channel: channel started: ipv4=%u, ipv6=%u, mtu=%u",
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
     }

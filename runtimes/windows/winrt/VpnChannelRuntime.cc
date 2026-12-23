@@ -353,9 +353,9 @@ partout_daemon_bindings VpnChannelRuntime::Impl::Bindings() noexcept {
     functions.set_tunnel = [](void *ctx, const char *, const char *json) noexcept -> partout_tun {
         auto &runtime = *static_cast<Impl *>(ctx);
         try {
-            return WinRT::WrapTun(runtime.channel->Open(json, runtime.controller_options));
+            return WinRT::WrapTun(runtime.channel->Start(json, runtime.controller_options));
         } catch (...) {
-            Log::AppendError("Partout: channel open failed: HRESULT=0x%08x",
+            Log::AppendError("Partout: channel start failed: HRESULT=0x%08x",
                 static_cast<unsigned>(to_hresult().value)
             );
             return nullptr;

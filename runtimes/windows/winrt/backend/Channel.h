@@ -21,7 +21,7 @@ public:
     Channel(const Channel &) = delete;
     Channel &operator=(const Channel &) = delete;
 
-    std::unique_ptr<Tun> Open(const char *info_json, const Models::TunnelControllerOptions &options);
+    std::unique_ptr<Tun> Start(const char *info_json, const Models::TunnelControllerOptions &options);
     void StopAsync() noexcept;
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
