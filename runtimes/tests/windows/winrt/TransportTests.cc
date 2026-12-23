@@ -78,44 +78,46 @@ void LoopbackMarkers() {
 }
 
 void ReceivePackets() {
-    auto queue = std::make_unique<Partout::ReceiveQueue>();
+    Partout::Channel channel{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
+    Partout::Tun tun(channel);
     uint8_t bytes[2]{1, 2};
-    assert(queue->Read(bytes, sizeof(bytes)) == PartoutIOWouldBlock);
-    assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_TIMEOUT);
-    queue->Push(bytes, sizeof(bytes));
-    queue->Push(bytes + 1, 1);
+    assert(tun.Read(bytes, sizeof(bytes)) == PartoutIOWouldBlock);
+    assert(WaitForSingleObject(tun.Handle(), 0) == WAIT_TIMEOUT);
+    tun.Push(bytes, sizeof(bytes));
+    tun.Push(bytes + 1, 1);
     bytes[0] = 0;
-    assert(queue->Read(bytes, 1) == -1);
+    assert(tun.Read(bytes, 1) == -1);
     assert(GetLastError() == ERROR_INSUFFICIENT_BUFFER);
-    assert(queue->Read(bytes, sizeof(bytes)) == 2);
+    assert(tun.Read(bytes, sizeof(bytes)) == 2);
     assert(bytes[0] == 1 && bytes[1] == 2);
-    assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_OBJECT_0);
-    assert(queue->Read(bytes, sizeof(bytes)) == 1 && bytes[0] == 2);
-    assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_TIMEOUT);
+    assert(WaitForSingleObject(tun.Handle(), 0) == WAIT_OBJECT_0);
+    assert(tun.Read(bytes, sizeof(bytes)) == 1 && bytes[0] == 2);
+    assert(WaitForSingleObject(tun.Handle(), 0) == WAIT_TIMEOUT);
 }
 
 void QueueBounds() {
-    auto queue = std::make_unique<Partout::ReceiveQueue>();
+    Partout::Channel channel{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
+    Partout::Tun tun(channel);
     std::array<uint8_t, 4096> packet{};
     for (unsigned i = 0; i < 129; ++i) {
         packet[0] = static_cast<uint8_t>(i);
-        queue->Push(packet.data(), 1);
+        tun.Push(packet.data(), 1);
     }
     for (unsigned i = 0; i < 128; ++i) {
-        assert(queue->Read(packet.data(), packet.size()) == 1 && packet[0] == i);
+        assert(tun.Read(packet.data(), packet.size()) == 1 && packet[0] == i);
     }
-    assert(queue->Read(packet.data(), packet.size()) == PartoutIOWouldBlock);
+    assert(tun.Read(packet.data(), packet.size()) == PartoutIOWouldBlock);
 
     // Fill the byte ring from a nonzero offset so the final packet wraps.
     for (unsigned i = 0; i < 65; ++i) {
         packet.fill(static_cast<uint8_t>(i));
-        queue->Push(packet.data(), packet.size());
+        tun.Push(packet.data(), packet.size());
     }
     for (unsigned i = 0; i < 64; ++i) {
-        assert(queue->Read(packet.data(), packet.size()) == 4096);
+        assert(tun.Read(packet.data(), packet.size()) == 4096);
         assert(packet.front() == i && packet.back() == i);
     }
-    assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_TIMEOUT);
+    assert(WaitForSingleObject(tun.Handle(), 0) == WAIT_TIMEOUT);
 }
 
 void SocketPolicy() {
