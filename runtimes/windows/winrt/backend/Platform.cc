@@ -104,7 +104,7 @@ partout_controller_functions ControllerFunctions() {
         auto controller = static_cast<Partout::TunnelController *>(raw);
         if (!controller) return;
         if (kill_switch) Log::AppendNotice("Partout: kill switch not implemented");
-        controller->Close();
+        // FIXME: ###, Do nothing, retain the routes to avoid temporary leaks
     };
     functions.cancel_tunnel = [](void *raw, const char *code) noexcept {
         auto controller = static_cast<Partout::TunnelController *>(raw);
