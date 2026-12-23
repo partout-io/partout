@@ -54,13 +54,13 @@ if(PP_BUILD_WINRT)
         runtimes/windows/SocketPolicy.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
+        runtimes/windows/winrt/backend/Channel.cc
         runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
         runtimes/windows/winrt/backend/PersistentStore.cc
         runtimes/windows/winrt/backend/Platform.cc
         runtimes/windows/winrt/backend/Tun.cc
-        runtimes/windows/winrt/backend/TunnelController.cc
     )
     set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")

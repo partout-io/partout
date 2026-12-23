@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
+#include "Channel.h"
 #include "LoopbackSignal.h"
-#include "TunnelController.h"
 #include "NetworkSettings.h"
 #include <windows.h>
 #include <partout/Log.h>
@@ -46,38 +46,21 @@ using namespace winrt::Windows::Networking::Vpn;
 
 namespace Partout {
 
-bool TunnelController::IsMarker(VpnPacketBuffer const &packet) {
+bool Channel::IsMarker(VpnPacketBuffer const &packet) {
     const auto buffer = packet.Buffer();
     return buffer.Length() == 1 && static_cast<char>(buffer.data()[0]) == LoopbackMarker;
 }
 
-TunnelController::TunnelController(
-    VpnChannel const &channel,
-    PersistentStore store,
-    Models::TunnelControllerOptions controller_options,
-    std::function<bool(const char *)> on_cancel
-)
-    : controller_options_(std::move(controller_options)), store_(std::move(store)),
-      state_(channel), on_cancel_(std::move(on_cancel)) {
-    // Keep an implicit MTA available to the daemon actor and Go callbacks.
-    // Activation factories can outlive an individual session.
-    static const auto apartment = [] {
-        CO_MTA_USAGE_COOKIE cookie{};
-        check_hresult(CoIncrementMTAUsage(&cookie));
-        return cookie;
-    }();
-    (void)apartment;
-}
+Channel::Channel(VpnChannel const &channel) : state_(channel) {}
 
-TunnelController::~TunnelController() {
-    monitor_.Stop();
+Channel::~Channel() {
     if (signal_) signal_->Stop();
     state_.SetTun(nullptr);
     if (started_ && started_->exchange(false)) {
         try {
             state_.channel.Stop();
         } catch (...) {
-            Log::AppendError("Partout::TunnelController: close failed: HRESULT=0x%08x",
+            Log::AppendError("Partout::Channel: close failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
@@ -88,7 +71,7 @@ TunnelController::~TunnelController() {
     } catch (...) {}
 }
 
-void TunnelController::AssociateTransport() {
+void Channel::AssociateTransport() {
     auto signal = std::make_shared<LoopbackSignal>(LoopbackMarker);
     Sockets::DatagramSocket transport;
     try {
@@ -100,14 +83,14 @@ void TunnelController::AssociateTransport() {
     }
     signal_ = std::move(signal);
     signal_transport_ = transport;
-    Log::AppendDebug("Partout::TunnelController: loopback transport ready");
+    Log::AppendDebug("Partout::Channel: loopback transport ready");
 }
 
-std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
+std::unique_ptr<Tun> Channel::Open(const char *info_json, const Models::TunnelControllerOptions &options) {
     auto tun = std::make_unique<Tun>(state_);
     if (!started_ || !started_->load()) {
         auto started = std::make_shared<std::atomic_bool>(true);
-        const NetworkSettings settings{info_json, controller_options_};
+        const NetworkSettings settings{info_json, options};
         if (!signal_transport_) AssociateTransport();
         // Windows requires null for an absent address family, not an empty view.
         state_.channel.StartWithMainTransport(
@@ -118,15 +101,19 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
         );
         started_ = std::move(started);
         try {
-            LoopbackSignal::Start(signal_, [channel = state_.channel](char marker) {
-                SendMarker(channel, marker);
-            }, LoopbackInterval);
+            LoopbackSignal::Start(
+                signal_,
+                [channel = state_.channel](char marker) {
+                    SendMarker(channel, marker);
+                },
+                LoopbackInterval
+            );
         } catch (...) {
-            Log::AppendError("Partout::TunnelController: loopback timer creation failed: HRESULT=0x%08x",
+            Log::AppendError("Partout::Channel: loopback timer creation failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
-        Log::AppendInfo("Partout::TunnelController: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
+        Log::AppendInfo("Partout::Channel: channel opened: ipv4=%u, ipv6=%u, mtu=%u",
             settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
         );
     }
@@ -134,20 +121,12 @@ std::unique_ptr<Tun> TunnelController::Open(const char *info_json) {
     return tun;
 }
 
-void TunnelController::LogSnapshot(const char *json) const noexcept {
-    if (!controller_options_.logsSnapshots) return;
-    try {
-        Log::AppendDebug("Partout::TunnelController: snapshot: %s", Log::Sensitive(json));
-    } catch (...) {}
-}
-
-void TunnelController::Cancel(const char *code) noexcept {
-    if (on_cancel_(code)) return;
+void Channel::StopAsync() noexcept {
     if (signal_) signal_->Stop();
     state_.SetTun(nullptr);
     if (!started_ || !started_->load()) return;
     // Stop can reenter Disconnect, which joins the daemon actor running this
-    // callback. Race Close for this channel generation without borrowing this.
+    // callback. Share the stop flag with the destructor without capturing this.
     try {
         winrt::Windows::System::Threading::ThreadPool::RunAsync(
             [channel = state_.channel, started = started_](auto const &) noexcept {
@@ -156,16 +135,16 @@ void TunnelController::Cancel(const char *code) noexcept {
                     channel.Stop();
                 } catch (...) {
                     started->store(true);
-                    Log::AppendError("Partout::TunnelController: cancellation failed");
+                    Log::AppendError("Partout::Channel: cancellation failed");
                 }
             }
         );
     } catch (...) {
-        Log::AppendError("Partout::TunnelController: unable to schedule cancellation");
+        Log::AppendError("Partout::Channel: unable to schedule cancellation");
     }
 }
 
-void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {
+void Channel::Encapsulate(VpnPacketBufferList const &packets) {
     std::lock_guard lock(state_.receive_mutex);
     const auto tun = state_.tun;
     if (!tun) return;

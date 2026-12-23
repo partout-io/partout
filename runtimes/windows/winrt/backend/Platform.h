@@ -3,7 +3,18 @@
 
 #pragma once
 #include <partout.h>
+#include <memory>
 
 namespace Partout {
-partout_controller_functions ControllerFunctions();
-}
+class Tun;
+
+namespace WinRT {
+partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept;
+bool ConfigureSockets(
+    void *ctx,
+    const partout_reachability *reachability,
+    const partout_socket_descriptor *sockets,
+    size_t count
+) noexcept;
+} // namespace WinRT
+} // namespace Partout

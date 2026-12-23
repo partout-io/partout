@@ -160,7 +160,7 @@ void ReplaceTun() {
 }
 
 void SocketPolicy() {
-    const auto configure = Partout::ControllerFunctions().configure_sockets;
+    const auto configure = Partout::WinRT::ConfigureSockets;
     assert(configure(nullptr, nullptr, nullptr, 0));
     assert(!configure(nullptr, nullptr, nullptr, 1));
     WSADATA data{};
