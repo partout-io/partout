@@ -11,17 +11,17 @@ const api = source.core.api;
 const logging = source.core_logging;
 const openvpn_logging = source.openvpn_internal.logging;
 
-const CapturingLogger = struct {
+pub const CapturingLogger = struct {
     var message: [512]u8 = undefined;
     var message_len: usize = 0;
 
-    fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, raw_message: [*:0]const u8) callconv(.c) void {
+    pub fn log(_: ?*anyopaque, _: c_int, _: ?*const partout_c.partout_log_context, raw_message: [*:0]const u8) callconv(.c) void {
         const value = std.mem.span(raw_message);
         message_len = @min(value.len, message.len);
         @memcpy(message[0..message_len], value[0..message_len]);
     }
 
-    fn lastMessage() []const u8 {
+    pub fn lastMessage() []const u8 {
         return message[0..message_len];
     }
 };

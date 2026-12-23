@@ -98,19 +98,24 @@ const OpenVPNConnection = struct {
         const source_configuration = if (openvpn.configuration) |*value|
             value
         else
-            return error.IncompleteModule;
+            return incompleteModule("missing configuration", .{});
         if (source_configuration.auth_user_pass orelse false) {
-            const supplied = openvpn.credentials orelse return error.IncompleteModule;
-            if (supplied.username.len == 0) return error.IncompleteModule;
+            const supplied = openvpn.credentials orelse
+                return incompleteModule("auth-user-pass requires credentials", .{});
+            if (supplied.username.len == 0)
+                return incompleteModule("auth-user-pass requires a username", .{});
         }
-        var configuration = try configuration_mod.applyingActiveModules(
+        var configuration = configuration_mod.applyingActiveModules(
             allocator,
             source_configuration,
             sandbox.profile,
-        );
+        ) catch |err| switch (err) {
+            error.IncompleteModule => return incompleteModule("unable to copy configuration", .{}),
+            error.OutOfMemory => return err,
+        };
         errdefer configuration.deinit(allocator);
-        configuration_mod.validate(&configuration) catch
-            return error.IncompleteModule;
+        configuration_mod.validate(&configuration) catch |err|
+            return incompleteModule("invalid configuration: {s}", .{@errorName(err)});
 
         const module_id = module.id();
         const maybe_endpoints = configuration_mod.processedRemotes(
@@ -121,9 +126,9 @@ const OpenVPNConnection = struct {
             error.OutOfMemory => return error.OutOfMemory,
             error.CryptoPRNG => return error.IdGeneration,
         };
-        const endpoints = maybe_endpoints orelse return error.IncompleteModule;
+        const endpoints = maybe_endpoints orelse return incompleteModule("missing remotes", .{});
         errdefer core.util.freeSlice(api.ExtendedEndpoint, allocator, endpoints);
-        if (endpoints.len == 0) return error.IncompleteModule;
+        if (endpoints.len == 0) return incompleteModule("empty remote list", .{});
 
         var credentials = if (openvpn.credentials) |value|
             value.clone(allocator) catch |err| switch (err) {
@@ -131,7 +136,7 @@ const OpenVPNConnection = struct {
                 error.InvalidJson,
                 error.InvalidModel,
                 error.UnsupportedModel,
-                => return error.IncompleteModule,
+                => return incompleteModule("invalid credentials: {s}", .{@errorName(err)}),
             }
         else
             null;
@@ -454,6 +459,11 @@ const OpenVPNConnection = struct {
         self.shutdown_reason = .explicit_stop;
     }
 };
+
+fn incompleteModule(comptime reason: []const u8, args: anytype) error{IncompleteModule} {
+    log.writef(.err, "Incomplete OpenVPN module: " ++ reason, args);
+    return error.IncompleteModule;
+}
 
 // MARK: - Session event callbacks
 

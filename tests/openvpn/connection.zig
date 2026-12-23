@@ -6,6 +6,7 @@ const std = @import("std");
 
 const builtin = @import("builtin");
 const source = @import("source");
+const CapturingLogger = @import("internal/logging.zig").CapturingLogger;
 
 const core = source.core;
 const connection = source.openvpn_connection;
@@ -15,21 +16,27 @@ const io = source.net_io;
 
 const api = core.api;
 
-test "OpenVPN auth-user-pass requires a username and allows an empty password" {
+test "OpenVPN logs the specific cause before returning IncompleteModule" {
     const Check = struct {
         fn ignoreEvent(_: *anyopaque, _: net.Connection.Event) void {}
 
-        fn create(credentials: ?api.OpenVPNCredentials) !void {
+        fn expectIncomplete(
+            configuration: api.OpenVPNConfiguration,
+            credentials: ?api.OpenVPNCredentials,
+            comptime reason: []const u8,
+        ) !void {
+            try std.testing.expectError(error.IncompleteModule, create(configuration, credentials));
+            try std.testing.expectEqualStrings("Incomplete OpenVPN module: " ++ reason, CapturingLogger.lastMessage());
+        }
+
+        fn create(configuration: api.OpenVPNConfiguration, credentials: ?api.OpenVPNCredentials) !void {
             const module_id: api.UUID = "11111111-1111-4111-8111-111111111111".*;
             const profile = api.Profile{
                 .id = "22222222-2222-4222-8222-222222222222".*,
                 .name = "OpenVPN",
                 .modules = &.{.{ .OpenVPN = .{
                     .id = module_id,
-                    .configuration = .{
-                        .auth_user_pass = true,
-                        .remotes = &.{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?},
-                    },
+                    .configuration = configuration,
                     .credentials = credentials,
                 } }},
                 .active_modules_ids = &.{module_id},
@@ -49,10 +56,26 @@ test "OpenVPN auth-user-pass requires a username and allows an empty password" {
             defer created.destroy();
         }
     };
-    try std.testing.expectError(error.IncompleteModule, Check.create(null));
-    try std.testing.expectError(error.IncompleteModule, Check.create(.{ .otp_method = .none }));
-    try std.testing.expectError(error.IncompleteModule, Check.create(.{ .password = "password", .otp_method = .none }));
-    try Check.create(.{ .username = "user", .otp_method = .none });
+    const logging = source.core_logging;
+    logging.init(logging.default_options, false, CapturingLogger.log, null);
+    defer logging.deinit();
+
+    const configuration = api.OpenVPNConfiguration{
+        .auth_user_pass = true,
+        .remotes = &.{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?},
+    };
+    try Check.expectIncomplete(configuration, null, "auth-user-pass requires credentials");
+    try Check.expectIncomplete(configuration, .{ .otp_method = .none }, "auth-user-pass requires a username");
+    try Check.expectIncomplete(
+        configuration,
+        .{ .password = "password", .otp_method = .none },
+        "auth-user-pass requires a username",
+    );
+    try Check.create(configuration, .{ .username = "user", .otp_method = .none });
+
+    try Check.expectIncomplete(.{ .tls_wrap = .{ .strategy = .cryptV2 } }, null, "invalid configuration: MissingWrappedKey");
+    try Check.expectIncomplete(.{}, null, "missing remotes");
+    try Check.expectIncomplete(.{ .remotes = &.{} }, null, "empty remote list");
 }
 
 test "OpenVPN preserves authentication for reconnect and rebind shutdown" {
