@@ -23,8 +23,9 @@ public:
     Channel(const Channel &) = delete;
     Channel &operator=(const Channel &) = delete;
 
-    std::unique_ptr<Tun> Start(const NetworkSettings &settings);
+    void Start(const NetworkSettings &settings);
     void StopAsync() noexcept;
+    std::unique_ptr<Tun> MakeTun();
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
 private:
@@ -33,7 +34,6 @@ private:
     struct Writer;
 
     void AssociateTransport();
-    void Attach(Tun &tun) noexcept;
     void Detach(const Tun *expected = nullptr) noexcept;
     void ReplaceTunLocked(Tun *tun) noexcept;
     int Write(const Tun &source, const uint8_t *bytes, size_t length) noexcept;

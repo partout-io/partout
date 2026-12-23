@@ -137,10 +137,9 @@ struct ChannelTests final {
 
 void ChannelTests::ReplaceTun() {
     Channel channel{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
-    auto first = std::make_unique<Tun>(channel);
-    auto next = std::make_unique<Tun>(channel);
     assert(!channel.tun_);
-    channel.Attach(*first);
+    auto first = channel.MakeTun();
+    assert(channel.tun_ == first.get());
     uint8_t byte = 42;
     assert(first->Write(nullptr, 1) == -1 && GetLastError() == ERROR_INVALID_PARAMETER);
     assert(first->Write(&byte, 0) == -1 && GetLastError() == ERROR_INVALID_PARAMETER);
@@ -151,13 +150,13 @@ void ChannelTests::ReplaceTun() {
     auto ready = started.get_future();
     auto replacement = std::async(std::launch::async, [&] {
         started.set_value();
-        channel.Attach(*next);
+        return channel.MakeTun();
     });
     ready.wait();
     assert(replacement.wait_for(std::chrono::milliseconds(20)) == std::future_status::timeout);
     channel.tun_->Push(&byte, 1);
     batch.unlock();
-    replacement.get();
+    auto next = replacement.get();
     assert(first->Read(&byte, 1) == 1 && byte == 42);
     assert(first->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     first.reset();
@@ -171,8 +170,7 @@ void ChannelTests::ReplaceTun() {
     assert(!channel.tun_);
     assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     {
-        auto reopened = std::make_unique<Tun>(channel);
-        channel.Attach(*reopened);
+        auto reopened = channel.MakeTun();
         assert(channel.tun_ == reopened.get());
         assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     }

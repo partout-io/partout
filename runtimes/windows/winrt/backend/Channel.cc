@@ -194,38 +194,34 @@ void Channel::AssociateTransport() {
     Log::AppendDebug("Partout::Channel: loopback transport ready");
 }
 
-std::unique_ptr<Tun> Channel::Start(const NetworkSettings &settings) {
-    auto tun = std::make_unique<Tun>(*this);
-    if (!started_ || !started_->load()) {
-        auto started = std::make_shared<std::atomic_bool>(true);
-        if (!signal_transport_) AssociateTransport();
-        // Windows requires null for an absent address family, not an empty view.
-        vpn_channel_.StartWithMainTransport(
-            settings.IPv4().Size() ? settings.IPv4().GetView() : nullptr,
-            settings.IPv6().Size() ? settings.IPv6().GetView() : nullptr, VpnInterfaceId{nullptr},
-            settings.Routes(), settings.Domains(), settings.MTU(), settings.MaxFrame(), false,
-            signal_transport_
+void Channel::Start(const NetworkSettings &settings) {
+    if (started_ && started_->load()) return;
+    auto started = std::make_shared<std::atomic_bool>(true);
+    if (!signal_transport_) AssociateTransport();
+    // Windows requires null for an absent address family, not an empty view.
+    vpn_channel_.StartWithMainTransport(
+        settings.IPv4().Size() ? settings.IPv4().GetView() : nullptr,
+        settings.IPv6().Size() ? settings.IPv6().GetView() : nullptr, VpnInterfaceId{nullptr},
+        settings.Routes(), settings.Domains(), settings.MTU(), settings.MaxFrame(), false,
+        signal_transport_
+    );
+    started_ = std::move(started);
+    try {
+        LoopbackSignal::Start(
+            signal_,
+            [channel = vpn_channel_](char marker) {
+                SendMarker(channel, marker);
+            },
+            LoopbackInterval
         );
-        started_ = std::move(started);
-        try {
-            LoopbackSignal::Start(
-                signal_,
-                [channel = vpn_channel_](char marker) {
-                    SendMarker(channel, marker);
-                },
-                LoopbackInterval
-            );
-        } catch (...) {
-            Log::AppendError("Partout::Channel: loopback timer creation failed: HRESULT=0x%08x",
-                static_cast<unsigned int>(to_hresult().value)
-            );
-        }
-        Log::AppendInfo("Partout::Channel: channel started: ipv4=%u, ipv6=%u, mtu=%u",
-            settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
+    } catch (...) {
+        Log::AppendError("Partout::Channel: loopback timer creation failed: HRESULT=0x%08x",
+            static_cast<unsigned int>(to_hresult().value)
         );
     }
-    Attach(*tun);
-    return tun;
+    Log::AppendInfo("Partout::Channel: channel started: ipv4=%u, ipv6=%u, mtu=%u",
+        settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
+    );
 }
 
 void Channel::StopAsync() noexcept {
@@ -251,9 +247,11 @@ void Channel::StopAsync() noexcept {
     }
 }
 
-void Channel::Attach(Tun &tun) noexcept {
+std::unique_ptr<Tun> Channel::MakeTun() {
+    auto tun = std::make_unique<Tun>(*this);
     std::lock_guard lock(writer_->mutex);
-    ReplaceTunLocked(&tun);
+    ReplaceTunLocked(tun.get());
+    return tun;
 }
 
 void Channel::Detach(const Tun *expected) noexcept {

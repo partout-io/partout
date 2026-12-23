@@ -346,9 +346,10 @@ partout_controller_functions VpnChannelRuntime::Impl::ControllerFunctions() noex
         auto &runtime = *static_cast<Impl *>(ctx);
         try {
             const NetworkSettings settings{json, runtime.controller_options};
-            return WinRT::WrapTun(runtime.channel->Start(settings));
+            runtime.channel->Start(settings);
+            return WinRT::WrapTun(runtime.channel->MakeTun());
         } catch (...) {
-            Log::AppendError("Partout: channel start failed: HRESULT=0x%08x",
+            Log::AppendError("Partout: tunnel setup failed: HRESULT=0x%08x",
                 static_cast<unsigned>(to_hresult().value)
             );
             return nullptr;
