@@ -6,8 +6,10 @@
 #include "Tun.h"
 #include <partout/models/TunnelControllerOptions.h>
 #include <winrt/Windows.Networking.Sockets.h>
+#include <winrt/Windows.Networking.Vpn.h>
 #include <atomic>
 #include <memory>
+#include <mutex>
 
 namespace Partout {
 class LoopbackSignal;
@@ -26,8 +28,21 @@ public:
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
 private:
+    friend class Tun;
+    friend struct ChannelTests;
+    struct Writer;
+
     void AssociateTransport();
-    Tun::State state_;
+    void Attach(Tun &tun) noexcept;
+    void Detach(const Tun *expected = nullptr) noexcept;
+    void ReplaceTunLocked(Tun *tun) noexcept;
+    int Write(const Tun &source, const uint8_t *bytes, size_t length) noexcept;
+
+    winrt::Windows::Networking::Vpn::VpnChannel vpn_channel_;
+    // Either lock protects a read of tun_. Replacement drains both packet paths.
+    std::mutex receive_mutex_;
+    std::shared_ptr<Writer> writer_;
+    Tun *tun_ = nullptr;
     std::shared_ptr<LoopbackSignal> signal_;
     winrt::Windows::Networking::Sockets::DatagramSocket signal_transport_{nullptr};
     std::shared_ptr<std::atomic_bool> started_;

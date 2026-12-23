@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
+#include "backend/Channel.h"
 #include "backend/LoopbackSignal.h"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Networking.h>
@@ -117,48 +118,6 @@ void QueueBounds() {
     assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_TIMEOUT);
 }
 
-void ReplaceTun() {
-    Partout::Tun::State state{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
-    auto first = std::make_unique<Partout::Tun>(state);
-    auto next = std::make_unique<Partout::Tun>(state);
-    assert(!state.tun);
-    state.SetTun(first.get());
-    uint8_t byte = 42;
-
-    // Replacement must wait for the entire receive batch.
-    std::unique_lock batch(state.receive_mutex);
-    std::promise<void> started;
-    auto ready = started.get_future();
-    auto replacement = std::async(std::launch::async, [&] {
-        started.set_value();
-        state.SetTun(next.get());
-    });
-    ready.wait();
-    assert(replacement.wait_for(std::chrono::milliseconds(20)) == std::future_status::timeout);
-    state.tun->Push(&byte, 1);
-    batch.unlock();
-    replacement.get();
-    assert(first->Read(&byte, 1) == 1 && byte == 42);
-    assert(first->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
-    first.reset();
-    assert(WaitForSingleObject(next->Handle(), 0) == WAIT_TIMEOUT);
-    assert(next->Read(&byte, 1) == PartoutIOWouldBlock);
-    assert(state.tun == next.get());
-    state.tun->Push(&byte, 1);
-    assert(next->Read(&byte, 1) == 1 && byte == 42);
-
-    state.SetTun(nullptr);
-    assert(!state.tun);
-    assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
-    {
-        auto reopened = std::make_unique<Partout::Tun>(state);
-        state.SetTun(reopened.get());
-        assert(state.tun == reopened.get());
-        assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
-    }
-    assert(!state.tun);
-}
-
 void SocketPolicy() {
     const auto configure = Partout::WinRT::ConfigureSockets;
     assert(configure(nullptr, nullptr, nullptr, 0));
@@ -171,11 +130,61 @@ void SocketPolicy() {
 }
 } // namespace
 
+namespace Partout {
+struct ChannelTests final {
+    static void ReplaceTun();
+};
+
+void ChannelTests::ReplaceTun() {
+    Channel channel{winrt::Windows::Networking::Vpn::VpnChannel{nullptr}};
+    auto first = std::make_unique<Tun>(channel);
+    auto next = std::make_unique<Tun>(channel);
+    assert(!channel.tun_);
+    channel.Attach(*first);
+    uint8_t byte = 42;
+    assert(first->Write(nullptr, 1) == -1 && GetLastError() == ERROR_INVALID_PARAMETER);
+    assert(first->Write(&byte, 0) == -1 && GetLastError() == ERROR_INVALID_PARAMETER);
+
+    // Replacement must wait for the entire receive batch.
+    std::unique_lock batch(channel.receive_mutex_);
+    std::promise<void> started;
+    auto ready = started.get_future();
+    auto replacement = std::async(std::launch::async, [&] {
+        started.set_value();
+        channel.Attach(*next);
+    });
+    ready.wait();
+    assert(replacement.wait_for(std::chrono::milliseconds(20)) == std::future_status::timeout);
+    channel.tun_->Push(&byte, 1);
+    batch.unlock();
+    replacement.get();
+    assert(first->Read(&byte, 1) == 1 && byte == 42);
+    assert(first->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
+    first.reset();
+    assert(WaitForSingleObject(next->Handle(), 0) == WAIT_TIMEOUT);
+    assert(next->Read(&byte, 1) == PartoutIOWouldBlock);
+    assert(channel.tun_ == next.get());
+    channel.tun_->Push(&byte, 1);
+    assert(next->Read(&byte, 1) == 1 && byte == 42);
+
+    channel.StopAsync();
+    assert(!channel.tun_);
+    assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
+    {
+        auto reopened = std::make_unique<Tun>(channel);
+        channel.Attach(*reopened);
+        assert(channel.tun_ == reopened.get());
+        assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
+    }
+    assert(!channel.tun_);
+}
+} // namespace Partout
+
 int main() {
     winrt::init_apartment();
     LoopbackMarkers();
     ReceivePackets();
     QueueBounds();
-    ReplaceTun();
+    Partout::ChannelTests::ReplaceTun();
     SocketPolicy();
 }
