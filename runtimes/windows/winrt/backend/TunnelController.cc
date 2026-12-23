@@ -86,8 +86,6 @@ TunnelController::~TunnelController() {
     try {
         if (signal_transport_) signal_transport_.Close();
     } catch (...) {}
-    signal_transport_ = nullptr;
-    signal_.reset();
 }
 
 void TunnelController::AssociateTransport() {
