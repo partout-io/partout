@@ -71,7 +71,21 @@ TunnelController::TunnelController(
 
 TunnelController::~TunnelController() {
     monitor_.Stop();
-    Close();
+    if (signal_) signal_->Stop();
+    state_.SetTun(nullptr);
+    if (started_ && started_->exchange(false)) {
+        try {
+            state_.channel.Stop();
+        } catch (...) {
+            Log::AppendError("Partout::TunnelController: close failed: HRESULT=0x%08x",
+                static_cast<unsigned int>(to_hresult().value)
+            );
+        }
+    }
+    // Release setup resources even if channel startup failed.
+    try {
+        if (signal_transport_) signal_transport_.Close();
+    } catch (...) {}
 }
 
 void TunnelController::AssociateTransport() {
@@ -149,26 +163,6 @@ void TunnelController::Cancel(const char *code) noexcept {
     } catch (...) {
         Log::AppendError("Partout::TunnelController: unable to schedule cancellation");
     }
-}
-
-void TunnelController::Close() noexcept {
-    if (signal_) signal_->Stop();
-    state_.SetTun(nullptr);
-    if (started_ && started_->exchange(false)) {
-        try {
-            state_.channel.Stop();
-        } catch (...) {
-            Log::AppendError("Partout::TunnelController: close failed: HRESULT=0x%08x",
-                static_cast<unsigned int>(to_hresult().value)
-            );
-        }
-    }
-    // Release setup resources even if channel startup failed.
-    try {
-        if (signal_transport_) signal_transport_.Close();
-    } catch (...) {}
-    signal_transport_ = nullptr;
-    signal_.reset();
 }
 
 void TunnelController::Encapsulate(VpnPacketBufferList const &packets) {

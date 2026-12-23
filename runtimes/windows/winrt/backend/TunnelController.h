@@ -40,7 +40,6 @@ public:
     std::unique_ptr<Tun> Open(const char *info_json);
     void LogSnapshot(const char *json) const noexcept;
     void Cancel(const char *code) noexcept;
-    void Close() noexcept;
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
 private:
