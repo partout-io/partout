@@ -56,6 +56,7 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/WinRTTunnelStrategy.cc
         runtimes/windows/winrt/backend/Channel.cc
         runtimes/windows/winrt/backend/Errors.cc
+        runtimes/windows/winrt/backend/LoopbackSignal.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
         runtimes/windows/winrt/backend/PersistentStore.cc
