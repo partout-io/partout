@@ -206,7 +206,7 @@ test "daemon handles for distinct profiles own independent bindings and stop in 
     const root = try std.testing.allocator.printSentinel(".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
     defer std.testing.allocator.free(root);
     const original = comptime mock.dnsOnlyProfileJson();
-    var other_profile: [original.len:0]u8 = undefined;
+    var other_profile: [original.len:0]u8 = @splat(0);
     const replacements = std.mem.replace(
         u8,
         original,
