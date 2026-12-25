@@ -5,6 +5,7 @@
 import NetworkExtension
 
 public final class PartoutProviderRuntime: Sendable {
+    private let daemon = Daemon()
     private let ctx: LogContext
     public let profile: Profile
     public let environment: UserDefaultsEnvironment
@@ -79,7 +80,6 @@ public final class PartoutProviderRuntime: Sendable {
                 free(cCacheDir)
             }
             let daemonOptions = partout_daemon_options(
-                is_daemon: false,
                 starts_immediately: false,
                 cancels_unrecoverable: false,
                 cache_dir: cCacheDir,
@@ -95,7 +95,7 @@ public final class PartoutProviderRuntime: Sendable {
                     options: daemonOptions,
                     bindings: bindingsPtr
                 )
-                return partout_daemon_start(&start_args)
+                return daemon.start(&start_args)
             }
         }
         let cResult = partout_completion_code(result)
@@ -112,13 +112,13 @@ public final class PartoutProviderRuntime: Sendable {
 
     public func holdTunnel() async {
         pp_log(ctx, .notice, "Hold runtime")
-        partout_daemon_hold()
+        daemon.hold()
     }
 
     public func stopTunnel() async {
         pp_log(ctx, .notice, "Stop runtime")
         controller.setNetworkLoggingEnabled(false)
-        partout_daemon_stop()
+        daemon.stop()
     }
 
     public func cancelTunnelWithError(_: Error?) {}
@@ -149,6 +149,27 @@ public final class PartoutProviderRuntime: Sendable {
 
     public nonisolated func wake() {
         pp_log(ctx, .debug, "Runtime is about to wake up")
+    }
+}
+
+private final class Daemon: @unchecked Sendable {
+    private let lock = SemaphoreMutex()
+    private var handle: OpaquePointer?
+
+    deinit {
+        partout_daemon_stop(&handle)
+    }
+
+    func start(_ args: inout partout_daemon_start_args) -> Int32 {
+        lock.with { partout_daemon_start(&handle, &args) }
+    }
+
+    func hold() {
+        lock.with { partout_daemon_hold(&handle) }
+    }
+
+    func stop() {
+        lock.with { partout_daemon_stop(&handle) }
     }
 }
 
