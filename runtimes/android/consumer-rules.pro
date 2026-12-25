@@ -3,6 +3,11 @@
     native <methods>;
 }
 
+# JNI constructs this exception from the daemon completion code.
+-keep class io.partout.abi.PartoutException {
+    public <init>(int);
+}
+
 # The runtime resolves controller callbacks by name and signature through JNI.
 -keep interface io.partout.NativeTunnelControllerJNI {
     public long setDelegate(long);

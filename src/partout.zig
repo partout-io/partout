@@ -28,36 +28,6 @@ pub const panic = std.debug.FullPanic(panicHandler);
 
 const allocator = std.heap.c_allocator;
 
-var daemon_runtime: ?*abi.DaemonRuntime = null;
-var daemon_process_lock: DaemonProcessLock = .{};
-
-const DaemonProcessLock = struct {
-    mutex: core.Mutex = .{},
-    condition: core.Condition = .{},
-    is_locked: bool = false,
-
-    fn prepare(self: *DaemonProcessLock) void {
-        self.mutex.lock();
-        defer self.mutex.unlock();
-        self.is_locked = true;
-    }
-
-    fn wait(self: *DaemonProcessLock) void {
-        self.mutex.lock();
-        defer self.mutex.unlock();
-        while (self.is_locked) {
-            self.condition.wait(&self.mutex);
-        }
-    }
-
-    fn release(self: *DaemonProcessLock) void {
-        self.mutex.lock();
-        defer self.mutex.unlock();
-        self.is_locked = false;
-        self.condition.broadcast();
-    }
-};
-
 /// Prints at most a 4096-char message (0-terminated).
 fn panicHandler(message: []const u8, _: ?usize) noreturn {
     var buffer: [4097]u8 = undefined;
@@ -251,12 +221,14 @@ pub export fn partout_tun_wrap_callbacks(ctx: ?*anyopaque, callbacks: [*c]const 
 }
 
 pub export fn partout_daemon_start(
+    handle: ?*partout_c.partout_daemon,
     args_pointer: ?*const partout_c.partout_daemon_start_args,
 ) callconv(.c) c_int {
     const args = args_pointer orelse return partout_c.PartoutCompletionCodeArgs;
     var releases_bindings = true;
     defer if (releases_bindings) releaseDaemonBindings(args.bindings);
-    if (daemon_runtime != null) return mapErrorToCode(error.AlreadyStarted);
+    const slot = handle orelse return partout_c.PartoutCompletionCodeArgs;
+    if (slot.* != null) return mapErrorToCode(error.AlreadyStarted);
 
     var error_info: api.JsonErrorInfo = .{};
     var options = abi.DaemonOptions.init(allocator, args.*, &error_info) catch |err| {
@@ -284,25 +256,22 @@ pub export fn partout_daemon_start(
         return mapErrorToCode(err);
     };
     log.write(.debug, "partout_daemon_start: runtime.start returned");
-    const is_daemon = runtime.options.is_daemon;
-    if (is_daemon) daemon_process_lock.prepare();
-    daemon_runtime = runtime;
-    if (is_daemon) daemon_process_lock.wait();
+    slot.* = @ptrCast(runtime);
     return partout_c.PartoutCompletionCodeOK;
 }
 
-pub export fn partout_daemon_hold() callconv(.c) void {
-    const runtime = daemon_runtime orelse return;
+pub export fn partout_daemon_hold(handle: ?*const partout_c.partout_daemon) callconv(.c) void {
+    const slot = handle orelse return;
+    const runtime: *const abi.DaemonRuntime = @ptrCast(@alignCast(slot.* orelse return));
     runtime.hold();
 }
 
-pub export fn partout_daemon_stop() callconv(.c) void {
-    const runtime = daemon_runtime orelse return;
-    const is_daemon = runtime.options.is_daemon;
+pub export fn partout_daemon_stop(handle: ?*partout_c.partout_daemon) callconv(.c) void {
+    const slot = handle orelse return;
+    const runtime: *abi.DaemonRuntime = @ptrCast(@alignCast(slot.* orelse return));
+    slot.* = null;
     runtime.stop();
     runtime.destroy(allocator);
-    daemon_runtime = null;
-    if (is_daemon) daemon_process_lock.release();
 }
 
 fn releaseDaemonBindings(bindings: ?*const partout_c.partout_daemon_bindings) void {

@@ -84,7 +84,7 @@ struct VpnChannelRuntime::Impl final {
     ErrorLocalizer localize_error;
     std::string environment_prefix;
     std::atomic_bool canceled{false};
-    bool daemon_started = false;
+    partout_daemon daemon = nullptr;
 
     std::optional<NetworkMonitor> monitor;
     std::optional<PersistentStore> store;
@@ -244,10 +244,9 @@ void VpnChannelRuntime::Impl::Start() {
             .bindings = &bindings
         };
         // The C ABI consumes the bindings even if startup fails.
-        if (partout_daemon_start(&args) != PartoutCompletionCodeOK) {
+        if (partout_daemon_start(&daemon, &args) != PartoutCompletionCodeOK) {
             throw hresult_error(E_FAIL, L"Unable to start Partout daemon");
         }
-        daemon_started = true;
         Log::AppendDebug("Partout::VpnChannelRuntime: waiting for connection");
         WaitForConnection();
         Log::AppendInfo("Partout::VpnChannelRuntime: connected");
@@ -271,11 +270,10 @@ void VpnChannelRuntime::Impl::Start() {
 void VpnChannelRuntime::Impl::Stop() noexcept {
     // Destroying the daemon joins its actor and drains accepted preparation,
     // detaches native receive callbacks, and releases its transports.
-    if (daemon_started) {
+    if (daemon) {
         // Hold preserves the final environment for the app. Stop releases the runtime.
-        partout_daemon_hold();
-        partout_daemon_stop();
-        daemon_started = false;
+        partout_daemon_hold(&daemon);
+        partout_daemon_stop(&daemon);
     }
     monitor.reset();
     store.reset();

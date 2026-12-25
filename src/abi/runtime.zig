@@ -26,7 +26,6 @@ pub const RuntimeError = net.DaemonError || error{
 pub const DaemonOptions = struct {
     profile: api.Profile,
     cache_dir: [:0]const u8,
-    is_daemon: bool,
     starts_immediately: bool,
     cancels_unrecoverable: bool,
     min_data_count_delta: u64,
@@ -89,7 +88,6 @@ pub const DaemonOptions = struct {
         return .{
             .profile = profile,
             .cache_dir = cache_dir,
-            .is_daemon = args.options.is_daemon,
             .starts_immediately = args.options.starts_immediately,
             .cancels_unrecoverable = args.options.cancels_unrecoverable,
             .min_data_count_delta = args.options.min_data_count_delta,

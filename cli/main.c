@@ -123,7 +123,8 @@ int main(int argc, char **argv)
         },
         .bindings = &bindings
     };
-    const int result = partout_daemon_start(&args);
+    partout_daemon daemon = NULL;
+    const int result = partout_daemon_start(&daemon, &args);
     free(profile);
     if (result != PartoutCompletionCodeOK) {
         fprintf(stderr, "Unable to start Partout: %d\n", result);
@@ -132,6 +133,6 @@ int main(int argc, char **argv)
 
     puts("Press Enter to disconnect.");
     getchar();
-    partout_daemon_stop();
+    partout_daemon_stop(&daemon);
     return 0;
 }
