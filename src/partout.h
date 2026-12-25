@@ -239,7 +239,10 @@ typedef struct {
     const partout_daemon_bindings *bindings;
 } partout_daemon_start_args;
 
-/* Each owner initializes a separate handle to NULL and serializes calls on it.
+/* Each live daemon belongs to one profile ID. Daemons for distinct profile
+ * IDs may run concurrently. The caller must enforce one live daemon per
+ * profile ID and wait for stop to return before restarting that profile.
+ * Initialize each handle to NULL and serialize lifecycle calls on it.
  * Start consumes the bindings even on failure. It returns immediately after
  * startup, leaving the handle unchanged on failure or if already occupied.
  * Hold borrows the handle. Stop clears it before teardown and releases the

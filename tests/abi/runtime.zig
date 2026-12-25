@@ -200,19 +200,30 @@ const ControllerProbe = struct {
     }
 };
 
-test "daemon handles own independent bindings and stop in either order" {
+test "daemon handles for distinct profiles own independent bindings and stop in either order" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try std.testing.allocator.printSentinel(".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
     defer std.testing.allocator.free(root);
-    var args = daemonStartArgs(mock.dnsOnlyProfileJson().ptr);
-    args.options.cache_dir = root.ptr;
+    const original = comptime mock.dnsOnlyProfileJson();
+    var other_profile: [original.len:0]u8 = undefined;
+    const replacements = std.mem.replace(
+        u8,
+        original,
+        "00000000-0000-4000-8000-000000000000",
+        "00000000-0000-4000-8000-000000000001",
+        &other_profile,
+    );
+    try std.testing.expectEqual(1, replacements);
+    const profiles = [_][:0]const u8{ original, &other_profile };
 
     for (0..2) |first| {
         var probes = [_]ControllerProbe{ .{}, .{} };
         var handles = [_]partout_c.partout_daemon{ null, null };
         defer for (&handles) |*handle| source.partout.partout_daemon_stop(handle);
-        for (&handles, &probes) |*handle, *probe| {
+        for (&handles, &probes, profiles) |*handle, *probe, profile| {
+            var args = daemonStartArgs(profile.ptr);
+            args.options.cache_dir = root.ptr;
             const bindings: partout_c.partout_daemon_bindings = .{
                 .controller = probe,
                 .controller_functions = ControllerProbe.functions(),
