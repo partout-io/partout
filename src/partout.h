@@ -222,7 +222,6 @@ typedef enum {
 
 /* Daemon options. */
 typedef struct {
-    bool is_daemon;
     bool starts_immediately;
     bool cancels_unrecoverable;
     /* Cache root. Defaults to the system temporary directory if NULL. */
@@ -240,10 +239,15 @@ typedef struct {
     const partout_daemon_bindings *bindings;
 } partout_daemon_start_args;
 
-/* Daemon functions. */
-int partout_daemon_start(const partout_daemon_start_args *args);
-void partout_daemon_hold(void);
-void partout_daemon_stop(void);
+/* Each owner initializes a separate handle to NULL and serializes calls on it.
+ * Start consumes the bindings even on failure. It returns immediately after
+ * startup, leaving the handle unchanged on failure or if already occupied.
+ * Hold borrows the handle. Stop clears it before teardown and releases the
+ * bindings. Both are safe on NULL. Do not retain copies after stop. */
+typedef struct partout_daemon_instance *partout_daemon;
+int partout_daemon_start(partout_daemon *daemon, const partout_daemon_start_args *args);
+void partout_daemon_hold(const partout_daemon *daemon);
+void partout_daemon_stop(partout_daemon *daemon);
 
 #ifdef __cplusplus
 }
