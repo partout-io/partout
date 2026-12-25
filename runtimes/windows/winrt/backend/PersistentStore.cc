@@ -13,7 +13,7 @@ auto LocalSettings() {
 }
 }
 
-namespace Partout {
+namespace Partout::WinRT {
 PersistentStore::PersistentStore(const std::string &prefix, const std::string &id) {
     if (prefix.empty() || id.empty()) return;
     container_name_ = prefix + "." + id;

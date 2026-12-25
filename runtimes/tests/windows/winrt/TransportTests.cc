@@ -21,7 +21,7 @@ namespace {
 void LoopbackMarkers() {
     using namespace std::chrono_literals;
     constexpr char TestMarker = '\xA5';
-    auto signal = std::make_shared<Partout::LoopbackSignal>(TestMarker);
+    auto signal = std::make_shared<Partout::WinRT::LoopbackSignal>(TestMarker);
     winrt::Windows::Networking::Sockets::DatagramSocket receiver;
     struct Markers final {
         std::mutex mutex;
@@ -36,7 +36,7 @@ void LoopbackMarkers() {
         ++markers->count;
         markers->changed.notify_one();
     });
-    Partout::LoopbackSignal::Connect(signal, receiver, 5s);
+    Partout::WinRT::LoopbackSignal::Connect(signal, receiver, 5s);
     // Stand in for VpnChannel's send path with the connected WinRT socket.
     const auto sendMarker = [](const auto &socket, char marker) {
         winrt::Windows::Storage::Streams::DataWriter writer{socket.OutputStream()};
@@ -55,14 +55,14 @@ void LoopbackMarkers() {
     other.MessageReceived([](auto const &, auto const &) { assert(false); });
     const auto info = receiver.Information();
     other.ConnectAsync(info.RemoteAddress(), info.RemotePort()).get();
-    Partout::LoopbackSignal::Start(signal, [](char) {}, 2s);
+    Partout::WinRT::LoopbackSignal::Start(signal, [](char) {}, 2s);
     sendMarker(receiver, 'X');
     sendMarker(other, TestMarker);
     expectQuiet(0);
     other.Close();
     signal->Stop();
 
-    Partout::LoopbackSignal::Start(signal, [receiver, sendMarker](char marker) {
+    Partout::WinRT::LoopbackSignal::Start(signal, [receiver, sendMarker](char marker) {
         sendMarker(receiver, marker);
     }, 100ms);
     unsigned stopped;
@@ -78,7 +78,7 @@ void LoopbackMarkers() {
 }
 
 void ReceivePackets() {
-    auto queue = std::make_unique<Partout::ReceiveQueue>();
+    auto queue = std::make_unique<Partout::WinRT::ReceiveQueue>();
     uint8_t bytes[2]{1, 2};
     assert(queue->Read(bytes, sizeof(bytes)) == PartoutIOWouldBlock);
     assert(WaitForSingleObject(queue->Handle(), 0) == WAIT_TIMEOUT);
@@ -95,7 +95,7 @@ void ReceivePackets() {
 }
 
 void QueueBounds() {
-    auto queue = std::make_unique<Partout::ReceiveQueue>();
+    auto queue = std::make_unique<Partout::WinRT::ReceiveQueue>();
     std::array<uint8_t, 4096> packet{};
     for (unsigned i = 0; i < 129; ++i) {
         packet[0] = static_cast<uint8_t>(i);
@@ -130,7 +130,7 @@ void SocketPolicy() {
 }
 } // namespace
 
-namespace Partout {
+namespace Partout::WinRT {
 struct ChannelTests final {
     static void ReplaceTun();
 };
@@ -166,7 +166,7 @@ void ChannelTests::ReplaceTun() {
     channel.tun_->Push(&byte, 1);
     assert(next->Read(&byte, 1) == 1 && byte == 42);
 
-    channel.StopAsync();
+    channel.Detach();
     assert(!channel.tun_);
     assert(next->Write(&byte, 1) == -1 && GetLastError() == ERROR_OPERATION_ABORTED);
     {
@@ -176,13 +176,13 @@ void ChannelTests::ReplaceTun() {
     }
     assert(!channel.tun_);
 }
-} // namespace Partout
+} // namespace Partout::WinRT
 
 int main() {
     winrt::init_apartment();
     LoopbackMarkers();
     ReceivePackets();
     QueueBounds();
-    Partout::ChannelTests::ReplaceTun();
+    Partout::WinRT::ChannelTests::ReplaceTun();
     SocketPolicy();
 }

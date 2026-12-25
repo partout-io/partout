@@ -13,7 +13,7 @@ using namespace winrt;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
 
-namespace Partout {
+namespace Partout::WinRT {
 
 NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptions controller_options) {
     if (!json) throw hresult_invalid_argument(L"Missing negotiated tunnel settings");
@@ -186,4 +186,4 @@ NetworkSettings::RouteList NetworkSettings::ReadRoutes(
     return routes;
 }
 
-} // namespace Partout
+} // namespace Partout::WinRT

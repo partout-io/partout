@@ -5,7 +5,7 @@
 
 #include "ReceiveQueue.h"
 
-namespace Partout {
+namespace Partout::WinRT {
 class Channel;
 
 class Tun final {
@@ -33,4 +33,4 @@ private:
     Channel &channel_;
     ReceiveQueue queue_;
 };
-} // namespace Partout
+} // namespace Partout::WinRT

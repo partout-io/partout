@@ -5,7 +5,7 @@
 #include <cassert>
 #include <cstdio>
 
-using Partout::NetworkSettings;
+using Partout::WinRT::NetworkSettings;
 
 // Add common ABI metadata while retaining invalid payloads for error tests.
 NetworkSettings Settings(const char *json, Partout::Models::TunnelControllerOptions options = {}) {

@@ -4,26 +4,13 @@
 
 #pragma once
 #include <partout/tunnel/TunnelStrategy.h>
-#include <functional>
 #include <memory>
-#include <winrt/base.h>
 
-namespace Partout {
-class WinRTTunnelStrategy final : public TunnelStrategy {
+namespace Partout::WinRT {
+class TunnelStrategy final : public Partout::TunnelStrategy {
 public:
-    struct Coder final {
-        // Store only the ID in XML. The plugin resolves it against the external profile store.
-        static PARTOUT_RUNTIME_API Coder Default();
-
-        std::function<winrt::hstring(const Models::TaggedProfile &)> encode;
-        // Return nullopt for unknown configurations. Only the profile ID is required.
-        std::function<std::optional<Models::TaggedProfile>(const winrt::hstring &)> decode;
-    };
-
-    PARTOUT_RUNTIME_API WinRTTunnelStrategy(
-        std::string server_uri, std::string environment_prefix, Coder coder
-    );
-    PARTOUT_RUNTIME_API ~WinRTTunnelStrategy() override;
+    PARTOUT_RUNTIME_API TunnelStrategy(std::string server_uri, std::string environment_prefix);
+    PARTOUT_RUNTIME_API ~TunnelStrategy() override;
 
     // Validate against the committed snapshot before writing to the external store.
     PARTOUT_RUNTIME_API void Validate(

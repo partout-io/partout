@@ -5,10 +5,9 @@
 #include <partout.h>
 #include <memory>
 
-namespace Partout {
+namespace Partout::WinRT {
 class Tun;
 
-namespace WinRT {
 partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept;
 bool ConfigureSockets(
     void *ctx,
@@ -16,5 +15,4 @@ bool ConfigureSockets(
     const partout_socket_descriptor *sockets,
     size_t count
 ) noexcept;
-} // namespace WinRT
-} // namespace Partout
+} // namespace Partout::WinRT

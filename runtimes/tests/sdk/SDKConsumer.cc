@@ -23,7 +23,12 @@ int main() {
 #ifdef PARTOUT_SDK_WINRT
     try {
         // Validate runtime linkage without creating an OS VPN connection.
-        Partout::VpnChannelRuntime runtime(nullptr, "{}", {}, "SDKConsumer");
+        Partout::WinRT::VpnChannelRuntime runtime(
+            {}, "SDKConsumer", {}, [](const std::string &) {
+                return Partout::Models::TaggedProfile{};
+            }
+        );
+        runtime.Connect(nullptr);
         return 2;
     } catch (const Partout::PartoutError &error) {
         return error.Code().value == Partout::Models::PartoutErrorCode::invalidValue ? 0 : 3;

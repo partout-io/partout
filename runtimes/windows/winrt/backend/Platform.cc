@@ -9,6 +9,7 @@
 #include "Tun.h"
 #include <partout/Log.h>
 
+namespace Partout::WinRT {
 namespace {
 // Only bind families available on the profile chosen by NetworkMonitor.
 DWORD InterfaceIndex(NET_LUID adapter, ADDRESS_FAMILY family) {
@@ -21,7 +22,7 @@ DWORD InterfaceIndex(NET_LUID adapter, ADDRESS_FAMILY family) {
 
 bool PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6) {
     try {
-        const auto profile = Partout::NetworkMonitor::PhysicalProfile();
+        const auto profile = NetworkMonitor::PhysicalProfile();
         if (!profile) return false;
         const GUID id = profile.NetworkAdapter().NetworkAdapterId();
         NET_LUID adapter{};
@@ -30,29 +31,28 @@ bool PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6) {
         *ipv6 = InterfaceIndex(adapter, AF_INET6);
         return true;
     } catch (...) {
-        Partout::Log::AppendError("Partout: physical interface lookup failed");
+        Log::AppendError("Partout: physical interface lookup failed");
         return false;
     }
 }
 
 const partout_tun_callbacks TunCallbacks{
     .read = [](void *ctx, uint8_t *dst, size_t len) {
-        return static_cast<Partout::Tun *>(ctx)->Read(dst, len);
+        return static_cast<Tun *>(ctx)->Read(dst, len);
     },
     .write = [](void *ctx, const uint8_t *src, size_t len) {
-        return static_cast<Partout::Tun *>(ctx)->Write(src, len);
+        return static_cast<Tun *>(ctx)->Write(src, len);
     },
     .close = [](void *ctx) {
-        delete static_cast<Partout::Tun *>(ctx);
+        delete static_cast<Tun *>(ctx);
     },
     .watch = [](void *ctx) {
-        return reinterpret_cast<intptr_t>(static_cast<Partout::Tun *>(ctx)->Handle());
+        return reinterpret_cast<intptr_t>(static_cast<Tun *>(ctx)->Handle());
     },
     .physical_interfaces = PhysicalInterfaces,
 };
 } // namespace
 
-namespace Partout::WinRT {
 partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept {
     if (!tun) return nullptr;
     const auto wrapped = partout_tun_wrap_callbacks(tun.get(), &TunCallbacks);

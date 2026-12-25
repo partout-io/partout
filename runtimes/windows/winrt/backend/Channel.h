@@ -6,11 +6,10 @@
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Networking.Vpn.h>
-#include <atomic>
 #include <memory>
 #include <mutex>
 
-namespace Partout {
+namespace Partout::WinRT {
 class LoopbackSignal;
 class NetworkSettings;
 
@@ -24,7 +23,6 @@ public:
     Channel &operator=(const Channel &) = delete;
 
     void Start(const NetworkSettings &settings);
-    void StopAsync() noexcept;
     std::unique_ptr<Tun> MakeTun();
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
@@ -45,6 +43,6 @@ private:
     Tun *tun_ = nullptr;
     std::shared_ptr<LoopbackSignal> signal_;
     winrt::Windows::Networking::Sockets::DatagramSocket signal_transport_{nullptr};
-    std::shared_ptr<std::atomic_bool> started_;
+    bool started_ = false;
 };
-} // namespace Partout
+} // namespace Partout::WinRT

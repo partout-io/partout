@@ -53,14 +53,16 @@ if(PP_BUILD_WINRT)
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/SocketPolicy.cc
         runtimes/windows/winrt/VpnChannelRuntime.cc
-        runtimes/windows/winrt/WinRTTunnelStrategy.cc
+        runtimes/windows/winrt/TunnelStrategy.cc
         runtimes/windows/winrt/backend/Channel.cc
+        runtimes/windows/winrt/backend/Coder.cc
         runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/LoopbackSignal.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
         runtimes/windows/winrt/backend/PersistentStore.cc
         runtimes/windows/winrt/backend/Platform.cc
+        runtimes/windows/winrt/backend/SessionRegistry.cc
         runtimes/windows/winrt/backend/Tun.cc
     )
     set(partout_platform_target partout-winrt-runtime)

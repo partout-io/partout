@@ -36,7 +36,7 @@ std::optional<uint64_t> DefaultRouteMetric(winrt::guid adapter,
 }
 } // namespace
 
-namespace Partout {
+namespace Partout::WinRT {
 bool NetworkMonitor::Preference::IsBetterThan(const NetworkMonitor::Preference &other) const {
     if (metric == other.metric) return connectivity > other.connectivity;
     return metric && (!other.metric || *metric < *other.metric);
@@ -162,4 +162,4 @@ void NetworkMonitor::Stop() {
     }
     registration_.revoke();
 }
-} // namespace Partout
+} // namespace Partout::WinRT

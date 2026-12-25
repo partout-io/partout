@@ -11,7 +11,7 @@
 #include <memory>
 #include <mutex>
 
-namespace Partout {
+namespace Partout::WinRT {
 // Experimental peer of the VPN framework's connected UDP socket. Only a
 // marker crosses loopback. The independent LINK sockets carry all VPN data.
 class LoopbackSignal final {
@@ -49,4 +49,4 @@ private:
     std::mutex send_mutex_;
     Timer timer_{nullptr};
 };
-} // namespace Partout
+} // namespace Partout::WinRT

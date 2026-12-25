@@ -18,8 +18,8 @@ add_test(NAME partout-exports COMMAND ${CMAKE_COMMAND}
     "-DLINKER=${CMAKE_LINKER}"
     "-DLIBRARY=$<TARGET_FILE:Partout::Core>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/exports.cmake")
-set(winrt_tests network winrt-settings winrt-tunnel-strategy transport)
-set(winrt_test_sources NetworkMonitorTests NetworkSettingsTests WinRTTunnelStrategyTests TransportTests)
+set(winrt_tests network winrt-settings winrt-tunnel-strategy transport winrt-sessions)
+set(winrt_test_sources NetworkMonitorTests NetworkSettingsTests TunnelStrategyTests TransportTests SessionRegistryTests)
 foreach(test source IN ZIP_LISTS winrt_tests winrt_test_sources)
     add_executable(partout-${test}-test ${source}.cc)
     target_include_directories(partout-${test}-test PRIVATE

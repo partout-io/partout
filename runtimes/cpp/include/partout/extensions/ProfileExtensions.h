@@ -15,6 +15,7 @@ PARTOUT_RUNTIME_API void ForEachTunnelModule(
     const std::function<void(const Models::TaggedModule &)> &apply
 );
 
+PARTOUT_RUNTIME_API bool HasActiveConnection(const Models::TaggedProfile &profile);
 PARTOUT_RUNTIME_API bool IsInteractive(const Models::TaggedProfile &profile);
 
 // Active interactive modules in profile order. Pointers borrow from profile.modules.
