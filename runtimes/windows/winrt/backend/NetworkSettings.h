@@ -8,14 +8,14 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Networking.Vpn.h>
 
-namespace Partout {
-
-namespace Models {
+namespace Partout::Models {
 struct DNSModule;
 struct IPModule;
 struct IPSettings;
 struct Route;
-} // namespace Models
+} // namespace Partout::Models
+
+namespace Partout::WinRT {
 
 // Validated channel settings from negotiated IP/DNS modules.
 class NetworkSettings final {
@@ -71,4 +71,4 @@ private:
     static constexpr uint32_t encapsulation_headroom = 100;
 };
 
-} // namespace Partout
+} // namespace Partout::WinRT

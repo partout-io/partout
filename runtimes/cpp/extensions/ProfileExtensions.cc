@@ -55,6 +55,16 @@ void Partout::Profile::ForEachTunnelModule(
     }
 }
 
+bool Partout::Profile::HasActiveConnection(const Models::TaggedProfile &profile) {
+    for (const auto &module : profile.modules) {
+        if (!std::holds_alternative<Models::TaggedModuleOpenVpn>(module) &&
+            !std::holds_alternative<Models::TaggedModuleWireGuard>(module)) continue;
+        const auto id = ModuleId(module);
+        if (id && IsActive(profile, *id)) return true;
+    }
+    return false;
+}
+
 bool Partout::Profile::IsInteractive(const Models::TaggedProfile &profile) {
     for (const auto &module : profile.modules) {
         if (IsActiveInteractive(profile, module)) return true;

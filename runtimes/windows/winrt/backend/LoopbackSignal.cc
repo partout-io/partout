@@ -12,7 +12,7 @@ namespace {
 constexpr auto Loopback = L"127.0.0.1";
 }
 
-namespace Partout {
+namespace Partout::WinRT {
 LoopbackSignal::LoopbackSignal(char marker) : marker_(marker) {}
 
 LoopbackSignal::~LoopbackSignal() {
@@ -120,4 +120,4 @@ void LoopbackSignal::Echo(winrt::Windows::Networking::Sockets::DatagramSocketMes
         static_cast<unsigned int>(winrt::to_hresult().value)
     );
 }
-} // namespace Partout
+} // namespace Partout::WinRT

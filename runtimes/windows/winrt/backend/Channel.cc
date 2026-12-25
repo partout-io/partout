@@ -50,7 +50,7 @@ using namespace winrt;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
 
-namespace Partout {
+namespace Partout::WinRT {
 struct Channel::Writer final {
     std::mutex mutex;
     struct Stats final {
@@ -91,7 +91,7 @@ struct Channel::Writer final {
         try {
             timer.Cancel();
         } catch (...) {
-            Log::AppendError("Partout::Tun: timer cancellation failed: %s", WinRT::FromCurrentException().what());
+            Log::AppendError("Partout::Tun: timer cancellation failed: %s", FromCurrentException().what());
         }
         timer = nullptr;
     }
@@ -164,7 +164,7 @@ Channel::Channel(VpnChannel const &channel)
 Channel::~Channel() {
     if (signal_) signal_->Stop();
     Detach();
-    if (started_ && started_->exchange(false)) {
+    if (started_) {
         try {
             vpn_channel_.Stop();
         } catch (...) {
@@ -195,8 +195,7 @@ void Channel::AssociateTransport() {
 }
 
 void Channel::Start(const NetworkSettings &settings) {
-    if (started_ && started_->load()) return;
-    auto started = std::make_shared<std::atomic_bool>(true);
+    if (started_) return;
     if (!signal_transport_) AssociateTransport();
     // Windows requires null for an absent address family, not an empty view.
     vpn_channel_.StartWithMainTransport(
@@ -205,7 +204,7 @@ void Channel::Start(const NetworkSettings &settings) {
         settings.Routes(), settings.Domains(), settings.MTU(), settings.MaxFrame(), false,
         signal_transport_
     );
-    started_ = std::move(started);
+    started_ = true;
     try {
         LoopbackSignal::Start(
             signal_,
@@ -222,29 +221,6 @@ void Channel::Start(const NetworkSettings &settings) {
     Log::AppendInfo("Partout::Channel: channel started: ipv4=%u, ipv6=%u, mtu=%u",
         settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
     );
-}
-
-void Channel::StopAsync() noexcept {
-    if (signal_) signal_->Stop();
-    Detach();
-    if (!started_ || !started_->load()) return;
-    // Stop can reenter Disconnect, which joins the daemon actor running this
-    // callback. Share the stop flag with the destructor without capturing this.
-    try {
-        winrt::Windows::System::Threading::ThreadPool::RunAsync(
-            [channel = vpn_channel_, started = started_](auto const &) noexcept {
-                if (!started->exchange(false)) return;
-                try {
-                    channel.Stop();
-                } catch (...) {
-                    started->store(true);
-                    Log::AppendError("Partout::Channel: cancellation failed");
-                }
-            }
-        );
-    } catch (...) {
-        Log::AppendError("Partout::Channel: unable to schedule cancellation");
-    }
 }
 
 std::unique_ptr<Tun> Channel::MakeTun() {
@@ -343,4 +319,4 @@ int Channel::Write(const Tun &source, const uint8_t *bytes, size_t length) noexc
     return static_cast<int>(length);
 }
 
-} // namespace Partout
+} // namespace Partout::WinRT

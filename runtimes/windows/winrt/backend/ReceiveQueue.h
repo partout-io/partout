@@ -10,7 +10,7 @@
 #include <mutex>
 #include <system_error>
 
-namespace Partout {
+namespace Partout::WinRT {
 // A manual-reset event stays signalled while the queue has packets.
 class ReceiveQueue final {
 public:
@@ -67,4 +67,4 @@ private:
     size_t head_ = 0;
     size_t count_ = 0;
 };
-} // namespace Partout
+} // namespace Partout::WinRT

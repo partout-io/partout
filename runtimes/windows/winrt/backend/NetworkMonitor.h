@@ -9,7 +9,7 @@
 #include <memory>
 #include <optional>
 
-namespace Partout {
+namespace Partout::WinRT {
 class NetworkMonitor final {
 public:
     // Adapter identity matters even when reachability remains true during a handoff.
@@ -49,4 +49,4 @@ private:
     winrt::Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged_revoker
         registration_;
 };
-} // namespace Partout
+} // namespace Partout::WinRT

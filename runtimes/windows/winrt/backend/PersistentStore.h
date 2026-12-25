@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-namespace Partout {
+namespace Partout::WinRT {
 class PersistentStore final {
 public:
     PersistentStore(const std::string &prefix, const std::string &id);

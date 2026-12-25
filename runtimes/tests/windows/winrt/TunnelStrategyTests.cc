@@ -2,14 +2,15 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/winrt/WinRTTunnelStrategy.h>
+#include <partout/winrt/TunnelStrategy.h>
+#include "backend/Coder.h"
+#include <functional>
 #include <partout/tunnel/Tunnel.h>
 #include <cassert>
 #include <winrt/Windows.Foundation.h>
 
 namespace {
 using Code = Partout::Models::PartoutErrorCode;
-const auto coder = Partout::WinRTTunnelStrategy::Coder::Default();
 
 void ExpectError(Code code, const std::function<void()> &operation) {
     try {
@@ -23,7 +24,7 @@ void ExpectError(Code code, const std::function<void()> &operation) {
 void TestProfileChanges() {
     // The test runs in an STA. VPN management requires an MTA, so native
     // writes fail before any Windows VPN registrations can be changed.
-    Partout::WinRTTunnelStrategy strategy("https://localhost", "tests", coder);
+    Partout::WinRT::TunnelStrategy strategy("https://localhost", "tests");
     Partout::Models::TaggedProfile first{};
     first.id = "a";
     first.name = "Office";
@@ -45,7 +46,7 @@ void TestProfileChanges() {
 }
 
 void TestRemovalAfterFailedSave() {
-    Partout::Tunnel tunnel(std::make_unique<Partout::WinRTTunnelStrategy>("https://localhost", "tests", coder));
+    Partout::Tunnel tunnel(std::make_unique<Partout::WinRT::TunnelStrategy>("https://localhost", "tests"));
     ExpectError({Code::invalidField}, [&] { tunnel.Remove(" "); });
     tunnel.Advance();
     Partout::Models::TaggedProfile profile{};
@@ -66,7 +67,7 @@ void TestRemovalAfterFailedSave() {
 }
 
 void TestSnapshotReload() {
-    Partout::WinRTTunnelStrategy strategy("https://localhost", "tests", coder);
+    Partout::WinRT::TunnelStrategy strategy("https://localhost", "tests");
     Partout::Models::TaggedProfile first{};
     first.id = "a";
     first.name = "Office";
@@ -91,14 +92,14 @@ void TestSnapshotReload() {
 }
 
 void TestStrategyValidation() {
-    Partout::WinRTTunnelStrategy strategy("https://localhost", "tests", coder);
+    Partout::WinRT::TunnelStrategy strategy("https://localhost", "tests");
     Partout::Models::TaggedProfile profile{};
     profile.id = "a";
     profile.name = "Office";
     auto duplicate = profile;
     duplicate.id = "b";
     duplicate.name = "office";
-    Partout::Tunnel tunnel(std::make_unique<Partout::WinRTTunnelStrategy>("https://localhost", "tests", coder));
+    Partout::Tunnel tunnel(std::make_unique<Partout::WinRT::TunnelStrategy>("https://localhost", "tests"));
     ExpectError({Code::conflict}, [&] { tunnel.Validate(duplicate, {profile}); });
     auto renamed = profile;
     renamed.name = "OFFICE";
@@ -129,24 +130,13 @@ void TestStrategyValidation() {
 }
 
 void TestProfileCoder() {
-    ExpectError({Code::invalidValue}, [] {
-        Partout::WinRTTunnelStrategy strategy("https://localhost", "tests", {coder.encode, {}});
-    });
-    ExpectError({Code::invalidValue}, [] {
-        Partout::WinRTTunnelStrategy strategy("https://localhost", "tests", {{}, coder.decode});
-    });
-    Partout::Models::TaggedProfile profile{};
-    profile.id = "a&b<\"c\">";
-    profile.name = "Not persisted";
-    const auto xml = coder.encode(profile);
-    assert(winrt::to_string(xml).find(profile.name) == std::string::npos);
-    const auto decoded = coder.decode(xml);
-    assert(decoded && decoded->id == profile.id && decoded->name.empty());
-    const auto &DecodeId = coder.decode;
-    assert(DecodeId(L"<PartoutProfile id='stable-id'/>").value().id == "stable-id");
+    using Partout::WinRT::Coder::DecodeId;
+    const std::string id = "a&b<\"c\">";
+    assert(DecodeId(Partout::WinRT::Coder::EncodeId(id)) == id);
+    assert(DecodeId(L"<PartoutProfile id='stable-id'/>").value() == "stable-id");
     assert(DecodeId(
         L"<PartoutProfile id='a&amp;b'><Metadata id='ignored'/>text</PartoutProfile>"
-    ).value().id == "a&b");
+    ).value() == "a&b");
     assert(!DecodeId(L"malformed"));
     assert(!DecodeId(L"<PartoutProfile/>"));
     assert(!DecodeId(L"<PartoutProfile id=''/>"));

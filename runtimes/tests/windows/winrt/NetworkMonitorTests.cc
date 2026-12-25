@@ -11,7 +11,7 @@
 
 namespace {
 void CheckSocketAdapter(int family) {
-    const auto profile = Partout::NetworkMonitor::PhysicalProfile();
+    const auto profile = Partout::WinRT::NetworkMonitor::PhysicalProfile();
     const auto fd = socket(family, SOCK_DGRAM, IPPROTO_UDP);
     if (fd == INVALID_SOCKET && WSAGetLastError() == WSAEAFNOSUPPORT) return;
     assert(fd != INVALID_SOCKET);
@@ -59,7 +59,7 @@ void CheckSocketAdapter(int family) {
 } // namespace
 
 int main() {
-    using namespace Partout;
+    using namespace Partout::WinRT;
     const winrt::guid wifi{1, 0, 0, {}}, ethernet{2, 0, 0, {}}, mobile{3, 0, 0, {}};
     NetworkMonitor::Path path;
     assert(path.Update(wifi, true));

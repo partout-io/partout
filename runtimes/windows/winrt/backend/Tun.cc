@@ -3,7 +3,7 @@
 #include "Tun.h"
 #include "Channel.h"
 
-namespace Partout {
+namespace Partout::WinRT {
 Tun::~Tun() noexcept {
     channel_.Detach(this);
 }
@@ -11,4 +11,4 @@ Tun::~Tun() noexcept {
 int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
     return channel_.Write(*this, bytes, length);
 }
-} // namespace Partout
+} // namespace Partout::WinRT
