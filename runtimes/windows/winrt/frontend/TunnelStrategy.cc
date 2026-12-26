@@ -2,22 +2,17 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <winsock2.h>
-#include <netioapi.h>
 #include <partout/winrt/TunnelStrategy.h>
 #include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "../shared/PersistentStore.h"
-#include <appmodel.h>
-#include <roapi.h>
-#include <iphlpapi.h>
+#include "../shared/Platform.h"
 #include <winrt/Windows.Networking.Vpn.h>
 #include <atomic>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Security.Credentials.h>
 #include <chrono>
-#include <limits>
 #include <thread>
 
 namespace Partout::WinRT {
@@ -58,70 +53,6 @@ auto Run(const std::atomic_bool &cancelled, Start start, std::chrono::seconds ti
     return operation.GetResults();
 }
 
-class Apartment final {
-public:
-    explicit Apartment(bool allow_sta = false) {
-        // Keep cached WinRT factories valid between short-lived worker apartments.
-        static const auto cookie = [] {
-            CO_MTA_USAGE_COOKIE value{};
-            winrt::check_hresult(CoIncrementMTAUsage(&value));
-            return value;
-        }();
-        (void)cookie;
-        const auto hr = RoInitialize(RO_INIT_MULTITHREADED);
-        if (allow_sta && hr == RPC_E_CHANGED_MODE) return;
-        winrt::check_hresult(hr);
-        initialized_ = true;
-    }
-
-    ~Apartment() {
-        if (initialized_) RoUninitialize();
-    }
-
-    Apartment(const Apartment &) = delete;
-    Apartment &operator=(const Apartment &) = delete;
-private:
-    bool initialized_ = false;
-};
-
-void CheckResult(Vpn::VpnManagementErrorStatus result) {
-    using Error = Vpn::VpnManagementErrorStatus;
-    switch (result) {
-        case Error::Ok:
-            return;
-        case Error::AccessDenied:
-            throw winrt::hresult_access_denied();
-        case Error::CertificateFailure:
-        case Error::SmartCardFailure:
-        case Error::EapFailure:
-        case Error::GeneralAuthenticationFailure:
-        case Error::UserNamePassword:
-            throw PartoutError({Code::authentication});
-        case Error::DnsNotResolvable:
-            throw PartoutError({Code::dnsFailure});
-        case Error::NoConnection:
-            throw PartoutError({Code::linkNotActive});
-        case Error::InvalidXmlSyntax:
-            throw PartoutError({Code::encoding});
-        case Error::ProfileInvalidAppId:
-        case Error::ProfileNameTooLong:
-        case Error::InvalidIP:
-        case Error::CannotFindProfile:
-            throw PartoutError({Code::invalidValue});
-        default:
-            throw PartoutError({Code::ioFailure}, {}, std::make_exception_ptr(
-                std::runtime_error("VpnManagementErrorStatus " + std::to_string(static_cast<int>(result)))
-            ));
-    }
-}
-
-winrt::hstring PackageFamily() {
-    wchar_t buffer[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
-    UINT32 length = ARRAYSIZE(buffer);
-    winrt::check_win32(GetCurrentPackageFamilyName(&length, buffer));
-    return winrt::hstring(buffer);
-}
-
 bool NamesEqual(const winrt::hstring &a, const winrt::hstring &b) {
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
@@ -133,17 +64,6 @@ std::optional<Status> ReadConnectionStatus(const Vpn::VpnPlugInProfile &profile,
         error = FromCurrentException();
         return {};
     }
-}
-
-std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const MIB_IF_ROW2 &row) {
-    if (row.OperStatus != IfOperStatusUp || (row.Type != IF_TYPE_PPP && row.Type != IF_TYPE_TUNNEL)) return {};
-    constexpr auto limit = static_cast<ULONG64>(std::numeric_limits<int64_t>::max());
-    if (row.InOctets > limit || row.OutOctets > limit) return {};
-    Models::TunnelSnapshotEnvironment result{};
-    result.connectionStatus.value = Models::ConnectionStatus::connected;
-    result.dataCount.sent = static_cast<int64_t>(row.OutOctets);
-    result.dataCount.received = static_cast<int64_t>(row.InOctets);
-    return result;
 }
 
 void CheckNameOwner(const winrt::hstring &name, const winrt::hstring &existing, bool same_profile) {
@@ -425,17 +345,7 @@ void TunnelStrategy::Cancel() noexcept {
 
 std::optional<TunnelEnvironment> TunnelStrategy::Environment(const std::string &id) const {
     if (id.empty()) return {};
-    const PersistentStore store(impl_->environment_prefix, id);
-    return TunnelEnvironment(
-        [store](const std::string &key) {
-            const Apartment apartment(true);
-            return store.ReadEnvironmentValue(key);
-        },
-        [store](const std::string &key) {
-            const Apartment apartment(true);
-            return store.SetEnvironmentValue(key.c_str(), nullptr);
-        }
-    );
+    return PersistentStore(impl_->environment_prefix, id).Environment();
 }
 
 std::map<std::string, PartoutError> TunnelStrategy::ObservationErrors() const {
@@ -460,31 +370,16 @@ std::vector<Models::TunnelSnapshot> TunnelStrategy::Fetch() try {
         }
         Models::TunnelSnapshot snapshot{};
         snapshot.id = *entry.id;
-        switch (*status) {
-            case Status::Disconnected:
-                snapshot.status.value = Models::TunnelStatus::inactive;
-                break;
-            case Status::Disconnecting:
-                snapshot.status.value = Models::TunnelStatus::deactivating;
-                break;
-            case Status::Connecting:
-                snapshot.status.value = Models::TunnelStatus::activating;
-                break;
-            case Status::Connected:
-                snapshot.status.value = Models::TunnelStatus::active;
-                break;
-            default:
-                errors.emplace(snapshot.id, PartoutError({Code::decoding}));
-                continue;
+        try {
+            snapshot.status.value = Coder::DecodeStatus(*status);
+        } catch (...) {
+            errors.emplace(snapshot.id, FromCurrentException());
+            continue;
         }
         snapshot.isEnabled = *status != Status::Disconnected;
         snapshot.environment = Environment(snapshot.id)->SnapshotEnvironment(snapshot.status);
         if (!snapshot.environment && *status == Status::Connected) {
-            MIB_IF_ROW2 row{};
-            if (ConvertInterfaceAliasToLuid(entry.name.c_str(), &row.InterfaceLuid) == NO_ERROR &&
-                GetIfEntry2(&row) == NO_ERROR) {
-                snapshot.environment = InterfaceEnvironment(row);
-            }
+            snapshot.environment = InterfaceEnvironment(entry.name);
         }
         // A partially completed rename can leave both aliases. Keep the live one.
         const auto [it, inserted] = indices.emplace(snapshot.id, snapshots.size());

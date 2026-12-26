@@ -52,18 +52,18 @@ if(PP_BUILD_WINRT)
 
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/SocketPolicy.cc
-        runtimes/windows/winrt/backend/VpnChannelRuntime.cc
-        runtimes/windows/winrt/frontend/TunnelStrategy.cc
-        runtimes/windows/winrt/backend/Channel.cc
         runtimes/windows/winrt/shared/Coder.cc
         runtimes/windows/winrt/shared/Errors.cc
+        runtimes/windows/winrt/shared/PersistentStore.cc
+        runtimes/windows/winrt/shared/Platform.cc
+        runtimes/windows/winrt/backend/Channel.cc
         runtimes/windows/winrt/backend/LoopbackSignal.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
-        runtimes/windows/winrt/shared/PersistentStore.cc
-        runtimes/windows/winrt/backend/Platform.cc
         runtimes/windows/winrt/backend/SessionRegistry.cc
         runtimes/windows/winrt/backend/Tun.cc
+        runtimes/windows/winrt/backend/VpnChannelRuntime.cc
+        runtimes/windows/winrt/frontend/TunnelStrategy.cc
     )
     set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")

@@ -41,6 +41,13 @@ class Session final {
 public:
     using VpnChannel = winrt::Windows::Networking::Vpn::VpnChannel;
 
+    static bool ConfigureSockets(
+        void *ctx,
+        const partout_reachability *reachability,
+        const partout_socket_descriptor *sockets,
+        size_t count
+    ) noexcept;
+
     Session(SessionRegistry &registry, const SessionConfig &config, uint32_t id, VpnChannel const &vpn);
     const uint32_t channel_id;
     void Connect(const std::string &profile_id);

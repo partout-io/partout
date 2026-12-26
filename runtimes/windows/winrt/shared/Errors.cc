@@ -7,6 +7,31 @@
 #include <system_error>
 
 namespace Partout::WinRT {
+void CheckResult(winrt::Windows::Networking::Vpn::VpnManagementErrorStatus result) {
+    using Code = Models::PartoutErrorCode;
+    using Error = winrt::Windows::Networking::Vpn::VpnManagementErrorStatus;
+    switch (result) {
+        case Error::Ok: return;
+        case Error::AccessDenied: throw winrt::hresult_access_denied();
+        case Error::CertificateFailure:
+        case Error::SmartCardFailure:
+        case Error::EapFailure:
+        case Error::GeneralAuthenticationFailure:
+        case Error::UserNamePassword: throw Partout::PartoutError({Code::authentication});
+        case Error::DnsNotResolvable: throw Partout::PartoutError({Code::dnsFailure});
+        case Error::NoConnection: throw Partout::PartoutError({Code::linkNotActive});
+        case Error::InvalidXmlSyntax: throw Partout::PartoutError({Code::encoding});
+        case Error::ProfileInvalidAppId:
+        case Error::ProfileNameTooLong:
+        case Error::InvalidIP:
+        case Error::CannotFindProfile: throw Partout::PartoutError({Code::invalidValue});
+        default:
+            throw Partout::PartoutError({Code::ioFailure}, {}, std::make_exception_ptr(
+                std::runtime_error("VpnManagementErrorStatus " + std::to_string(static_cast<int>(result)))
+            ));
+    }
+}
+
 PartoutError FromException(std::exception_ptr reason) {
     try {
         if (reason) std::rethrow_exception(reason);

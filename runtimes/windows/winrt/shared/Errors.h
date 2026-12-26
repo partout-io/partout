@@ -4,8 +4,10 @@
 
 #pragma once
 #include <partout/shared/PartoutError.h>
+#include <winrt/Windows.Networking.Vpn.h>
 
 namespace Partout::WinRT {
+void CheckResult(winrt::Windows::Networking::Vpn::VpnManagementErrorStatus result);
 PartoutError FromException(std::exception_ptr reason);
 
 inline PartoutError FromCurrentException() {

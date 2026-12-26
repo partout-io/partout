@@ -4,7 +4,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include "backend/NetworkMonitor.h"
-#include "backend/Platform.h"
+#include "backend/SessionRegistry.h"
 #include <cassert>
 #include <array>
 #include <cstdio>
@@ -21,7 +21,7 @@ void CheckSocketAdapter(int family) {
         assert(setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&only), sizeof(only)) == 0);
     }
     const partout_socket_descriptor descriptor = fd;
-    const auto configure = Partout::WinRT::ConfigureSockets;
+    const auto configure = Partout::WinRT::Session::ConfigureSockets;
     const bool configured = configure(nullptr, nullptr, &descriptor, 1);
     // A missing family must never cause a fallback to a different adapter.
     MIB_IPINTERFACE_ROW row{};
