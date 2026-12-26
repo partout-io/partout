@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "Coder.h"
-#include <partout/shared/PartoutError.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.h>
 
@@ -14,18 +13,6 @@ namespace Xml = winrt::Windows::Data::Xml::Dom;
 } // namespace
 
 namespace Partout::WinRT::Coder {
-Models::TunnelStatus::eTunnelStatus DecodeStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status) {
-    using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
-    using Value = Models::TunnelStatus;
-    switch (status) {
-        case Status::Disconnected: return Value::inactive;
-        case Status::Disconnecting: return Value::deactivating;
-        case Status::Connecting: return Value::activating;
-        case Status::Connected: return Value::active;
-        default: throw PartoutError({Models::PartoutErrorCode::decoding});
-    }
-}
-
 winrt::hstring EncodeId(const std::string &id) {
     const Xml::XmlDocument xml;
     const auto element = xml.CreateElement(RootElementName);

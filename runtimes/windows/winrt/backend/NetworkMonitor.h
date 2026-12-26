@@ -3,7 +3,6 @@
 #pragma once
 
 #include <winrt/Windows.Networking.Connectivity.h>
-#include <partout.h>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -35,7 +34,6 @@ public:
         size_t count, const std::function<std::optional<Preference>(size_t)> &preference
     );
     static winrt::Windows::Networking::Connectivity::ConnectionProfile PhysicalProfile();
-    static bool PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6);
 
     NetworkMonitor();
     ~NetworkMonitor();
@@ -51,11 +49,4 @@ private:
     winrt::Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged_revoker
         registration_;
 };
-
-bool ConfigureSockets(
-    void *ctx,
-    const partout_reachability *reachability,
-    const partout_socket_descriptor *sockets,
-    size_t count
-) noexcept;
 } // namespace Partout::WinRT

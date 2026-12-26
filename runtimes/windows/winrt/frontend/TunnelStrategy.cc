@@ -2,17 +2,22 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/winrt/Tunnel.h>
+#include <winsock2.h>
+#include <netioapi.h>
+#include <partout/winrt/TunnelStrategy.h>
 #include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "../shared/PersistentStore.h"
-#include "../shared/Platform.h"
+#include <appmodel.h>
+#include <roapi.h>
+#include <iphlpapi.h>
 #include <winrt/Windows.Networking.Vpn.h>
 #include <atomic>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Security.Credentials.h>
 #include <chrono>
+#include <limits>
 #include <thread>
 
 namespace Partout::WinRT {
@@ -53,6 +58,70 @@ auto Run(const std::atomic_bool &cancelled, Start start, std::chrono::seconds ti
     return operation.GetResults();
 }
 
+class Apartment final {
+public:
+    explicit Apartment(bool allow_sta = false) {
+        // Keep cached WinRT factories valid between short-lived worker apartments.
+        static const auto cookie = [] {
+            CO_MTA_USAGE_COOKIE value{};
+            winrt::check_hresult(CoIncrementMTAUsage(&value));
+            return value;
+        }();
+        (void)cookie;
+        const auto hr = RoInitialize(RO_INIT_MULTITHREADED);
+        if (allow_sta && hr == RPC_E_CHANGED_MODE) return;
+        winrt::check_hresult(hr);
+        initialized_ = true;
+    }
+
+    ~Apartment() {
+        if (initialized_) RoUninitialize();
+    }
+
+    Apartment(const Apartment &) = delete;
+    Apartment &operator=(const Apartment &) = delete;
+private:
+    bool initialized_ = false;
+};
+
+void CheckResult(Vpn::VpnManagementErrorStatus result) {
+    using Error = Vpn::VpnManagementErrorStatus;
+    switch (result) {
+        case Error::Ok:
+            return;
+        case Error::AccessDenied:
+            throw winrt::hresult_access_denied();
+        case Error::CertificateFailure:
+        case Error::SmartCardFailure:
+        case Error::EapFailure:
+        case Error::GeneralAuthenticationFailure:
+        case Error::UserNamePassword:
+            throw PartoutError({Code::authentication});
+        case Error::DnsNotResolvable:
+            throw PartoutError({Code::dnsFailure});
+        case Error::NoConnection:
+            throw PartoutError({Code::linkNotActive});
+        case Error::InvalidXmlSyntax:
+            throw PartoutError({Code::encoding});
+        case Error::ProfileInvalidAppId:
+        case Error::ProfileNameTooLong:
+        case Error::InvalidIP:
+        case Error::CannotFindProfile:
+            throw PartoutError({Code::invalidValue});
+        default:
+            throw PartoutError({Code::ioFailure}, {}, std::make_exception_ptr(
+                std::runtime_error("VpnManagementErrorStatus " + std::to_string(static_cast<int>(result)))
+            ));
+    }
+}
+
+winrt::hstring PackageFamily() {
+    wchar_t buffer[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
+    UINT32 length = ARRAYSIZE(buffer);
+    winrt::check_win32(GetCurrentPackageFamilyName(&length, buffer));
+    return winrt::hstring(buffer);
+}
+
 bool NamesEqual(const winrt::hstring &a, const winrt::hstring &b) {
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
@@ -64,6 +133,17 @@ std::optional<Status> ReadConnectionStatus(const Vpn::VpnPlugInProfile &profile,
         error = FromCurrentException();
         return {};
     }
+}
+
+std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const MIB_IF_ROW2 &row) {
+    if (row.OperStatus != IfOperStatusUp || (row.Type != IF_TYPE_PPP && row.Type != IF_TYPE_TUNNEL)) return {};
+    constexpr auto limit = static_cast<ULONG64>(std::numeric_limits<int64_t>::max());
+    if (row.InOctets > limit || row.OutOctets > limit) return {};
+    Models::TunnelSnapshotEnvironment result{};
+    result.connectionStatus.value = Models::ConnectionStatus::connected;
+    result.dataCount.sent = static_cast<int64_t>(row.OutOctets);
+    result.dataCount.received = static_cast<int64_t>(row.InOctets);
+    return result;
 }
 
 void CheckNameOwner(const winrt::hstring &name, const winrt::hstring &existing, bool same_profile) {
@@ -178,7 +258,7 @@ private:
 };
 }
 
-struct Tunnel::ProfileView final {
+struct ProfileView final {
     std::map<std::string, winrt::hstring> names;
     PendingProfiles pending;
 
@@ -228,18 +308,35 @@ private:
     bool has_snapshot_ = false;
 };
 
+struct TunnelStrategy::Impl final {
+    Impl(std::string uri, std::string prefix)
+        : server_uri(std::move(uri)), environment_prefix(std::move(prefix)) {
+        if (server_uri.empty() || environment_prefix.empty())
+            throw PartoutError({Code::invalidValue});
+    }
+
+    void Synchronize(const std::optional<std::string> &requested);
+    void SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials);
+
+    std::string server_uri;
+    std::string environment_prefix;
+    ProfileView view;
+    std::atomic_bool cancelled{false};
+    std::map<std::string, PartoutError> errors;
+};
+
 // With no requested ID, suppress failures. An empty ID reports the first
 // failure, and a nonempty ID reports only its own. Cancellation always propagates.
-void Tunnel::Synchronize(const std::optional<std::string> &requested) {
+void TunnelStrategy::Impl::Synchronize(const std::optional<std::string> &requested) {
     std::optional<Session> session;
     std::optional<PartoutError> failure;
-    for (auto it = view_->pending.begin(); it != view_->pending.end();) {
+    for (auto it = view.pending.begin(); it != view.pending.end();) {
         const auto &[id, profile] = *it;
         try {
-            CheckCancellation(canceled_);
-            if (!session) session.emplace(canceled_);
-            session->Apply(id, server_uri_, view_->pending);
-            if (!profile) PersistentStore(environment_prefix_, id).Clear();
+            CheckCancellation(cancelled);
+            if (!session) session.emplace(cancelled);
+            session->Apply(id, server_uri, view.pending);
+            if (!profile) PersistentStore(environment_prefix, id).Clear();
         } catch (...) {
             const auto error = FromCurrentException();
             if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw error;
@@ -248,102 +345,112 @@ void Tunnel::Synchronize(const std::optional<std::string> &requested) {
             ++it;
             continue;
         }
-        it = view_->pending.erase(it);
+        it = view.pending.erase(it);
     }
     if (failure) throw *failure;
 }
 
-void Tunnel::SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials) try {
-    CheckCancellation(canceled_);
+void TunnelStrategy::Impl::SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials) try {
+    CheckCancellation(cancelled);
     if (id.empty()) throw PartoutError({Code::invalidField});
     if (connect) Synchronize(id);
-    Session(canceled_).SetConnection(id, connect, credentials);
+    Session(cancelled).SetConnection(id, connect, credentials);
     if (!connect) Synchronize(std::nullopt);
 } catch (...) {
     throw FromCurrentException();
 }
 
-Tunnel::Tunnel(
-    std::string server_uri, std::string environment_prefix, std::chrono::milliseconds handover_timeout
-)
-    : BaseTunnel(handover_timeout), view_(std::make_unique<ProfileView>()), server_uri_(std::move(server_uri)),
-      environment_prefix_(std::move(environment_prefix)) {
-    if (server_uri_.empty() || environment_prefix_.empty()) throw PartoutError({Code::invalidValue});
-}
+TunnelStrategy::TunnelStrategy(
+    std::string server_uri, std::string environment_prefix
+) : impl_(std::make_unique<Impl>(std::move(server_uri), std::move(environment_prefix))) {}
 
-Tunnel::~Tunnel() = default;
+TunnelStrategy::~TunnelStrategy() = default;
 
-void Tunnel::CheckProfile(
+void TunnelStrategy::Validate(
     const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
 ) const try {
-    CheckCancellation(canceled_);
+    CheckCancellation(impl_->cancelled);
     const auto name = winrt::to_hstring(candidate.name);
     for (const auto &profile : profiles) {
-        CheckCancellation(canceled_);
+        CheckCancellation(impl_->cancelled);
         CheckNameOwner(name, winrt::to_hstring(profile.name), candidate.id == profile.id);
     }
 } catch (...) {
     throw FromCurrentException();
 }
 
-void Tunnel::PrepareProfiles(const std::vector<Models::TaggedProfile> &profiles) try {
-    CheckCancellation(canceled_);
-    view_->Prepare(profiles, canceled_);
-    Synchronize(std::string{});
+void TunnelStrategy::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
+    CheckCancellation(impl_->cancelled);
+    impl_->view.Prepare(profiles, impl_->cancelled);
+    impl_->Synchronize(std::string{});
 } catch (...) {
     throw FromCurrentException();
 }
 
-void Tunnel::SaveProfile(const Models::TaggedProfile &profile) try {
-    CheckCancellation(canceled_);
-    view_->Save(profile);
-    Synchronize(profile.id);
+void TunnelStrategy::Save(const Models::TaggedProfile &profile) try {
+    CheckCancellation(impl_->cancelled);
+    impl_->view.Save(profile);
+    impl_->Synchronize(profile.id);
 } catch (...) {
     throw FromCurrentException();
 }
 
-void Tunnel::WillRemove(const std::string &id) {
-    CheckCancellation(canceled_);
-    view_->Remove(id);
+void TunnelStrategy::WillRemove(const std::string &id) {
+    CheckCancellation(impl_->cancelled);
+    impl_->view.Remove(id);
 }
 
-void Tunnel::DeleteProfile(const std::string &id) try {
+void TunnelStrategy::Remove(const std::string &id) try {
     WillRemove(id);
-    Synchronize(id);
+    impl_->Synchronize(id);
 } catch (...) {
     throw FromCurrentException();
 }
 
-void Tunnel::StartConnection(const std::string &id) {
-    SetConnection(id, true, nullptr);
+void TunnelStrategy::Connect(const std::string &id) {
+    impl_->SetConnection(id, true, nullptr);
 }
 
-void Tunnel::StartWithCredentials(const std::string &id, const TunnelCredentials &credentials) {
-    SetConnection(id, true, &credentials);
+void TunnelStrategy::ConnectWithCredentials(const std::string &id, const TunnelCredentials &credentials) {
+    impl_->SetConnection(id, true, &credentials);
 }
 
-void Tunnel::StopConnection(const std::string &id) {
-    SetConnection(id, false, nullptr);
+void TunnelStrategy::Disconnect(const std::string &id) {
+    impl_->SetConnection(id, false, nullptr);
 }
 
-std::optional<TunnelEnvironment> Tunnel::OpenEnvironment(const std::string &id) const {
+void TunnelStrategy::Cancel() noexcept {
+    impl_->cancelled = true;
+}
+
+std::optional<TunnelEnvironment> TunnelStrategy::Environment(const std::string &id) const {
     if (id.empty()) return {};
-    return PersistentStore(environment_prefix_, id).Environment();
+    const PersistentStore store(impl_->environment_prefix, id);
+    return TunnelEnvironment(
+        [store](const std::string &key) {
+            const Apartment apartment(true);
+            return store.ReadEnvironmentValue(key);
+        },
+        [store](const std::string &key) {
+            const Apartment apartment(true);
+            return store.SetEnvironmentValue(key.c_str(), nullptr);
+        }
+    );
 }
 
-std::map<std::string, PartoutError> Tunnel::ReadErrors() const {
-    return errors_;
+std::map<std::string, PartoutError> TunnelStrategy::ObservationErrors() const {
+    return impl_->errors;
 }
 
-std::vector<Models::TunnelSnapshot> Tunnel::ReadSnapshots() try {
-    CheckCancellation(canceled_);
-    const Session session(canceled_);
+std::vector<Models::TunnelSnapshot> TunnelStrategy::Fetch() try {
+    CheckCancellation(impl_->cancelled);
+    const Session session(impl_->cancelled);
     std::vector<Models::TunnelSnapshot> snapshots;
     std::map<std::string, PartoutError> errors;
     std::map<std::string, size_t> indices;
     for (const auto &entry : session.List()) {
-        CheckCancellation(canceled_);
-        if (!entry.id || !view_->Tracks(*entry.id)) continue;
+        CheckCancellation(impl_->cancelled);
+        if (!entry.id || !impl_->view.Tracks(*entry.id)) continue;
         std::optional<PartoutError> error;
         const auto status = ReadConnectionStatus(entry.plugin, error);
         if (!status) {
@@ -353,23 +460,38 @@ std::vector<Models::TunnelSnapshot> Tunnel::ReadSnapshots() try {
         }
         Models::TunnelSnapshot snapshot{};
         snapshot.id = *entry.id;
-        try {
-            snapshot.status.value = Coder::DecodeStatus(*status);
-        } catch (...) {
-            errors.emplace(snapshot.id, FromCurrentException());
-            continue;
+        switch (*status) {
+            case Status::Disconnected:
+                snapshot.status.value = Models::TunnelStatus::inactive;
+                break;
+            case Status::Disconnecting:
+                snapshot.status.value = Models::TunnelStatus::deactivating;
+                break;
+            case Status::Connecting:
+                snapshot.status.value = Models::TunnelStatus::activating;
+                break;
+            case Status::Connected:
+                snapshot.status.value = Models::TunnelStatus::active;
+                break;
+            default:
+                errors.emplace(snapshot.id, PartoutError({Code::decoding}));
+                continue;
         }
         snapshot.isEnabled = *status != Status::Disconnected;
-        snapshot.environment = OpenEnvironment(snapshot.id)->SnapshotEnvironment(snapshot.status);
+        snapshot.environment = Environment(snapshot.id)->SnapshotEnvironment(snapshot.status);
         if (!snapshot.environment && *status == Status::Connected) {
-            snapshot.environment = InterfaceEnvironment(entry.name);
+            MIB_IF_ROW2 row{};
+            if (ConvertInterfaceAliasToLuid(entry.name.c_str(), &row.InterfaceLuid) == NO_ERROR &&
+                GetIfEntry2(&row) == NO_ERROR) {
+                snapshot.environment = InterfaceEnvironment(row);
+            }
         }
         // A partially completed rename can leave both aliases. Keep the live one.
         const auto [it, inserted] = indices.emplace(snapshot.id, snapshots.size());
         if (inserted) snapshots.push_back(std::move(snapshot));
         else if (snapshot.isEnabled) snapshots[it->second] = std::move(snapshot);
     }
-    errors_ = std::move(errors);
+    impl_->errors = std::move(errors);
     return snapshots;
 } catch (...) {
     throw FromCurrentException();

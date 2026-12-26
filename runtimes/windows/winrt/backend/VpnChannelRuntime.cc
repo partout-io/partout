@@ -20,13 +20,21 @@
 #include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "NetworkSettings.h"
-#include "../shared/Platform.h"
-#include "NetworkMonitor.h"
-#include "Tun.h"
+#include "Platform.h"
 #include "SessionRegistry.h"
 
 namespace Partout::WinRT {
 namespace {
+void EnsureMultithreadedApartment() {
+    // Activation factories on daemon and Go threads outlive individual sessions.
+    static const auto apartment = [] {
+        CO_MTA_USAGE_COOKIE cookie{};
+        winrt::check_hresult(CoIncrementMTAUsage(&cookie));
+        return cookie;
+    }();
+    (void)apartment;
+}
+
 partout_crypto CryptoBackend(Runtime::CryptoBackend backend) {
     using Backend = Runtime::CryptoBackend;
     switch (backend) {

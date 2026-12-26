@@ -4,8 +4,6 @@
 #pragma once
 
 #include "ReceiveQueue.h"
-#include <partout.h>
-#include <memory>
 
 namespace Partout::WinRT {
 class Channel;
@@ -35,6 +33,4 @@ private:
     Channel &channel_;
     ReceiveQueue queue_;
 };
-
-partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept;
 } // namespace Partout::WinRT
