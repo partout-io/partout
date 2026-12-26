@@ -284,6 +284,14 @@ pp_socket pp_socket_open(const char *hostname,
         local_print_error("configure()");
         goto failure;
     }
+#if PARTOUT_WINDOWS
+    ADDRESS_FAMILY outbound_family = AF_UNSPEC;
+    if (options->dual_stack && numeric_addr.ss_family == AF_INET6 && options->configure &&
+        !local_outbound_family(new_fd, &outbound_family)) {
+        local_print_error("UDP interface lookup");
+        goto failure;
+    }
+#endif
     /* Unconnected endpoints are local bind addresses, not remote peers. */
     int attempt_result = -1;
     if (options->unconnected) {
@@ -304,6 +312,9 @@ pp_socket pp_socket_open(const char *hostname,
     if (!sock) goto failure;
     sock->unconnected = options->unconnected;
     sock->dual_stack = options->dual_stack && numeric_addr.ss_family == AF_INET6;
+#if PARTOUT_WINDOWS
+    sock->outbound_family = outbound_family;
+#endif
     local_log_opened_socket(sock, socktype);
     return sock;
 
@@ -424,6 +435,16 @@ int pp_socket_write(pp_socket sock, const uint8_t *src, size_t src_len,
             return -1;
         }
         if (!address_pp_to_native(&address, &address_len, destination, sock->dual_stack)) return -1;
+#if PARTOUT_WINDOWS
+        if (sock->outbound_family != AF_UNSPEC) {
+            const struct sockaddr_in6 *peer = (const struct sockaddr_in6 *)&address;
+            const ADDRESS_FAMILY family = IN6_IS_ADDR_V4MAPPED(&peer->sin6_addr) ? AF_INET : AF_INET6;
+            if (family != sock->outbound_family) {
+                WSASetLastError(WSAEAFNOSUPPORT);
+                return -1;
+            }
+        }
+#endif
     }
     size_t offset = 0;
     while (offset < src_len || datagram) {
