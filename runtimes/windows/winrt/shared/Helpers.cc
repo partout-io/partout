@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <ws2tcpip.h>
-#include "Platform.h"
+#include "Helpers.h"
 #include <appmodel.h>
 #include <iphlpapi.h>
 #include <netioapi.h>

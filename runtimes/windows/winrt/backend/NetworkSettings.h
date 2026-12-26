@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
+#include <partout.h>
 #include <partout/models/TunnelControllerOptions.h>
 #include <cstdint>
 #include <vector>
@@ -70,5 +71,12 @@ private:
     uint32_t mtu_ = 1400;
     static constexpr uint32_t encapsulation_headroom = 100;
 };
+
+bool ConfigureSockets(
+    void *ctx,
+    const partout_reachability *reachability,
+    const partout_socket_descriptor *sockets,
+    size_t count
+) noexcept;
 
 } // namespace Partout::WinRT

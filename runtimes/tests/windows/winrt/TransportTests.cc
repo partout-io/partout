@@ -7,7 +7,7 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Storage.Streams.h>
-#include <partout.h>
+#include "backend/NetworkSettings.h"
 #include "backend/Tun.h"
 #include <array>
 #include <cassert>
@@ -16,15 +16,6 @@
 #include <future>
 #include <memory>
 #include <mutex>
-
-namespace Partout::WinRT {
-bool ConfigureSockets(
-    void *ctx,
-    const partout_reachability *reachability,
-    const partout_socket_descriptor *sockets,
-    size_t count
-) noexcept;
-}
 
 namespace {
 void LoopbackMarkers() {

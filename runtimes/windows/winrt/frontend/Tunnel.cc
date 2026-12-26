@@ -6,7 +6,7 @@
 #include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "../shared/PersistentStore.h"
-#include "../shared/Platform.h"
+#include "../shared/Helpers.h"
 #include <winrt/Windows.Networking.Vpn.h>
 #include <atomic>
 #include <winrt/Windows.Foundation.h>

@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include "../../SocketPolicy.h"
 #include <windows.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
@@ -16,14 +15,12 @@
 #include <winrt/Windows.Security.Credentials.h>
 #include <limits>
 #include <mutex>
-#include <system_error>
 #include <utility>
 #include "Channel.h"
 #include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "NetworkSettings.h"
-#include "../shared/Platform.h"
-#include "NetworkMonitor.h"
+#include "../shared/Helpers.h"
 #include "Tun.h"
 #include "SessionRegistry.h"
 
@@ -246,29 +243,6 @@ void Session::SetDelegate(const partout_controller_delegate *delegate) {
         if (callbacks.on_reachability) callbacks.on_reachability(callbacks.ctx, &info);
         if (reachable && path_changed && callbacks.on_better_path) callbacks.on_better_path(callbacks.ctx);
     });
-}
-
-bool ConfigureSockets(
-    void *,
-    const partout_reachability *,
-    const partout_socket_descriptor *sockets,
-    size_t count
-) noexcept {
-    try {
-        if (!count) return true;
-        if (!sockets) return false;
-        uint32_t ipv4, ipv6;
-        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
-        return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
-    } catch (const std::system_error &error) {
-        Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
-        return false;
-    } catch (...) {
-        Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
-            static_cast<unsigned>(winrt::to_hresult().value)
-        );
-        return false;
-    }
 }
 
 partout_daemon_bindings Session::Bindings() noexcept {

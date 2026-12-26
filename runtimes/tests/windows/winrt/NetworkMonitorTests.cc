@@ -4,19 +4,10 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include "backend/NetworkMonitor.h"
-#include <partout.h>
+#include "backend/NetworkSettings.h"
 #include <cassert>
 #include <array>
 #include <cstdio>
-
-namespace Partout::WinRT {
-bool ConfigureSockets(
-    void *ctx,
-    const partout_reachability *reachability,
-    const partout_socket_descriptor *sockets,
-    size_t count
-) noexcept;
-}
 
 namespace {
 void CheckSocketAdapter(int family) {

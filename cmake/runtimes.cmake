@@ -54,7 +54,7 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/shared/Coder.cc
         runtimes/windows/winrt/shared/Errors.cc
         runtimes/windows/winrt/shared/PersistentStore.cc
-        runtimes/windows/winrt/shared/Platform.cc
+        runtimes/windows/winrt/shared/Helpers.cc
         runtimes/windows/winrt/backend/Channel.cc
         runtimes/windows/winrt/backend/LoopbackSignal.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
