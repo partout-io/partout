@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/TunnelSnapshot.h>
-#include "TunnelCredentials.h"
-#include "TunnelEnvironment.h"
+#include <partout/shared/TunnelCredentials.h>
+#include <partout/shared/TunnelEnvironment.h>
 #include <map>
 #include <memory>
 #include <stdexcept>

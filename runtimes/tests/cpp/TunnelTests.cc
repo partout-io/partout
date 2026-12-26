@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/extensions/ModuleExtensions.h>
-#include <partout/tunnel/FakeTunnelStrategy.h>
-#include <partout/tunnel/Tunnel.h>
+#include <partout/shared/ModuleExtensions.h>
+#include <partout/frontend/FakeTunnelStrategy.h>
+#include <partout/frontend/Tunnel.h>
 #include <cassert>
 #include <functional>
 

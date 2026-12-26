@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include "Channel.h"
-#include "Errors.h"
+#include "../shared/Errors.h"
 #include "LoopbackSignal.h"
 #include "NetworkSettings.h"
 #include <windows.h>
-#include <partout/Log.h>
+#include <partout/shared/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Storage.Streams.h>

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/tunnel/TunnelStrategy.h>
+#include <partout/frontend/TunnelStrategy.h>
 #include <memory>
 
 namespace Partout::WinRT {

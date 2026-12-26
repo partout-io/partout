@@ -7,9 +7,9 @@
 #include "../SocketPolicy.h"
 #include "NetworkSettingsAPI.h"
 #include "helpers.h"
-#include <partout/extensions/ProfileExtensions.h>
-#include <partout/PartoutError.h>
-#include <partout/Log.h>
+#include <partout/shared/ProfileExtensions.h>
+#include <partout/shared/PartoutError.h>
+#include <partout/shared/Log.h>
 #include <system_error>
 #include <charconv>
 #include <cstring>

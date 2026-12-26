@@ -11,7 +11,7 @@
 */
 
 #include <partout/models/DNSModuleProtocolTypeCleartext.h>
-#include <partout/JsonCodec.h>
+#include <partout/shared/JsonCodec.h>
 
 namespace Partout::Models
 {

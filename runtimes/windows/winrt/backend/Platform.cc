@@ -7,7 +7,7 @@
 #include "NetworkMonitor.h"
 #include "Platform.h"
 #include "Tun.h"
-#include <partout/Log.h>
+#include <partout/shared/Log.h>
 
 namespace Partout::WinRT {
 namespace {

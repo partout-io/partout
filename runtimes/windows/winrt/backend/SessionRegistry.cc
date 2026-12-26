@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "SessionRegistry.h"
-#include "Errors.h"
+#include "../shared/Errors.h"
 #include <winrt/base.h>
 #include <new>
 #include <utility>

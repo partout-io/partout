@@ -4,8 +4,8 @@
 
 #pragma once
 
-#include <partout/Export.h>
-#include <partout/Runtime.h>
+#include <partout/shared/Export.h>
+#include <partout/shared/Runtime.h>
 #include <partout/models/PartoutErrorPair.h>
 #include <partout/models/TaggedProfile.h>
 #include <partout/models/TunnelControllerOptions.h>

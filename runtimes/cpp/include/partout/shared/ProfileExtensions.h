@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/extensions/ModuleExtensions.h>
+#include <partout/shared/ModuleExtensions.h>
 #include <partout/models/TunnelRemoteInfoWrapper.h>
 #include <vector>
 

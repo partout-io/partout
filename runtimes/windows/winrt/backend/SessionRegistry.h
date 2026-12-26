@@ -7,11 +7,11 @@
 #include <windows.h>
 #include "Channel.h"
 #include "NetworkMonitor.h"
-#include "PersistentStore.h"
+#include "../shared/PersistentStore.h"
 #include <partout.h>
 #include <partout/winrt/VpnChannelRuntime.h>
-#include <partout/tunnel/TunnelCredentials.h>
-#include <partout/PartoutError.h>
+#include <partout/shared/TunnelCredentials.h>
+#include <partout/shared/PartoutError.h>
 #include <partout/models/ConnectionStatus.h>
 #include <chrono>
 #include <condition_variable>

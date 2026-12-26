@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/tunnel/Tunnel.h>
+#include <partout/frontend/Tunnel.h>
 #include <algorithm>
 #include <stdexcept>
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 
 namespace Partout {
 Tunnel::Tunnel(

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <partout/tunnel/Tunnel.h>
-#include <partout/Runtime.h>
+#include <partout/frontend/Tunnel.h>
+#include <partout/shared/Runtime.h>
 #include <partout/winrt/TunnelStrategy.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <memory>

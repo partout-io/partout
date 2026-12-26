@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "backend/SessionRegistry.h"
-#include <partout/extensions/ProfileExtensions.h>
+#include <partout/shared/ProfileExtensions.h>
 #include <winrt/base.h>
 #include <cassert>
 #include <chrono>

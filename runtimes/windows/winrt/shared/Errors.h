@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 
 namespace Partout::WinRT {
 PartoutError FromException(std::exception_ptr reason);

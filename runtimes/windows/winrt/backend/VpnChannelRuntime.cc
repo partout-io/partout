@@ -5,23 +5,23 @@
 #include <windows.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout.h>
-#include <partout/Json.h>
-#include <partout/Log.h>
-#include <partout/extensions/ProfileExtensions.h>
+#include <partout/shared/Json.h>
+#include <partout/shared/Log.h>
+#include <partout/shared/ProfileExtensions.h>
 #include <partout/models/ConnectionStatus.h>
 #include <partout/models/DataCount.h>
-#include <partout/tunnel/TunnelEnvironment.h>
+#include <partout/shared/TunnelEnvironment.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.h>
 #include <limits>
 #include <mutex>
 #include <utility>
-#include "backend/Channel.h"
-#include "backend/Coder.h"
-#include "backend/Errors.h"
-#include "backend/NetworkSettings.h"
-#include "backend/Platform.h"
-#include "backend/SessionRegistry.h"
+#include "Channel.h"
+#include "../shared/Coder.h"
+#include "../shared/Errors.h"
+#include "NetworkSettings.h"
+#include "Platform.h"
+#include "SessionRegistry.h"
 
 namespace Partout::WinRT {
 namespace {

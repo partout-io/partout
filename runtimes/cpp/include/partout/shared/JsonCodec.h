@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
-#include <partout/Export.h>
+#include <partout/shared/Export.h>
 #include <nlohmann/json.hpp>
 #include <cstdint>
 #include <utility>

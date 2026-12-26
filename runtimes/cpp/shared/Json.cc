@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <partout/Json.h>
+#include <partout/shared/Json.h>
 
 using Partout::Json;
 

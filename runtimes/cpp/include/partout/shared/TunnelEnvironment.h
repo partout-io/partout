@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/Json.h>
+#include <partout/shared/Json.h>
 #include <partout/models/TunnelSnapshotEnvironment.h>
 #include <partout/models/TunnelStatus.h>
 #include <functional>

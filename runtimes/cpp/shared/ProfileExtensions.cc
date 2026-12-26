@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/extensions/ProfileExtensions.h>
+#include <partout/shared/ProfileExtensions.h>
 #include <algorithm>
 #include <type_traits>
 

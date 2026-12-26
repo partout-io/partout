@@ -60,8 +60,8 @@ def main():
                     if source.suffix == '.h' and source.name != 'Helpers.h':
                         assert includes[0] == '#include <partout/models/Helpers.h>', source
                         assert includes.count('#include <partout/models/Helpers.h>') == 1, source
-                        assert '#include <partout/Json.h>' not in includes, source
-                        assert '#include <partout/Export.h>' not in includes, source
+                        assert '#include <partout/shared/Json.h>' not in includes, source
+                        assert '#include <partout/shared/Export.h>' not in includes, source
             actual = snapshot(first)
             assert actual == snapshot(second), f'{language}: nondeterministic output'
             expected = snapshot(models)

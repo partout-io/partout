@@ -5,9 +5,9 @@
 #include <winsock2.h>
 #include <netioapi.h>
 #include <partout/winrt/TunnelStrategy.h>
-#include "backend/Coder.h"
-#include "backend/Errors.h"
-#include "backend/PersistentStore.h"
+#include "../shared/Coder.h"
+#include "../shared/Errors.h"
+#include "../shared/PersistentStore.h"
 #include <appmodel.h>
 #include <roapi.h>
 #include <iphlpapi.h>

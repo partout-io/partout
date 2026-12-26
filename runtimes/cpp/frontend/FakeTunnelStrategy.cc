@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/tunnel/FakeTunnelStrategy.h>
+#include <partout/frontend/FakeTunnelStrategy.h>
 #include <algorithm>
 
 namespace Partout {

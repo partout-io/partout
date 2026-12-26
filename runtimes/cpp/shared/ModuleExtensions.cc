@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/extensions/ModuleExtensions.h>
-#include <partout/PartoutError.h>
+#include <partout/shared/ModuleExtensions.h>
+#include <partout/shared/PartoutError.h>
 
 namespace {
 bool IsBlank(const std::string &value) {

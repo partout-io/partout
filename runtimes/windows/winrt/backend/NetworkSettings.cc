@@ -3,8 +3,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "NetworkSettings.h"
-#include <partout/Log.h>
-#include <partout/extensions/ProfileExtensions.h>
+#include <partout/shared/Log.h>
+#include <partout/shared/ProfileExtensions.h>
 #include <charconv>
 #include <stdexcept>
 #include <string>

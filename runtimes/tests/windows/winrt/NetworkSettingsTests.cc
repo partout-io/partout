@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include "backend/NetworkSettings.h"
-#include <partout/Json.h>
+#include <partout/shared/Json.h>
 #include <cassert>
 #include <cstdio>
 

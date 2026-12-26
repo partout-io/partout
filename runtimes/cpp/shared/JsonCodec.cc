@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <partout/JsonCodec.h>
+#include <partout/shared/JsonCodec.h>
 #include <cmath>
 #include <stdexcept>
 

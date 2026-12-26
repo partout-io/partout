@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 #include "TunnelStrategy.h"
-#include <partout/Export.h>
+#include <partout/shared/Export.h>
 #include <atomic>
 #include <chrono>
 #include <optional>

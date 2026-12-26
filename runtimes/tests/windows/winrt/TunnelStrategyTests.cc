@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/winrt/TunnelStrategy.h>
-#include "backend/Coder.h"
+#include "shared/Coder.h"
 #include <functional>
-#include <partout/tunnel/Tunnel.h>
+#include <partout/frontend/Tunnel.h>
 #include <cassert>
 #include <winrt/Windows.Foundation.h>
 

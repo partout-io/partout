@@ -496,7 +496,7 @@ fn cppSource(c: Context, s: api.Schema) ![]const u8 {
     const numeric = eq(s.typ orelse "", "integer");
     try w.writeAll(@embedFile("openapi_templates/cpp-banner.txt"));
     try w.writeByte('\n');
-    try w.print("{s}\n#include <partout/JsonCodec.h>\n", .{try cppModelInclude(c, n)});
+    try w.print("{s}\n#include <partout/shared/JsonCodec.h>\n", .{try cppModelInclude(c, n)});
     try w.writeAll(try template(c, @embedFile("openapi_templates/cpp-source-prefix.txt"), n));
     var has_validation = is_enum;
     for (s.properties.items) |p| {
@@ -683,7 +683,7 @@ fn cppUnionSource(c: Context, s: api.Schema) ![]const u8 {
         }
     }.lessVariant);
     try w.writeAll(@embedFile("openapi_templates/cpp-banner.txt"));
-    try w.print("\n{s}\n#include <partout/JsonCodec.h>\n\nnamespace {s} {{\n\n", .{ try cppModelInclude(c, n), c.package });
+    try w.print("\n{s}\n#include <partout/shared/JsonCodec.h>\n\nnamespace {s} {{\n\n", .{ try cppModelInclude(c, n), c.package });
     try w.print("void from_json(const nlohmann::json& j, {s}& obj) {{\n    const auto discriminator_value = ::Partout::JsonCodec::Discriminator(j, \"{s}\");\n", .{ n, discriminator });
     for (variants) |v| try w.print("    if (discriminator_value == {s}) {{\n        {s} parsed{{}};\n        ::Partout::JsonCodec::Read(j, parsed);\n        obj = std::move(parsed);\n        return;\n    }}\n", .{ try literal(c, v.raw, false), try c.name(v.schema) });
     try w.print("    ::Partout::JsonCodec::UnknownDiscriminator(j, discriminator_value);\n}}\n\nvoid to_json(nlohmann::json& j, const {s}& obj) {{\n    std::visit([&j](const auto& value) {{ ::Partout::JsonCodec::Write(j, value); }}, obj);\n}}\n\n}} // namespace {s}\n", .{ n, c.package });

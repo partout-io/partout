@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 #include <partout/models/ABIEnvelope.h>
 #include <partout/models/OpenVPNErrorCode.h>
 #include <system_error>
