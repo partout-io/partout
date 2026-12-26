@@ -7,7 +7,7 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Storage.Streams.h>
-#include "backend/SessionRegistry.h"
+#include <partout.h>
 #include "backend/Tun.h"
 #include <array>
 #include <cassert>
@@ -16,6 +16,15 @@
 #include <future>
 #include <memory>
 #include <mutex>
+
+namespace Partout::WinRT {
+bool ConfigureSockets(
+    void *ctx,
+    const partout_reachability *reachability,
+    const partout_socket_descriptor *sockets,
+    size_t count
+) noexcept;
+}
 
 namespace {
 void LoopbackMarkers() {
@@ -119,7 +128,7 @@ void QueueBounds() {
 }
 
 void SocketPolicy() {
-    const auto configure = Partout::WinRT::Session::ConfigureSockets;
+    const auto configure = Partout::WinRT::ConfigureSockets;
     assert(configure(nullptr, nullptr, nullptr, 0));
     assert(!configure(nullptr, nullptr, nullptr, 1));
     WSADATA data{};

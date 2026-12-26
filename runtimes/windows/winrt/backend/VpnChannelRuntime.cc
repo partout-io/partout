@@ -248,7 +248,7 @@ void Session::SetDelegate(const partout_controller_delegate *delegate) {
     });
 }
 
-bool Session::ConfigureSockets(
+bool ConfigureSockets(
     void *,
     const partout_reachability *,
     const partout_socket_descriptor *sockets,
