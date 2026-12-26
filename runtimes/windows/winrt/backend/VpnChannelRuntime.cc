@@ -17,7 +17,6 @@
 #include <mutex>
 #include <utility>
 #include "Channel.h"
-#include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "NetworkSettings.h"
 #include "../shared/Helpers.h"
@@ -81,7 +80,7 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     const auto session = std::make_shared<Session>(sessions, impl_->config, id, channel);
     if (!sessions.Insert(session)) throw hresult_illegal_method_call();
     try {
-        const auto profile = Coder::DecodeId(channel.Configuration().CustomField());
+        const auto profile = DecodeId(channel.Configuration().CustomField());
         if (!profile) throw hresult_invalid_argument();
         if (!sessions.ClaimProfile(session, *profile)) throw hresult_illegal_method_call();
         Log::AppendInfo("VpnChannelRuntime::Connect accepted channelId=%u session=%p", id, session.get());
@@ -201,7 +200,7 @@ void Session::StartDaemon(const std::string &profile_id) {
     } catch (...) {
         throw PartoutError::FromCurrentException({Models::PartoutErrorCode::encoding});
     }
-    EnsureMultithreadedApartment();
+    Apartment::EnsureMultithreaded();
     monitor_.emplace();
     {
         std::lock_guard lock(packet_mutex_);

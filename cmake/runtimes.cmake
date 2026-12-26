@@ -51,7 +51,6 @@ if(PP_BUILD_WINRT)
 
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/SocketPolicy.cc
-        runtimes/windows/winrt/shared/Coder.cc
         runtimes/windows/winrt/shared/Errors.cc
         runtimes/windows/winrt/shared/PersistentStore.cc
         runtimes/windows/winrt/shared/Helpers.cc

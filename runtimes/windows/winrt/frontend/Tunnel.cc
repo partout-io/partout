@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/winrt/Tunnel.h>
-#include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "../shared/PersistentStore.h"
 #include "../shared/Helpers.h"
@@ -91,7 +90,7 @@ public:
             CheckCancellation(cancelled_);
             Registration item{profile.ProfileName(), {}, profile.try_as<Vpn::VpnPlugInProfile>()};
             if (item.plugin && item.plugin.VpnPluginPackageFamilyName() == family_) {
-                item.id = Coder::DecodeId(item.plugin.CustomConfiguration());
+                item.id = DecodeId(item.plugin.CustomConfiguration());
             }
             // Registrations without a recognized ID still reserve their Windows VPN name.
             entries.push_back(std::move(item));
@@ -132,7 +131,7 @@ public:
             const auto target = match && !reassigned ? match : Vpn::VpnPlugInProfile{};
             target.ProfileName(name);
             target.VpnPluginPackageFamilyName(family_);
-            target.CustomConfiguration(Coder::EncodeId(profile->id));
+            target.CustomConfiguration(EncodeId(profile->id));
             target.RememberCredentials(false);
             target.RequireVpnClientAppUI(true);
             const auto servers = target.ServerUris();
@@ -497,7 +496,7 @@ std::vector<Models::TunnelSnapshot> Tunnel::ReadSnapshots() try {
         Models::TunnelSnapshot snapshot{};
         snapshot.id = *entry.id;
         try {
-            snapshot.status.value = Coder::DecodeStatus(*status);
+            snapshot.status.value = DecodeStatus(*status);
         } catch (...) {
             errors.emplace(snapshot.id, FromCurrentException());
             continue;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/winrt/Tunnel.h>
-#include "shared/Coder.h"
+#include "shared/Helpers.h"
 #include <functional>
 #include <partout/shared/ModuleExtensions.h>
 #include <cassert>
@@ -130,9 +130,9 @@ void TestTunnelValidation() {
 }
 
 void TestProfileCoder() {
-    using Partout::WinRT::Coder::DecodeId;
+    using Partout::WinRT::DecodeId;
     const std::string id = "a&b<\"c\">";
-    assert(DecodeId(Partout::WinRT::Coder::EncodeId(id)) == id);
+    assert(DecodeId(Partout::WinRT::EncodeId(id)) == id);
     assert(DecodeId(L"<PartoutProfile id='stable-id'/>").value() == "stable-id");
     assert(DecodeId(
         L"<PartoutProfile id='a&amp;b'><Metadata id='ignored'/>text</PartoutProfile>"

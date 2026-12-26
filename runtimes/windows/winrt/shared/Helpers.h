@@ -3,14 +3,16 @@
 
 #pragma once
 #include <partout/models/TunnelSnapshotEnvironment.h>
+#include <partout/models/TunnelStatus.h>
 #include <optional>
-#include <winrt/base.h>
+#include <string>
+#include <winrt/Windows.Networking.Vpn.h>
 
 namespace Partout::WinRT {
-void EnsureMultithreadedApartment();
-
 class Apartment final {
 public:
+    static void EnsureMultithreaded();
+
     explicit Apartment(bool allow_sta = false);
     ~Apartment();
     Apartment(const Apartment &) = delete;
@@ -21,4 +23,8 @@ private:
 
 winrt::hstring PackageFamily();
 std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name);
+
+Models::TunnelStatus::eTunnelStatus DecodeStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status);
+winrt::hstring EncodeId(const std::string &id);
+std::optional<std::string> DecodeId(const winrt::hstring &configuration);
 } // namespace Partout::WinRT
