@@ -496,7 +496,7 @@ std::vector<Models::TunnelSnapshot> Tunnel::ReadSnapshots() try {
         Models::TunnelSnapshot snapshot{};
         snapshot.id = *entry.id;
         try {
-            snapshot.status.value = DecodeStatus(*status);
+            snapshot.status.value = DecodeVpnStatus(*status);
         } catch (...) {
             errors.emplace(snapshot.id, FromCurrentException());
             continue;

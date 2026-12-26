@@ -60,7 +60,7 @@ std::optional<Partout::Models::TunnelSnapshotEnvironment> InterfaceEnvironment(c
     return result;
 }
 
-Models::TunnelStatus::eTunnelStatus DecodeStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status) {
+Models::TunnelStatus::eTunnelStatus DecodeVpnStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status) {
     using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
     using Value = Models::TunnelStatus;
     switch (status) {
