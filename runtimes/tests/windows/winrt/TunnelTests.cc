@@ -130,9 +130,9 @@ void TestTunnelValidation() {
 }
 
 void TestProfileCoder() {
-    using Partout::WinRT::DecodeId;
+    using Partout::WinRT::Coder::DecodeId;
     const std::string id = "a&b<\"c\">";
-    assert(DecodeId(Partout::WinRT::EncodeId(id)) == id);
+    assert(DecodeId(Partout::WinRT::Coder::EncodeId(id)) == id);
     assert(DecodeId(L"<PartoutProfile id='stable-id'/>").value() == "stable-id");
     assert(DecodeId(
         L"<PartoutProfile id='a&amp;b'><Metadata id='ignored'/>text</PartoutProfile>"

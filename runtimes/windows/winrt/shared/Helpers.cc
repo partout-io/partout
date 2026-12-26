@@ -72,6 +72,7 @@ Models::TunnelStatus::eTunnelStatus DecodeStatus(winrt::Windows::Networking::Vpn
     }
 }
 
+namespace Coder {
 winrt::hstring EncodeId(const std::string &id) {
     const Xml::XmlDocument xml;
     const auto element = xml.CreateElement(RootElementName);
@@ -96,4 +97,5 @@ std::optional<std::string> DecodeId(const winrt::hstring &configuration) try {
 } catch (const winrt::hresult_error &) {
     return {};
 }
+} // namespace Coder
 } // namespace Partout::WinRT

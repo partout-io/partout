@@ -25,6 +25,9 @@ winrt::hstring PackageFamily();
 std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name);
 
 Models::TunnelStatus::eTunnelStatus DecodeStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status);
+
+namespace Coder {
 winrt::hstring EncodeId(const std::string &id);
 std::optional<std::string> DecodeId(const winrt::hstring &configuration);
+} // namespace Coder
 } // namespace Partout::WinRT

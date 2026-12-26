@@ -90,7 +90,7 @@ public:
             CheckCancellation(cancelled_);
             Registration item{profile.ProfileName(), {}, profile.try_as<Vpn::VpnPlugInProfile>()};
             if (item.plugin && item.plugin.VpnPluginPackageFamilyName() == family_) {
-                item.id = DecodeId(item.plugin.CustomConfiguration());
+                item.id = Coder::DecodeId(item.plugin.CustomConfiguration());
             }
             // Registrations without a recognized ID still reserve their Windows VPN name.
             entries.push_back(std::move(item));
@@ -131,7 +131,7 @@ public:
             const auto target = match && !reassigned ? match : Vpn::VpnPlugInProfile{};
             target.ProfileName(name);
             target.VpnPluginPackageFamilyName(family_);
-            target.CustomConfiguration(EncodeId(profile->id));
+            target.CustomConfiguration(Coder::EncodeId(profile->id));
             target.RememberCredentials(false);
             target.RequireVpnClientAppUI(true);
             const auto servers = target.ServerUris();
