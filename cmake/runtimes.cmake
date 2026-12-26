@@ -17,8 +17,7 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
         "${PARTOUT_CPP_ROOT}/shared/PartoutError.cc"
         "${PARTOUT_CPP_ROOT}/shared/ModuleExtensions.cc"
         "${PARTOUT_CPP_ROOT}/shared/ProfileExtensions.cc"
-        "${PARTOUT_CPP_ROOT}/frontend/FakeTunnelStrategy.cc"
-        "${PARTOUT_CPP_ROOT}/frontend/Tunnel.cc")
+        "${PARTOUT_CPP_ROOT}/frontend/FakeTunnel.cc")
     add_library(partout-cpp-runtime STATIC ${partout_cpp_sources})
     add_library(Partout::CppRuntime ALIAS partout-cpp-runtime)
     target_compile_features(partout-cpp-runtime PUBLIC cxx_std_17)
@@ -63,7 +62,7 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/backend/SessionRegistry.cc
         runtimes/windows/winrt/backend/Tun.cc
         runtimes/windows/winrt/backend/VpnChannelRuntime.cc
-        runtimes/windows/winrt/frontend/TunnelStrategy.cc
+        runtimes/windows/winrt/frontend/Tunnel.cc
     )
     set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")

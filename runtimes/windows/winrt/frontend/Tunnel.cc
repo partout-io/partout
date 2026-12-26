@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/winrt/TunnelStrategy.h>
+#include <partout/winrt/Tunnel.h>
 #include "../shared/Coder.h"
 #include "../shared/Errors.h"
 #include "../shared/PersistentStore.h"
@@ -178,7 +178,7 @@ private:
 };
 }
 
-struct ProfileView final {
+struct Tunnel::ProfileView final {
     std::map<std::string, winrt::hstring> names;
     PendingProfiles pending;
 
@@ -228,35 +228,18 @@ private:
     bool has_snapshot_ = false;
 };
 
-struct TunnelStrategy::Impl final {
-    Impl(std::string uri, std::string prefix)
-        : server_uri(std::move(uri)), environment_prefix(std::move(prefix)) {
-        if (server_uri.empty() || environment_prefix.empty())
-            throw PartoutError({Code::invalidValue});
-    }
-
-    void Synchronize(const std::optional<std::string> &requested);
-    void SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials);
-
-    std::string server_uri;
-    std::string environment_prefix;
-    ProfileView view;
-    std::atomic_bool cancelled{false};
-    std::map<std::string, PartoutError> errors;
-};
-
 // With no requested ID, suppress failures. An empty ID reports the first
 // failure, and a nonempty ID reports only its own. Cancellation always propagates.
-void TunnelStrategy::Impl::Synchronize(const std::optional<std::string> &requested) {
+void Tunnel::Synchronize(const std::optional<std::string> &requested) {
     std::optional<Session> session;
     std::optional<PartoutError> failure;
-    for (auto it = view.pending.begin(); it != view.pending.end();) {
+    for (auto it = view_->pending.begin(); it != view_->pending.end();) {
         const auto &[id, profile] = *it;
         try {
-            CheckCancellation(cancelled);
-            if (!session) session.emplace(cancelled);
-            session->Apply(id, server_uri, view.pending);
-            if (!profile) PersistentStore(environment_prefix, id).Clear();
+            CheckCancellation(canceled_);
+            if (!session) session.emplace(canceled_);
+            session->Apply(id, server_uri_, view_->pending);
+            if (!profile) PersistentStore(environment_prefix_, id).Clear();
         } catch (...) {
             const auto error = FromCurrentException();
             if (error.Code().value == Models::PartoutErrorCode::operationCancelled) throw error;
@@ -265,102 +248,102 @@ void TunnelStrategy::Impl::Synchronize(const std::optional<std::string> &request
             ++it;
             continue;
         }
-        it = view.pending.erase(it);
+        it = view_->pending.erase(it);
     }
     if (failure) throw *failure;
 }
 
-void TunnelStrategy::Impl::SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials) try {
-    CheckCancellation(cancelled);
+void Tunnel::SetConnection(const std::string &id, bool connect, const TunnelCredentials *credentials) try {
+    CheckCancellation(canceled_);
     if (id.empty()) throw PartoutError({Code::invalidField});
     if (connect) Synchronize(id);
-    Session(cancelled).SetConnection(id, connect, credentials);
+    Session(canceled_).SetConnection(id, connect, credentials);
     if (!connect) Synchronize(std::nullopt);
 } catch (...) {
     throw FromCurrentException();
 }
 
-TunnelStrategy::TunnelStrategy(
-    std::string server_uri, std::string environment_prefix
-) : impl_(std::make_unique<Impl>(std::move(server_uri), std::move(environment_prefix))) {}
+Tunnel::Tunnel(
+    std::string server_uri, std::string environment_prefix, std::chrono::milliseconds handover_timeout
+)
+    : BaseTunnel(handover_timeout), view_(std::make_unique<ProfileView>()), server_uri_(std::move(server_uri)),
+      environment_prefix_(std::move(environment_prefix)) {
+    if (server_uri_.empty() || environment_prefix_.empty()) throw PartoutError({Code::invalidValue});
+}
 
-TunnelStrategy::~TunnelStrategy() = default;
+Tunnel::~Tunnel() = default;
 
-void TunnelStrategy::Validate(
+void Tunnel::CheckProfile(
     const Models::TaggedProfile &candidate, const std::vector<Models::TaggedProfile> &profiles
 ) const try {
-    CheckCancellation(impl_->cancelled);
+    CheckCancellation(canceled_);
     const auto name = winrt::to_hstring(candidate.name);
     for (const auto &profile : profiles) {
-        CheckCancellation(impl_->cancelled);
+        CheckCancellation(canceled_);
         CheckNameOwner(name, winrt::to_hstring(profile.name), candidate.id == profile.id);
     }
 } catch (...) {
     throw FromCurrentException();
 }
 
-void TunnelStrategy::Prepare(const std::vector<Models::TaggedProfile> &profiles) try {
-    CheckCancellation(impl_->cancelled);
-    impl_->view.Prepare(profiles, impl_->cancelled);
-    impl_->Synchronize(std::string{});
+void Tunnel::PrepareProfiles(const std::vector<Models::TaggedProfile> &profiles) try {
+    CheckCancellation(canceled_);
+    view_->Prepare(profiles, canceled_);
+    Synchronize(std::string{});
 } catch (...) {
     throw FromCurrentException();
 }
 
-void TunnelStrategy::Save(const Models::TaggedProfile &profile) try {
-    CheckCancellation(impl_->cancelled);
-    impl_->view.Save(profile);
-    impl_->Synchronize(profile.id);
+void Tunnel::SaveProfile(const Models::TaggedProfile &profile) try {
+    CheckCancellation(canceled_);
+    view_->Save(profile);
+    Synchronize(profile.id);
 } catch (...) {
     throw FromCurrentException();
 }
 
-void TunnelStrategy::WillRemove(const std::string &id) {
-    CheckCancellation(impl_->cancelled);
-    impl_->view.Remove(id);
+void Tunnel::WillRemove(const std::string &id) {
+    CheckCancellation(canceled_);
+    view_->Remove(id);
 }
 
-void TunnelStrategy::Remove(const std::string &id) try {
+void Tunnel::DeleteProfile(const std::string &id) try {
     WillRemove(id);
-    impl_->Synchronize(id);
+    Synchronize(id);
 } catch (...) {
     throw FromCurrentException();
 }
 
-void TunnelStrategy::Connect(const std::string &id) {
-    impl_->SetConnection(id, true, nullptr);
+void Tunnel::StartConnection(const std::string &id) {
+    SetConnection(id, true, nullptr);
 }
 
-void TunnelStrategy::ConnectWithCredentials(const std::string &id, const TunnelCredentials &credentials) {
-    impl_->SetConnection(id, true, &credentials);
+void Tunnel::StartWithCredentials(const std::string &id, const TunnelCredentials &credentials) {
+    SetConnection(id, true, &credentials);
 }
 
-void TunnelStrategy::Disconnect(const std::string &id) {
-    impl_->SetConnection(id, false, nullptr);
+void Tunnel::StopConnection(const std::string &id) {
+    SetConnection(id, false, nullptr);
 }
 
-void TunnelStrategy::Cancel() noexcept {
-    impl_->cancelled = true;
-}
-
-std::optional<TunnelEnvironment> TunnelStrategy::Environment(const std::string &id) const {
+std::optional<TunnelEnvironment> Tunnel::OpenEnvironment(const std::string &id) const {
     if (id.empty()) return {};
-    return PersistentStore(impl_->environment_prefix, id).Environment();
+    return PersistentStore(environment_prefix_, id).Environment();
 }
 
-std::map<std::string, PartoutError> TunnelStrategy::ObservationErrors() const {
-    return impl_->errors;
+std::map<std::string, PartoutError> Tunnel::ReadErrors() const {
+    return errors_;
 }
 
-std::vector<Models::TunnelSnapshot> TunnelStrategy::Fetch() try {
-    CheckCancellation(impl_->cancelled);
-    const Session session(impl_->cancelled);
+std::vector<Models::TunnelSnapshot> Tunnel::ReadSnapshots() try {
+    CheckCancellation(canceled_);
+    const Session session(canceled_);
     std::vector<Models::TunnelSnapshot> snapshots;
     std::map<std::string, PartoutError> errors;
     std::map<std::string, size_t> indices;
     for (const auto &entry : session.List()) {
-        CheckCancellation(impl_->cancelled);
-        if (!entry.id || !impl_->view.Tracks(*entry.id)) continue;
+        CheckCancellation(canceled_);
+        if (!entry.id || !view_->Tracks(*entry.id)) continue;
         std::optional<PartoutError> error;
         const auto status = ReadConnectionStatus(entry.plugin, error);
         if (!status) {
@@ -377,7 +360,7 @@ std::vector<Models::TunnelSnapshot> TunnelStrategy::Fetch() try {
             continue;
         }
         snapshot.isEnabled = *status != Status::Disconnected;
-        snapshot.environment = Environment(snapshot.id)->SnapshotEnvironment(snapshot.status);
+        snapshot.environment = OpenEnvironment(snapshot.id)->SnapshotEnvironment(snapshot.status);
         if (!snapshot.environment && *status == Status::Connected) {
             snapshot.environment = InterfaceEnvironment(entry.name);
         }
@@ -386,7 +369,7 @@ std::vector<Models::TunnelSnapshot> TunnelStrategy::Fetch() try {
         if (inserted) snapshots.push_back(std::move(snapshot));
         else if (snapshot.isEnabled) snapshots[it->second] = std::move(snapshot);
     }
-    impl_->errors = std::move(errors);
+    errors_ = std::move(errors);
     return snapshots;
 } catch (...) {
     throw FromCurrentException();

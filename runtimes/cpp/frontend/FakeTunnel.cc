@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/frontend/FakeTunnelStrategy.h>
+#include <partout/frontend/FakeTunnel.h>
 #include <algorithm>
 
 namespace Partout {
-std::vector<Models::TunnelSnapshot> FakeTunnelStrategy::Fetch() {
+std::vector<Models::TunnelSnapshot> FakeTunnel::ReadSnapshots() {
     return tunnels_;
 }
 
-void FakeTunnelStrategy::Save(const Models::TaggedProfile &profile) {
+void FakeTunnel::SaveProfile(const Models::TaggedProfile &profile) {
     for (const auto &tunnel : tunnels_) {
         if (tunnel.id == profile.id) return;
     }
@@ -20,7 +20,7 @@ void FakeTunnelStrategy::Save(const Models::TaggedProfile &profile) {
     tunnels_.push_back(info);
 }
 
-void FakeTunnelStrategy::SetStatus(const std::string &id, Models::TunnelStatus::eTunnelStatus status) {
+void FakeTunnel::SetStatus(const std::string &id, Models::TunnelStatus::eTunnelStatus status) {
     for (auto &tunnel : tunnels_) {
         if (tunnel.id != id) continue;
         tunnel.status.value = status;
@@ -30,11 +30,11 @@ void FakeTunnelStrategy::SetStatus(const std::string &id, Models::TunnelStatus::
     throw PartoutError({Models::PartoutErrorCode::invalidValue});
 }
 
-void FakeTunnelStrategy::Connect(const std::string &id) {
+void FakeTunnel::StartConnection(const std::string &id) {
     SetStatus(id, Models::TunnelStatus::active);
 }
 
-void FakeTunnelStrategy::Disconnect(const std::string &id) {
+void FakeTunnel::StopConnection(const std::string &id) {
     for (const auto &tunnel : tunnels_) {
         if (tunnel.id == id) {
             SetStatus(id, Models::TunnelStatus::inactive);
@@ -43,7 +43,7 @@ void FakeTunnelStrategy::Disconnect(const std::string &id) {
     }
 }
 
-void FakeTunnelStrategy::Remove(const std::string &id) {
+void FakeTunnel::DeleteProfile(const std::string &id) {
     tunnels_.erase(std::remove_if(tunnels_.begin(), tunnels_.end(), [&](const auto &t) {
         return t.id == id;
     }), tunnels_.end());

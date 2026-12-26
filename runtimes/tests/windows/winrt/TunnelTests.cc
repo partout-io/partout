@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/winrt/TunnelStrategy.h>
+#include <partout/winrt/Tunnel.h>
 #include "shared/Coder.h"
 #include <functional>
-#include <partout/frontend/Tunnel.h>
+#include <partout/frontend/BaseTunnel.h>
 #include <cassert>
 #include <winrt/Windows.Foundation.h>
 
@@ -24,29 +24,29 @@ void ExpectError(Code code, const std::function<void()> &operation) {
 void TestProfileChanges() {
     // The test runs in an STA. VPN management requires an MTA, so native
     // writes fail before any Windows VPN registrations can be changed.
-    Partout::WinRT::TunnelStrategy strategy("https://localhost", "tests");
+    Partout::WinRT::Tunnel backend("https://localhost", "tests");
     Partout::Models::TaggedProfile first{};
     first.id = "a";
     first.name = "Office";
     auto second = first;
     second.id = "b";
     second.name = "OFFICE";
-    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first}); });
-    ExpectError({Code::conflict}, [&] { strategy.Save(second); });
+    ExpectError({Code::ioFailure}, [&] { backend.Prepare({first}); });
+    ExpectError({Code::conflict}, [&] { backend.Save(second); });
 
     // A failed Windows write must still leave the latest persisted name
     // reserved. Renaming or removing its owner releases the previous name.
     first.name = "Home";
-    ExpectError({Code::ioFailure}, [&] { strategy.Save(first); });
-    ExpectError({Code::ioFailure}, [&] { strategy.Save(second); });
+    ExpectError({Code::ioFailure}, [&] { backend.Save(first); });
+    ExpectError({Code::ioFailure}, [&] { backend.Save(second); });
     second.name = "HOME";
-    ExpectError({Code::conflict}, [&] { strategy.Save(second); });
-    ExpectError({Code::ioFailure}, [&] { strategy.Remove(first.id); });
-    ExpectError({Code::ioFailure}, [&] { strategy.Save(second); });
+    ExpectError({Code::conflict}, [&] { backend.Save(second); });
+    ExpectError({Code::ioFailure}, [&] { backend.Remove(first.id); });
+    ExpectError({Code::ioFailure}, [&] { backend.Save(second); });
 }
 
 void TestRemovalAfterFailedSave() {
-    Partout::Tunnel tunnel(std::make_unique<Partout::WinRT::TunnelStrategy>("https://localhost", "tests"));
+    Partout::WinRT::Tunnel tunnel("https://localhost", "tests");
     ExpectError({Code::invalidField}, [&] { tunnel.Remove(" "); });
     tunnel.Advance();
     Partout::Models::TaggedProfile profile{};
@@ -67,39 +67,39 @@ void TestRemovalAfterFailedSave() {
 }
 
 void TestSnapshotReload() {
-    Partout::WinRT::TunnelStrategy strategy("https://localhost", "tests");
+    Partout::WinRT::Tunnel backend("https://localhost", "tests");
     Partout::Models::TaggedProfile first{};
     first.id = "a";
     first.name = "Office";
     auto second = first;
     second.id = "b";
     second.name = "Home";
-    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first, second}); });
+    ExpectError({Code::ioFailure}, [&] { backend.Prepare({first, second}); });
 
     // A snapshot can swap names even though individual saves would conflict.
     std::swap(first.name, second.name);
-    ExpectError({Code::conflict}, [&] { strategy.Save(first); });
-    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first, second}); });
+    ExpectError({Code::conflict}, [&] { backend.Save(first); });
+    ExpectError({Code::ioFailure}, [&] { backend.Prepare({first, second}); });
     auto duplicate = second;
     duplicate.name = "HOME";
-    ExpectError({Code::conflict}, [&] { strategy.Save(duplicate); });
+    ExpectError({Code::conflict}, [&] { backend.Save(duplicate); });
 
     // Only the explicit deletion should survive an empty snapshot.
-    ExpectError({Code::ioFailure}, [&] { strategy.Remove(first.id); });
-    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({}); });
-    ExpectError({Code::ioFailure}, [&] { strategy.Prepare({first}); });
-    strategy.Prepare({});
+    ExpectError({Code::ioFailure}, [&] { backend.Remove(first.id); });
+    ExpectError({Code::ioFailure}, [&] { backend.Prepare({}); });
+    ExpectError({Code::ioFailure}, [&] { backend.Prepare({first}); });
+    backend.Prepare({});
 }
 
-void TestStrategyValidation() {
-    Partout::WinRT::TunnelStrategy strategy("https://localhost", "tests");
+void TestTunnelValidation() {
+    Partout::WinRT::Tunnel backend("https://localhost", "tests");
     Partout::Models::TaggedProfile profile{};
     profile.id = "a";
     profile.name = "Office";
     auto duplicate = profile;
     duplicate.id = "b";
     duplicate.name = "office";
-    Partout::Tunnel tunnel(std::make_unique<Partout::WinRT::TunnelStrategy>("https://localhost", "tests"));
+    Partout::WinRT::Tunnel tunnel("https://localhost", "tests");
     ExpectError({Code::conflict}, [&] { tunnel.Validate(duplicate, {profile}); });
     auto renamed = profile;
     renamed.name = "OFFICE";
@@ -114,19 +114,19 @@ void TestStrategyValidation() {
     duplicate.name = profile.name;
     tunnel.Cancel();
     ExpectError({Code::operationCancelled}, [&] { tunnel.Validate(renamed, {}); });
-    ExpectError({Code::conflict}, [&] { strategy.Prepare({profile, duplicate}); });
-    strategy.Prepare({});
-    ExpectError({Code::invalidField}, [&] { strategy.Save({}); });
-    ExpectError({Code::invalidField}, [&] { strategy.Remove("  "); });
-    ExpectError({Code::invalidField}, [&] { strategy.Connect(""); });
-    strategy.Cancel();
-    ExpectError({Code::operationCancelled}, [&] { strategy.Prepare({}); });
-    ExpectError({Code::operationCancelled}, [&] { strategy.Save(profile); });
-    ExpectError({Code::operationCancelled}, [&] { strategy.Fetch(); });
-    ExpectError({Code::operationCancelled}, [&] { strategy.Connect(profile.id); });
-    ExpectError({Code::operationCancelled}, [&] { strategy.ConnectWithCredentials(profile.id, {}); });
-    ExpectError({Code::operationCancelled}, [&] { strategy.Disconnect(profile.id); });
-    ExpectError({Code::operationCancelled}, [&] { strategy.Remove(profile.id); });
+    ExpectError({Code::conflict}, [&] { backend.Prepare({profile, duplicate}); });
+    backend.Prepare({});
+    ExpectError({Code::invalidField}, [&] { backend.Save({}); });
+    ExpectError({Code::invalidField}, [&] { backend.Remove("  "); });
+    ExpectError({Code::invalidField}, [&] { backend.Disconnect(""); });
+    backend.Cancel();
+    ExpectError({Code::operationCancelled}, [&] { backend.Prepare({}); });
+    ExpectError({Code::operationCancelled}, [&] { backend.Save(profile); });
+    ExpectError({Code::operationCancelled}, [&] { backend.Fetch(); });
+    ExpectError({Code::operationCancelled}, [&] { backend.Connect(profile); });
+    ExpectError({Code::operationCancelled}, [&] { backend.Connect(profile, Partout::TunnelCredentials{}); });
+    ExpectError({Code::operationCancelled}, [&] { backend.Disconnect(profile.id); });
+    ExpectError({Code::operationCancelled}, [&] { backend.Remove(profile.id); });
 }
 
 void TestProfileCoder() {
@@ -153,6 +153,6 @@ int main() {
     TestProfileChanges();
     TestRemovalAfterFailedSave();
     TestSnapshotReload();
-    TestStrategyValidation();
+    TestTunnelValidation();
     TestProfileCoder();
 }
