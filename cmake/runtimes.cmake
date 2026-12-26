@@ -12,13 +12,12 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     set(partout_private_include "${CMAKE_CURRENT_BINARY_DIR}/private")
     configure_file(src/partout_helpers.h "${partout_private_include}/partout_helpers.h" COPYONLY)
     set(partout_cpp_sources
-        "${PARTOUT_CPP_ROOT}/Log.cc"
-        "${PARTOUT_CPP_ROOT}/Runtime.cc"
-        "${PARTOUT_CPP_ROOT}/PartoutError.cc"
-        "${PARTOUT_CPP_ROOT}/extensions/ModuleExtensions.cc"
-        "${PARTOUT_CPP_ROOT}/extensions/ProfileExtensions.cc"
-        "${PARTOUT_CPP_ROOT}/tunnel/FakeTunnelStrategy.cc"
-        "${PARTOUT_CPP_ROOT}/tunnel/Tunnel.cc")
+        "${PARTOUT_CPP_ROOT}/shared/Log.cc"
+        "${PARTOUT_CPP_ROOT}/shared/Runtime.cc"
+        "${PARTOUT_CPP_ROOT}/shared/PartoutError.cc"
+        "${PARTOUT_CPP_ROOT}/shared/ModuleExtensions.cc"
+        "${PARTOUT_CPP_ROOT}/shared/ProfileExtensions.cc"
+        "${PARTOUT_CPP_ROOT}/frontend/FakeTunnel.cc")
     add_library(partout-cpp-runtime STATIC ${partout_cpp_sources})
     add_library(Partout::CppRuntime ALIAS partout-cpp-runtime)
     target_compile_features(partout-cpp-runtime PUBLIC cxx_std_17)
@@ -34,7 +33,7 @@ if(NOT ANDROID AND PP_BUILD_CPP_RUNTIME)
     find_package(Threads REQUIRED)
     target_link_libraries(partout-cpp-runtime PRIVATE Threads::Threads)
     target_include_directories(partout-cpp-runtime PRIVATE "${partout_private_include}")
-    target_precompile_headers(partout-cpp-runtime PRIVATE <partout/Json.h>)
+    target_precompile_headers(partout-cpp-runtime PRIVATE <partout/shared/Json.h>)
     if(MSVC)
         target_compile_options(partout-cpp-runtime PRIVATE /EHsc /permissive- /W4)
     endif()
@@ -52,18 +51,18 @@ if(PP_BUILD_WINRT)
 
     add_library(partout-winrt-runtime STATIC
         runtimes/windows/SocketPolicy.cc
-        runtimes/windows/winrt/VpnChannelRuntime.cc
-        runtimes/windows/winrt/TunnelStrategy.cc
+        runtimes/windows/winrt/shared/Coder.cc
+        runtimes/windows/winrt/shared/Errors.cc
+        runtimes/windows/winrt/shared/PersistentStore.cc
+        runtimes/windows/winrt/shared/Platform.cc
         runtimes/windows/winrt/backend/Channel.cc
-        runtimes/windows/winrt/backend/Coder.cc
-        runtimes/windows/winrt/backend/Errors.cc
         runtimes/windows/winrt/backend/LoopbackSignal.cc
         runtimes/windows/winrt/backend/NetworkMonitor.cc
         runtimes/windows/winrt/backend/NetworkSettings.cc
-        runtimes/windows/winrt/backend/PersistentStore.cc
-        runtimes/windows/winrt/backend/Platform.cc
         runtimes/windows/winrt/backend/SessionRegistry.cc
         runtimes/windows/winrt/backend/Tun.cc
+        runtimes/windows/winrt/backend/VpnChannelRuntime.cc
+        runtimes/windows/winrt/frontend/Tunnel.cc
     )
     set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")
@@ -89,7 +88,7 @@ if(PP_BUILD_WINRT)
         <winrt/Windows.Networking.Sockets.h>
         <winrt/Windows.Networking.Vpn.h>
         <winrt/Windows.Storage.Streams.h>
-        <partout/Json.h>
+        <partout/shared/Json.h>
     )
 elseif(PP_BUILD_WINTUN)
     add_library(partout-wintun-runtime STATIC

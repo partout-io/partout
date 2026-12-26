@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/Runtime.h>
-#include <partout/PartoutError.h>
+#include <partout/shared/Runtime.h>
+#include <partout/shared/PartoutError.h>
 #include <cassert>
 #include <filesystem>
 #include <fstream>

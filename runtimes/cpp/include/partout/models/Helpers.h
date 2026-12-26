@@ -18,8 +18,8 @@
 #ifndef Helpers_H_
 #define Helpers_H_
 
-#include <partout/Export.h>
-#include <partout/Json.h>
+#include <partout/shared/Export.h>
+#include <partout/shared/Json.h>
 #include <cstdint>
 #include <ctime>
 #include <map>

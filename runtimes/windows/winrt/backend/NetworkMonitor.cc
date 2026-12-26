@@ -8,10 +8,22 @@
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include "../../SocketPolicy.h"
+#include <partout/shared/Log.h>
+#include <system_error>
 #include <mutex>
 #include <utility>
 
 namespace {
+// Only bind families available on the profile chosen by NetworkMonitor.
+DWORD InterfaceIndex(NET_LUID adapter, ADDRESS_FAMILY family) {
+    MIB_IPINTERFACE_ROW row{};
+    InitializeIpInterfaceEntry(&row);
+    row.InterfaceLuid = adapter;
+    row.Family = family;
+    return GetIpInterfaceEntry(&row) == NO_ERROR && row.Connected ? row.InterfaceIndex : 0;
+}
+
 std::optional<uint64_t> DefaultRouteMetric(winrt::guid adapter,
                                            const MIB_IPFORWARD_TABLE2 *routes) {
     if (!routes) return std::nullopt;
@@ -161,5 +173,44 @@ void NetworkMonitor::Stop() {
         state_->path = {};
     }
     registration_.revoke();
+}
+
+bool NetworkMonitor::PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6) {
+    try {
+        const auto profile = NetworkMonitor::PhysicalProfile();
+        if (!profile) return false;
+        const GUID id = profile.NetworkAdapter().NetworkAdapterId();
+        NET_LUID adapter{};
+        if (ConvertInterfaceGuidToLuid(&id, &adapter) != NO_ERROR) return false;
+        *ipv4 = InterfaceIndex(adapter, AF_INET);
+        *ipv6 = InterfaceIndex(adapter, AF_INET6);
+        return true;
+    } catch (...) {
+        Log::AppendError("Partout: physical interface lookup failed");
+        return false;
+    }
+}
+
+bool ConfigureSockets(
+    void *,
+    const partout_reachability *,
+    const partout_socket_descriptor *sockets,
+    size_t count
+) noexcept {
+    try {
+        if (!count) return true;
+        if (!sockets) return false;
+        uint32_t ipv4, ipv6;
+        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
+        return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
+    } catch (const std::system_error &error) {
+        Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
+        return false;
+    } catch (...) {
+        Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
+            static_cast<unsigned>(winrt::to_hresult().value)
+        );
+        return false;
+    }
 }
 } // namespace Partout::WinRT

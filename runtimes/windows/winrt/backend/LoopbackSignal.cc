@@ -3,7 +3,7 @@
 
 #include "LoopbackSignal.h"
 #include <windows.h>
-#include <partout/Log.h>
+#include <partout/shared/Log.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Networking.h>
 #include <utility>

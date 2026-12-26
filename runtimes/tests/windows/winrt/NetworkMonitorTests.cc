@@ -4,7 +4,6 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include "backend/NetworkMonitor.h"
-#include "backend/Platform.h"
 #include <cassert>
 #include <array>
 #include <cstdio>

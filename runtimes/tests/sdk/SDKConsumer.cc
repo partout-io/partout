@@ -5,9 +5,9 @@
 #include <partout/platform.h>
 #endif
 #ifdef PARTOUT_SDK_CPP_RUNTIME
-#include <partout/Runtime.h>
+#include <partout/shared/Runtime.h>
 #ifdef PARTOUT_SDK_WINRT
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #endif
 #endif

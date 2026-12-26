@@ -24,8 +24,8 @@ file(GLOB model_sources CONFIGURE_DEPENDS "${PARTOUT_CPP_ROOT}/models/*.cc")
 # Model implementations belong to consumers, not the DLL export surface.
 # Keep one object per model so each link pulls only the models it needs.
 add_library(partout-models STATIC ${model_sources}
-    "${PARTOUT_CPP_ROOT}/Json.cc"
-    "${PARTOUT_CPP_ROOT}/JsonCodec.cc")
+    "${PARTOUT_CPP_ROOT}/shared/Json.cc"
+    "${PARTOUT_CPP_ROOT}/shared/JsonCodec.cc")
 add_library(Partout::Models ALIAS partout-models)
 set_target_properties(partout-models PROPERTIES
     UNITY_BUILD OFF
@@ -38,7 +38,7 @@ target_include_directories(partout-models SYSTEM PUBLIC
     "$<BUILD_INTERFACE:${PARTOUT_CPP_INCLUDE}>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(partout-models PUBLIC nlohmann_json::nlohmann_json)
-target_precompile_headers(partout-models PRIVATE <partout/Json.h>)
+target_precompile_headers(partout-models PRIVATE <partout/shared/Json.h>)
 if(MSVC)
     target_compile_options(partout-models PRIVATE /EHsc /permissive- /W4)
     set_target_properties(partout-models PROPERTIES
