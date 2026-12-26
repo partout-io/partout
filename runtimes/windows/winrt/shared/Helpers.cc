@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0
 #include <ws2tcpip.h>
 #include "Helpers.h"
-#include <appmodel.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include <roapi.h>
@@ -38,13 +37,6 @@ Apartment::Apartment(bool allow_sta) {
 
 Apartment::~Apartment() {
     if (initialized_) RoUninitialize();
-}
-
-winrt::hstring PackageFamily() {
-    wchar_t buffer[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
-    UINT32 length = ARRAYSIZE(buffer);
-    winrt::check_win32(GetCurrentPackageFamilyName(&length, buffer));
-    return winrt::hstring(buffer);
 }
 
 std::optional<Partout::Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name) {

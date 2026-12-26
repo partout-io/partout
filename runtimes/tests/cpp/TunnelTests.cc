@@ -15,28 +15,30 @@ int main() {
     Models::TaggedProfile first{}, second{};
     first.id = "first";
     second.id = "second";
+    BaseTunnel::Observation latest;
+    unsigned deliveries = 0;
+    tunnel.Subscribe([&](std::optional<BaseTunnel::Observation> update) {
+        latest = std::move(update.value());
+        ++deliveries;
+    });
+    assert(deliveries == 1 && latest.snapshots.empty());
     tunnel.Prepare({first, second});
     tunnel.Connect(first);
     tunnel.Save(first);
-    const auto active = tunnel.Fetch();
+    const auto active = latest.snapshots;
     assert(active.size() == 2 && active.front().id == first.id);
     assert(active.front().isEnabled && active.front().status.value == Status::active);
     tunnel.Connect(second);
-    const auto switched = tunnel.Fetch();
+    const auto switched = latest.snapshots;
     assert(!switched.front().isEnabled && switched.front().status.value == Status::inactive);
     assert(switched.back().isEnabled && switched.back().status.value == Status::active);
-    assert(!tunnel.PendingProfile());
     tunnel.Disconnect(second.id);
-    assert(tunnel.Fetch().back().status.value == Status::inactive);
+    assert(latest.snapshots.back().status.value == Status::inactive);
     tunnel.Remove(first.id);
     tunnel.Remove(second.id);
     tunnel.Disconnect(first.id);
-    assert(tunnel.Fetch().empty());
-    tunnel.Cancel();
-    try {
-        tunnel.Fetch();
-        assert(false);
-    } catch (const PartoutError &error) {
-        assert(error.Code().value == Models::PartoutErrorCode::operationCancelled);
-    }
+    assert(latest.snapshots.empty());
+    tunnel.Unsubscribe();
+    tunnel.Save(first);
+    assert(latest.snapshots.empty());
 }
