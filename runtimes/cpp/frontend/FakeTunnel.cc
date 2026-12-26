@@ -6,44 +6,43 @@
 #include <algorithm>
 
 namespace Partout {
-std::vector<Models::TunnelSnapshot> FakeTunnel::ReadSnapshots() {
-    return tunnels_;
+void FakeTunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) {
+    CheckCancellation();
+    for (const auto &profile : profiles) Save(profile);
 }
 
-void FakeTunnel::SaveProfile(const Models::TaggedProfile &profile) {
+void FakeTunnel::Save(const Models::TaggedProfile &profile) {
+    CheckCancellation();
     for (const auto &tunnel : tunnels_) {
         if (tunnel.id == profile.id) return;
     }
-    Models::TunnelSnapshot info{};
-    info.id = profile.id;
-    info.status.value = Models::TunnelStatus::inactive;
-    tunnels_.push_back(info);
+    Models::TunnelSnapshot snapshot{};
+    snapshot.id = profile.id;
+    snapshot.status.value = Models::TunnelStatus::inactive;
+    tunnels_.push_back(snapshot);
 }
 
-void FakeTunnel::SetStatus(const std::string &id, Models::TunnelStatus::eTunnelStatus status) {
+void FakeTunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials) {
+    CheckCancellation();
+    if (credentials) throw PartoutError({Models::PartoutErrorCode::requiredImplementation});
+    Save(profile);
+    for (auto &tunnel : tunnels_) {
+        tunnel.isEnabled = tunnel.id == profile.id;
+        tunnel.status.value = tunnel.isEnabled ? Models::TunnelStatus::active : Models::TunnelStatus::inactive;
+    }
+}
+
+void FakeTunnel::Disconnect(const std::string &id) {
+    CheckCancellation();
     for (auto &tunnel : tunnels_) {
         if (tunnel.id != id) continue;
-        tunnel.status.value = status;
-        tunnel.isEnabled = status != Models::TunnelStatus::inactive;
-        return;
-    }
-    throw PartoutError({Models::PartoutErrorCode::invalidValue});
-}
-
-void FakeTunnel::StartConnection(const std::string &id) {
-    SetStatus(id, Models::TunnelStatus::active);
-}
-
-void FakeTunnel::StopConnection(const std::string &id) {
-    for (const auto &tunnel : tunnels_) {
-        if (tunnel.id == id) {
-            SetStatus(id, Models::TunnelStatus::inactive);
-            return;
-        }
+        tunnel.isEnabled = false;
+        tunnel.status.value = Models::TunnelStatus::inactive;
     }
 }
 
-void FakeTunnel::DeleteProfile(const std::string &id) {
+void FakeTunnel::Remove(const std::string &id) {
+    CheckCancellation();
     tunnels_.erase(std::remove_if(tunnels_.begin(), tunnels_.end(), [&](const auto &t) {
         return t.id == id;
     }), tunnels_.end());
