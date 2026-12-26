@@ -7,7 +7,7 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Storage.Streams.h>
-#include "backend/Platform.h"
+#include "backend/NetworkSettings.h"
 #include "backend/Tun.h"
 #include <array>
 #include <cassert>

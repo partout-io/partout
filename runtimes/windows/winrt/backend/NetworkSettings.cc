@@ -3,11 +3,14 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "NetworkSettings.h"
+#include "NetworkMonitor.h"
+#include "../../SocketPolicy.h"
 #include <partout/shared/Log.h>
 #include <partout/shared/ProfileExtensions.h>
 #include <charconv>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 using namespace winrt;
 using namespace winrt::Windows::Networking;
@@ -184,6 +187,29 @@ NetworkSettings::RouteList NetworkSettings::ReadRoutes(
         routes.Append(ParseSubnet(v4 ? L"128.0.0.0/1" : L"8000::/1", family, true));
     }
     return routes;
+}
+
+bool ConfigureSockets(
+    void *,
+    const partout_reachability *,
+    const partout_socket_descriptor *sockets,
+    size_t count
+) noexcept {
+    try {
+        if (!count) return true;
+        if (!sockets) return false;
+        uint32_t ipv4, ipv6;
+        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
+        return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
+    } catch (const std::system_error &error) {
+        Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
+        return false;
+    } catch (...) {
+        Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
+            static_cast<unsigned>(winrt::to_hresult().value)
+        );
+        return false;
+    }
 }
 
 } // namespace Partout::WinRT

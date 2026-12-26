@@ -8,10 +8,20 @@
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <partout/shared/Log.h>
 #include <mutex>
 #include <utility>
 
 namespace {
+// Only bind families available on the profile chosen by NetworkMonitor.
+DWORD InterfaceIndex(NET_LUID adapter, ADDRESS_FAMILY family) {
+    MIB_IPINTERFACE_ROW row{};
+    InitializeIpInterfaceEntry(&row);
+    row.InterfaceLuid = adapter;
+    row.Family = family;
+    return GetIpInterfaceEntry(&row) == NO_ERROR && row.Connected ? row.InterfaceIndex : 0;
+}
+
 std::optional<uint64_t> DefaultRouteMetric(winrt::guid adapter,
                                            const MIB_IPFORWARD_TABLE2 *routes) {
     if (!routes) return std::nullopt;
@@ -161,5 +171,21 @@ void NetworkMonitor::Stop() {
         state_->path = {};
     }
     registration_.revoke();
+}
+
+bool NetworkMonitor::PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6) {
+    try {
+        const auto profile = NetworkMonitor::PhysicalProfile();
+        if (!profile) return false;
+        const GUID id = profile.NetworkAdapter().NetworkAdapterId();
+        NET_LUID adapter{};
+        if (ConvertInterfaceGuidToLuid(&id, &adapter) != NO_ERROR) return false;
+        *ipv4 = InterfaceIndex(adapter, AF_INET);
+        *ipv6 = InterfaceIndex(adapter, AF_INET6);
+        return true;
+    } catch (...) {
+        Log::AppendError("Partout: physical interface lookup failed");
+        return false;
+    }
 }
 } // namespace Partout::WinRT

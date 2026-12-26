@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "PersistentStore.h"
+#include "Helpers.h"
 #include <partout/shared/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
@@ -32,6 +33,19 @@ std::optional<std::string> PersistentStore::ReadEnvironmentValue(const std::stri
     } catch (...) {
         return std::nullopt;
     }
+}
+
+TunnelEnvironment PersistentStore::Environment() const {
+    return TunnelEnvironment(
+        [store = *this](const std::string &key) {
+            const Apartment apartment(true);
+            return store.ReadEnvironmentValue(key);
+        },
+        [store = *this](const std::string &key) {
+            const Apartment apartment(true);
+            return store.SetEnvironmentValue(key.c_str(), nullptr);
+        }
+    );
 }
 
 void PersistentStore::Clear() const noexcept {

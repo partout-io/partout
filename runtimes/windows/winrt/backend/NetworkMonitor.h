@@ -34,6 +34,7 @@ public:
         size_t count, const std::function<std::optional<Preference>(size_t)> &preference
     );
     static winrt::Windows::Networking::Connectivity::ConnectionProfile PhysicalProfile();
+    static bool PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6);
 
     NetworkMonitor();
     ~NetworkMonitor();
