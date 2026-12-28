@@ -69,15 +69,9 @@ std::optional<std::string> DisconnectedProfileId(const VpnProfiles &native, cons
 }
 
 void SaveProfile(VpnProfiles &native, const VpnProfiles::Entry &entry, const std::optional<std::string> &current) {
-    if (current != entry.id && native.Profiles().contains(entry.id)) throw PartoutError({Code::conflict});
-    if (!current) {
-        native.Save(entry);
-        return;
-    }
-    const auto &profile = native.Profiles().at(*current);
-    profile.CustomConfiguration(Coder::EncodeId(entry.id));
-    const winrt::Windows::Networking::Vpn::VpnManagementAgent agent;
-    native.Wait(agent.UpdateProfileFromObjectAsync(profile));
+    if (current) return native.UpdateId(*current, entry.id);
+    if (native.Profiles().contains(entry.id)) throw PartoutError({Code::conflict});
+    native.Save(entry);
 }
 } // namespace
 
@@ -108,11 +102,11 @@ void Tunnel::Subscribe(Handler handler) try {
         std::unique_lock lock(notifications_->mutex);
         while (handler_) {
             const auto scheduled = notifications_->refresh_at;
-            const auto pending = notifications_->pending_operations;
+            const auto pending = notifications_->Busy();
             const auto interval = pending ? active_interval : std::chrono::seconds(1);
             const auto next = scheduled.value_or(std::chrono::steady_clock::now() + interval);
             if (notifications_->wake.wait_until(lock, next, [&] {
-                return !handler_ || notifications_->refresh_at != scheduled || notifications_->pending_operations != pending;
+                return !handler_ || notifications_->refresh_at != scheduled || notifications_->Busy() != pending;
             })) continue;
             notifications_->refresh_at.reset();
             Publish(NewDeadline());
@@ -139,7 +133,6 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
         if (!initial && std::chrono::steady_clock::now() >= deadline) return;
         update = Read(deadline, initial);
         if (!update) return;
-        update->busy = notifications_->pending_operations != 0;
         update->failure = std::exchange(notifications_->failure, std::nullopt);
     } catch (...) {
         const auto error = FromCurrentException();
@@ -147,6 +140,26 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
         // A refresh timeout leaves the subscriber's last observation intact.
         if (!initial && error.Code().value == Code::timeout) return;
     }
+    Deliver(std::move(update));
+}
+
+void Tunnel::PublishTransition(const std::string &id, Models::TunnelStatus::eTunnelStatus status) try {
+    notifications_->refresh_at = std::chrono::steady_clock::now() + active_interval;
+    notifications_->wake.notify_all();
+    Observation update;
+    auto &snapshot = update.snapshots.emplace_back();
+    snapshot.id = id;
+    snapshot.status.value = status;
+    snapshot.isEnabled = status == Models::TunnelStatus::activating;
+    Deliver(std::move(update));
+} catch (...) {
+    // The native operation has started and still needs its completion handler.
+    Log::AppendError("Tunnel: failed to publish transition");
+}
+
+void Tunnel::Deliver(std::optional<Observation> update) {
+    if (!handler_) return;
+    if (update) update->busy = notifications_->Busy();
     try {
         handler_(std::move(update));
     } catch (...) {
@@ -199,56 +212,29 @@ std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool init
     return update;
 }
 
-template <typename Start>
-void Tunnel::Change(Start start, Action action) try {
-    std::unique_lock lock(notifications_->mutex);
-    const auto deadline = NewDeadline();
-    if (action != Action::disconnect && notifications_->pending_operations) throw PartoutError({Code::invalidValue});
-    std::optional<VpnProfiles> native;
-    VpnProfiles::Operation operation{nullptr};
-    try {
-        native.emplace(package_family_, deadline);
-        operation = start(*native);
-    } catch (...) {
-        if (FromCurrentException().Code().value != Code::timeout) Publish(deadline);
-        throw;
-    }
-    if (operation) {
-        ++notifications_->pending_operations;
-        notifications_->wake.notify_all();
-    }
-    if (operation && action == Action::connect) {
-        notifications_->refresh_at = std::chrono::steady_clock::now() + active_interval;
-    } else {
-        Publish(deadline);
-    }
-    lock.unlock();
+void Tunnel::RequireIdle() const {
+    if (notifications_->Busy()) throw PartoutError({Code::invalidValue});
+}
 
-    // WinRT may invoke Completed inline.
-    if (operation) {
-        auto completed = [notifications = notifications_](const auto &result, auto status) {
-            Log::AppendDebug("Tunnel: VPN operation completed (%d)", static_cast<int>(status));
-            std::lock_guard lock(notifications->mutex);
-            --notifications->pending_operations;
-            try {
-                if (status != winrt::Windows::Foundation::AsyncStatus::Canceled) CheckResult(result.GetResults());
-            } catch (...) {
-                notifications->failure = FromCurrentException();
-            }
-            if (!notifications->refresh_at) notifications->refresh_at = std::chrono::steady_clock::now();
-            notifications->wake.notify_all();
-        };
+// Register after unlocking: WinRT may invoke Completed inline.
+void Tunnel::ObserveCompletion(const auto &operation) try {
+    operation.Completed([notifications = notifications_](const auto &result, auto status) {
+        Log::AppendDebug("Tunnel: VPN operation completed (%d)", static_cast<int>(status));
+        std::lock_guard lock(notifications->mutex);
+        --notifications->pending_operations;
         try {
-            operation.Completed(completed);
+            if (status != winrt::Windows::Foundation::AsyncStatus::Canceled) CheckResult(result.GetResults());
         } catch (...) {
-            lock.lock();
-            --notifications_->pending_operations;
-            notifications_->refresh_at = std::chrono::steady_clock::now();
-            notifications_->wake.notify_all();
-            throw;
+            notifications->failure = FromCurrentException();
         }
-    }
+        if (!notifications->refresh_at) notifications->refresh_at = std::chrono::steady_clock::now();
+        notifications->wake.notify_all();
+    });
 } catch (...) {
+    std::lock_guard lock(notifications_->mutex);
+    --notifications_->pending_operations;
+    notifications_->refresh_at = std::chrono::steady_clock::now();
+    notifications_->wake.notify_all();
     throw FromCurrentException();
 }
 
@@ -267,47 +253,123 @@ void Tunnel::Prepare(const std::vector<Profile> &) {}
 void Tunnel::Save(const Profile &profile) {
     VpnProfiles::Validate(ToEntry(profile, server_uri_));
     const VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
-    Change([&](VpnProfiles &native) -> VpnProfiles::Operation {
+    std::lock_guard lock(notifications_->mutex);
+    const auto deadline = NewDeadline();
+    RequireIdle();
+    try {
+        VpnProfiles native(package_family_, deadline);
         SaveProfile(native, entry, DisconnectedProfileId(native, profile_name_));
-        return nullptr;
-    });
+    } catch (...) {
+        const auto error = FromCurrentException();
+        if (error.Code().value != Code::timeout) Publish(deadline);
+        throw error;
+    }
+    Publish(deadline);
+}
+
+void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
+                                     const std::string &target, Deadline deadline) {
+    const auto current = ProfileId(native, profile_name_);
+    if (!current || *current == target) return;
+    if (native.Profiles().at(*current).ConnectionStatus() == Status::Disconnected) return;
+
+    const auto disconnect = native.DisconnectAsync(*current);
+    if (!disconnect) return;
+    notifications_->switching = true;
+    PublishTransition(*current, Models::TunnelStatus::deactivating);
+    lock.unlock();
+    try {
+        native.Wait(disconnect);
+    } catch (...) {
+        lock.lock();
+        notifications_->switching = false;
+        notifications_->wake.notify_all();
+        throw;
+    }
+    lock.lock();
+    // Publish the old profile's final status before replacing its ID.
+    Publish(deadline);
+    notifications_->switching = false;
+    native.Refresh();
 }
 
 void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> credentials) {
     VpnProfiles::Validate(ToEntry(profile, server_uri_));
-    Change([&](VpnProfiles &native) -> VpnProfiles::Operation {
+    std::unique_lock lock(notifications_->mutex);
+    const auto deadline = NewDeadline();
+    RequireIdle();
+    try {
+        VpnProfiles native(package_family_, deadline);
+        DisconnectBeforeConnect(lock, native, profile.id, deadline);
         const auto current = DisconnectedProfileId(native, profile_name_);
-        VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
-        if (current != profile.id) {
-            SaveProfile(native, entry, current);
-            // This enumeration still indexes the updated object by its previous ID.
-            if (current) entry.id = *current;
-        }
+        const VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
+        if (current != profile.id) SaveProfile(native, entry, current);
         const auto environment = PersistentStore(environment_prefix_, profile.id).Environment();
         environment.RemoveEnvironmentValue(TunnelEnvironment::LastErrorCodeKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::ConnectionStatusKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::DataCountKey);
         Log::AppendDebug("Tunnel: connecting %s", Log::Sensitive(profile.id.c_str()));
-        return native.ConnectAsync(entry, credentials);
-    }, Action::connect);
+        const auto operation = native.ConnectAsync(entry, credentials);
+        if (!operation) {
+            Publish(deadline);
+            return;
+        }
+        ++notifications_->pending_operations;
+        PublishTransition(profile.id, Models::TunnelStatus::activating);
+        lock.unlock();
+        ObserveCompletion(operation);
+    } catch (...) {
+        if (!lock.owns_lock()) throw;
+        const auto error = FromCurrentException();
+        if (error.Code().value != Code::timeout) Publish(deadline);
+        throw error;
+    }
 }
 
 void Tunnel::Disconnect(const std::string &id) {
     VpnProfiles::Validate(id);
-    Change([&](VpnProfiles &native) -> VpnProfiles::Operation {
-        if (ProfileId(native, profile_name_) != id) return nullptr;
-        Log::AppendDebug("Tunnel: disconnecting %s", Log::Sensitive(id.c_str()));
-        return native.DisconnectAsync(id);
-    }, Action::disconnect);
+    std::unique_lock lock(notifications_->mutex);
+    const auto deadline = NewDeadline();
+    // Disconnect may interrupt a pending connection.
+    if (notifications_->switching) throw PartoutError({Code::invalidValue});
+    try {
+        VpnProfiles native(package_family_, deadline);
+        VpnProfiles::Operation operation{nullptr};
+        if (ProfileId(native, profile_name_) == id) {
+            Log::AppendDebug("Tunnel: disconnecting %s", Log::Sensitive(id.c_str()));
+            operation = native.DisconnectAsync(id);
+        }
+        if (!operation) {
+            Publish(deadline);
+            return;
+        }
+        ++notifications_->pending_operations;
+        PublishTransition(id, Models::TunnelStatus::deactivating);
+        lock.unlock();
+        ObserveCompletion(operation);
+    } catch (...) {
+        if (!lock.owns_lock()) throw;
+        const auto error = FromCurrentException();
+        if (error.Code().value != Code::timeout) Publish(deadline);
+        throw error;
+    }
 }
 
 void Tunnel::Remove(const std::string &id) {
     VpnProfiles::Validate(id);
-    Change([&](VpnProfiles &native) -> VpnProfiles::Operation {
+    std::lock_guard lock(notifications_->mutex);
+    const auto deadline = NewDeadline();
+    RequireIdle();
+    try {
+        VpnProfiles native(package_family_, deadline);
         if (ProfileId(native, profile_name_) == id) native.Remove(id);
         PersistentStore(environment_prefix_, id).Clear();
-        return nullptr;
-    });
+    } catch (...) {
+        const auto error = FromCurrentException();
+        if (error.Code().value != Code::timeout) Publish(deadline);
+        throw error;
+    }
+    Publish(deadline);
 }
 
 std::optional<TunnelEnvironment> Tunnel::Environment(const std::string &id) const try {

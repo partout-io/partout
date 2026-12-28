@@ -12,6 +12,8 @@
 #include <utility>
 
 namespace Partout::WinRT {
+class VpnProfiles;
+
 // Operations and snapshot delivery are serialized. WinRT completes connections asynchronously.
 class Tunnel final : public BaseTunnel {
 public:
@@ -40,9 +42,13 @@ public:
 
 private:
     using Deadline = std::chrono::steady_clock::time_point;
-    enum class Action { edit, connect, disconnect };
-    template <typename Start> void Change(Start start, Action action = Action::edit);
+    void RequireIdle() const;
+    void ObserveCompletion(const auto &operation);
+    void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
+                                 const std::string &target, Deadline deadline);
     void Publish(Deadline deadline, bool initial = false);
+    void PublishTransition(const std::string &id, Models::TunnelStatus::eTunnelStatus status);
+    void Deliver(std::optional<Observation> update);
     std::optional<Observation> Read(Deadline deadline, bool initial);
 
     const std::wstring package_family_;
@@ -54,6 +60,8 @@ private:
         std::mutex mutex;
         std::condition_variable wake;
         unsigned pending_operations = 0;
+        bool switching = false;
+        bool Busy() const { return switching || pending_operations != 0; }
         std::optional<Deadline> refresh_at;
         std::optional<PartoutError> failure;
     };
