@@ -39,9 +39,9 @@ public:
 
 private:
     using Deadline = std::chrono::steady_clock::time_point;
-    template <typename Start> void Change(Start start);
+    template <typename Start> void Change(Start start, std::chrono::milliseconds delay = {});
     void Publish(Deadline deadline, bool initial = false);
-    Observation Read(Deadline deadline) const;
+    std::optional<Observation> Read(Deadline deadline, bool initial) const;
 
     const std::wstring package_family_;
     const std::string profile_name_;
@@ -51,7 +51,7 @@ private:
     struct Notifications final {
         std::mutex mutex;
         std::condition_variable wake;
-        bool refresh = false;
+        std::optional<Deadline> refresh_at;
         std::optional<PartoutError> failure;
     };
     const std::shared_ptr<Notifications> notifications_ = std::make_shared<Notifications>();

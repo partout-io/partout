@@ -19,6 +19,19 @@ using Profile = Models::TaggedProfile;
 using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
 
 namespace {
+void LogObservationError(const char *stage, const PartoutError &error, const char *id = nullptr) {
+    const auto code = error.Code().ToString();
+    const auto profile = id ? Log::Sensitive(id) : "-";
+    try {
+        if (error.reason) std::rethrow_exception(error.reason);
+    } catch (const winrt::hresult_error &cause) {
+        Log::AppendError("Tunnel: %s failed, profile=%s, Partout.%s, HRESULT=0x%08x",
+                         stage, profile, code.c_str(), static_cast<unsigned int>(cause.code().value));
+        return;
+    } catch (...) {}
+    Log::AppendError("Tunnel: %s failed, profile=%s, Partout.%s", stage, profile, code.c_str());
+}
+
 std::chrono::steady_clock::time_point NewDeadline() {
     return std::chrono::steady_clock::now() + std::chrono::seconds(5);
 }
@@ -85,11 +98,12 @@ void Tunnel::Subscribe(Handler handler) try {
     poller_ = std::thread([this] {
         std::unique_lock lock(notifications_->mutex);
         while (handler_) {
-            notifications_->wake.wait_for(lock, std::chrono::seconds(1), [this] {
-                return !handler_ || notifications_->refresh;
-            });
-            if (!handler_) break;
-            notifications_->refresh = false;
+            const auto scheduled = notifications_->refresh_at;
+            const auto next = scheduled.value_or(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+            if (notifications_->wake.wait_until(lock, next, [&] {
+                return !handler_ || notifications_->refresh_at != scheduled;
+            })) continue;
+            notifications_->refresh_at.reset();
             try {
                 Publish(NewDeadline());
             } catch (...) {
@@ -116,16 +130,19 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
     std::optional<Observation> update;
     try {
         if (!initial && std::chrono::steady_clock::now() >= deadline) return;
-        update = Read(deadline);
+        update = Read(deadline, initial);
+        if (!update) return;
         update->failure = std::exchange(notifications_->failure, std::nullopt);
     } catch (...) {
+        const auto error = FromCurrentException();
+        LogObservationError(initial ? "initial observation" : "observation refresh", error);
         // A refresh timeout leaves the subscriber's last observation intact.
-        if (!initial && FromCurrentException().Code().value == Code::timeout) return;
+        if (!initial && error.Code().value == Code::timeout) return;
     }
     handler_(std::move(update));
 }
 
-BaseTunnel::Observation Tunnel::Read(Deadline deadline) const {
+std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool initial) const {
     const VpnProfiles profiles(package_family_, deadline);
     Observation update;
     const auto current = ProfileId(profiles, profile_name_);
@@ -135,7 +152,17 @@ BaseTunnel::Observation Tunnel::Read(Deadline deadline) const {
     try {
         Models::TunnelSnapshot snapshot{};
         snapshot.id = id;
-        const auto status = profile.ConnectionStatus();
+        Status status;
+        try {
+            status = profile.ConnectionStatus();
+        } catch (const winrt::hresult_error &error) {
+            // WinRT can invalidate the handle during a transition. Keep the last observation.
+            if (!initial && error.code() == HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE)) {
+                Log::AppendDebug("Tunnel: skipped status refresh (ERROR_INVALID_HANDLE)");
+                return std::nullopt;
+            }
+            throw;
+        }
         Log::AppendDebug("Tunnel: profile %s status %d", Log::Sensitive(id.c_str()), static_cast<int>(status));
         snapshot.status.value = DecodeStatus(status);
         snapshot.isEnabled = status == Status::Connecting || status == Status::Connected;
@@ -145,13 +172,15 @@ BaseTunnel::Observation Tunnel::Read(Deadline deadline) const {
             snapshot.environment = InterfaceEnvironment(profile.ProfileName());
         update.snapshots.push_back(std::move(snapshot));
     } catch (...) {
-        update.errors.emplace(id, FromCurrentException());
+        auto error = FromCurrentException();
+        LogObservationError("profile snapshot", error, id.c_str());
+        update.errors.emplace(id, std::move(error));
     }
     return update;
 }
 
 template <typename Start>
-void Tunnel::Change(Start start) try {
+void Tunnel::Change(Start start, std::chrono::milliseconds delay) try {
     std::unique_lock lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     std::optional<VpnProfiles> native;
@@ -163,7 +192,12 @@ void Tunnel::Change(Start start) try {
     } catch (...) {
         failure = FromCurrentException();
     }
-    if (!failure || failure->Code().value != Code::timeout) Publish(deadline);
+    if (operation && delay.count() > 0) {
+        notifications_->refresh_at = std::chrono::steady_clock::now() + delay;
+        notifications_->wake.notify_one();
+    } else if (!failure || failure->Code().value != Code::timeout) {
+        Publish(deadline);
+    }
     lock.unlock();
 
     // WinRT may invoke Completed inline.
@@ -176,7 +210,7 @@ void Tunnel::Change(Start start) try {
             } catch (...) {
                 notifications->failure = FromCurrentException();
             }
-            notifications->refresh = true;
+            if (!notifications->refresh_at) notifications->refresh_at = std::chrono::steady_clock::now();
             notifications->wake.notify_one();
         });
     }
@@ -212,19 +246,17 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
         const auto current = ProfileId(native, profile_name_);
         std::optional<VpnProfiles> refreshed;
         if (current) {
-            auto status = native.Profiles().at(*current).ConnectionStatus();
-            if (*current == profile.id && status != Status::Disconnected) return nullptr;
-            if (status == Status::Connecting || status == Status::Connected) {
-                const auto disconnect = native.DisconnectAsync(*current);
-                Publish(deadline);
-                native.Wait(disconnect);
-            }
-            // The original enumeration can still report A's pre-disconnect status.
-            while (status != Status::Disconnected) {
+            const auto status = native.Profiles().at(*current).ConnectionStatus();
+            if (status != Status::Disconnected) {
+                if (*current == profile.id) return nullptr;
+                if (status != Status::Disconnecting) {
+                    const auto disconnect = native.DisconnectAsync(*current);
+                    Publish(deadline);
+                    native.Wait(disconnect);
+                }
+                // SaveProfile checks the status on a fresh Windows profile.
                 const auto &latest = refreshed.emplace(package_family_, deadline);
                 if (ProfileId(latest, profile_name_) != current) throw PartoutError({Code::conflict});
-                status = latest.Profiles().at(*current).ConnectionStatus();
-                if (status != Status::Disconnected) std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
         }
         auto &profiles = refreshed ? *refreshed : native;
@@ -240,7 +272,7 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
         environment.RemoveEnvironmentValue(TunnelEnvironment::DataCountKey);
         Log::AppendDebug("Tunnel: connecting %s", Log::Sensitive(profile.id.c_str()));
         return profiles.ConnectAsync(entry, credentials);
-    });
+    }, std::chrono::milliseconds(200));
 }
 
 void Tunnel::Disconnect(const std::string &id) {
