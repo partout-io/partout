@@ -61,6 +61,13 @@ std::optional<std::string> ProfileId(const VpnProfiles &native, const std::strin
     return {};
 }
 
+std::optional<std::string> DisconnectedProfileId(const VpnProfiles &native, const std::string &name) {
+    const auto id = ProfileId(native, name);
+    if (id && native.Profiles().at(*id).ConnectionStatus() != Status::Disconnected)
+        throw PartoutError({Code::invalidValue});
+    return id;
+}
+
 void SaveProfile(VpnProfiles &native, const VpnProfiles::Entry &entry, const std::optional<std::string> &current) {
     if (current != entry.id && native.Profiles().contains(entry.id)) throw PartoutError({Code::conflict});
     if (!current) {
@@ -68,7 +75,6 @@ void SaveProfile(VpnProfiles &native, const VpnProfiles::Entry &entry, const std
         return;
     }
     const auto &profile = native.Profiles().at(*current);
-    if (profile.ConnectionStatus() != Status::Disconnected) throw PartoutError({Code::invalidValue});
     profile.CustomConfiguration(Coder::EncodeId(entry.id));
     const winrt::Windows::Networking::Vpn::VpnManagementAgent agent;
     native.Wait(agent.UpdateProfileFromObjectAsync(profile));
@@ -109,11 +115,7 @@ void Tunnel::Subscribe(Handler handler) try {
                 return !handler_ || notifications_->refresh_at != scheduled || notifications_->pending_operations != pending;
             })) continue;
             notifications_->refresh_at.reset();
-            try {
-                Publish(NewDeadline());
-            } catch (...) {
-                // A throwing subscriber must not terminate the polling thread.
-            }
+            Publish(NewDeadline());
         }
     });
 } catch (...) {
@@ -145,7 +147,12 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
         // A refresh timeout leaves the subscriber's last observation intact.
         if (!initial && error.Code().value == Code::timeout) return;
     }
-    handler_(std::move(update));
+    try {
+        handler_(std::move(update));
+    } catch (...) {
+        // A subscriber must not interrupt polling or native completion registration.
+        Log::AppendError("Tunnel: observation handler threw");
+    }
 }
 
 std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool initial) {
@@ -196,15 +203,15 @@ template <typename Start>
 void Tunnel::Change(Start start, Action action) try {
     std::unique_lock lock(notifications_->mutex);
     const auto deadline = NewDeadline();
-    if (action == Action::connect && notifications_->pending_operations) throw PartoutError({Code::invalidValue});
+    if (action != Action::disconnect && notifications_->pending_operations) throw PartoutError({Code::invalidValue});
     std::optional<VpnProfiles> native;
     VpnProfiles::Operation operation{nullptr};
-    std::optional<PartoutError> failure;
     try {
         native.emplace(package_family_, deadline);
         operation = start(*native);
     } catch (...) {
-        failure = FromCurrentException();
+        if (FromCurrentException().Code().value != Code::timeout) Publish(deadline);
+        throw;
     }
     if (operation) {
         ++notifications_->pending_operations;
@@ -212,7 +219,7 @@ void Tunnel::Change(Start start, Action action) try {
     }
     if (operation && action == Action::connect) {
         notifications_->refresh_at = std::chrono::steady_clock::now() + active_interval;
-    } else if (!failure || failure->Code().value != Code::timeout) {
+    } else {
         Publish(deadline);
     }
     lock.unlock();
@@ -241,7 +248,6 @@ void Tunnel::Change(Start start, Action action) try {
             throw;
         }
     }
-    if (failure) throw *failure;
 } catch (...) {
     throw FromCurrentException();
 }
@@ -262,7 +268,7 @@ void Tunnel::Save(const Profile &profile) {
     VpnProfiles::Validate(ToEntry(profile, server_uri_));
     const VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
     Change([&](VpnProfiles &native) -> VpnProfiles::Operation {
-        SaveProfile(native, entry, ProfileId(native, profile_name_));
+        SaveProfile(native, entry, DisconnectedProfileId(native, profile_name_));
         return nullptr;
     });
 }
@@ -270,10 +276,7 @@ void Tunnel::Save(const Profile &profile) {
 void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> credentials) {
     VpnProfiles::Validate(ToEntry(profile, server_uri_));
     Change([&](VpnProfiles &native) -> VpnProfiles::Operation {
-        const auto current = ProfileId(native, profile_name_);
-        for (const auto &[id, other] : native.Profiles()) {
-            if (other.ConnectionStatus() != Status::Disconnected) throw PartoutError({Code::invalidValue});
-        }
+        const auto current = DisconnectedProfileId(native, profile_name_);
         VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
         if (current != profile.id) {
             SaveProfile(native, entry, current);

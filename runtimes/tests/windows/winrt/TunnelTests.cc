@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <type_traits>
 #include <cassert>
@@ -54,11 +55,14 @@ void TestSubscription() {
     tunnel.Subscribe([&](auto) {
         if (std::this_thread::get_id() != caller) return;
         ++replacements;
+        throw std::runtime_error("subscriber failed");
     });
     assert(replacements == 1 && deliveries == 3);
+    ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
+    assert(replacements == 2);
     tunnel.Unsubscribe();
     ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
-    assert(replacements == 1 && deliveries == 3);
+    assert(replacements == 2 && deliveries == 3);
 }
 
 void TestPolling() {
