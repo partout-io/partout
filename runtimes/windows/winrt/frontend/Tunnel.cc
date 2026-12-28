@@ -4,6 +4,7 @@
 
 #include <partout/winrt/Tunnel.h>
 #include <partout/shared/Log.h>
+#include <condition_variable>
 #include <utility>
 #include "../shared/Errors.h"
 #include "../shared/Helpers.h"
@@ -75,13 +76,27 @@ void SaveProfile(VpnProfiles &native, const VpnProfiles::Entry &entry, const std
 }
 } // namespace
 
+// Completion callbacks may outlive Tunnel. They only notify the poller.
+struct Tunnel::Notifications final {
+    std::mutex mutex;
+    std::condition_variable wake;
+    unsigned pending_connects = 0;
+    unsigned pending_disconnects = 0;
+    bool switching = false;
+    bool Disconnecting() const { return switching || pending_disconnects != 0; }
+    bool Busy() const { return Disconnecting() || pending_connects != 0; }
+    std::optional<Deadline> refresh_at;
+    std::optional<PartoutError> failure;
+};
+
 Tunnel::Tunnel(
     std::optional<std::wstring> package_family, std::string profile_name,
     std::string server_uri, std::string environment_prefix
 ) : package_family_(package_family ? std::move(*package_family)
                                  : Package::Current().Id().FamilyName().c_str()),
     profile_name_(std::move(profile_name)), server_uri_(std::move(server_uri)),
-    environment_prefix_(std::move(environment_prefix)) {
+    environment_prefix_(std::move(environment_prefix)),
+    notifications_(std::make_shared<Notifications>()) {
     if (package_family_.empty() || profile_name_.empty() || profile_name_.find('\0') != std::string::npos ||
         server_uri_.empty() || environment_prefix_.empty())
         throw PartoutError({Code::invalidValue});

@@ -5,7 +5,6 @@
 #pragma once
 #include <partout/frontend/BaseTunnel.h>
 #include <chrono>
-#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -56,19 +55,8 @@ private:
     const std::string profile_name_;
     const std::string server_uri_;
     const std::string environment_prefix_;
-    // Completion callbacks may outlive Tunnel. They only notify the poller.
-    struct Notifications final {
-        std::mutex mutex;
-        std::condition_variable wake;
-        unsigned pending_connects = 0;
-        unsigned pending_disconnects = 0;
-        bool switching = false;
-        bool Disconnecting() const { return switching || pending_disconnects != 0; }
-        bool Busy() const { return Disconnecting() || pending_connects != 0; }
-        std::optional<Deadline> refresh_at;
-        std::optional<PartoutError> failure;
-    };
-    const std::shared_ptr<Notifications> notifications_ = std::make_shared<Notifications>();
+    struct Notifications;
+    const std::shared_ptr<Notifications> notifications_;
     Handler handler_;
     std::optional<std::pair<std::string, int>> last_logged_status_;
     std::thread poller_;
