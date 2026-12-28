@@ -108,9 +108,16 @@ void Tunnel::Change(const std::function<void(Deadline)> &operation) {
     Publish(deadline);
 }
 
+auto Tunnel::ToEntry(const Profile &profile) const {
+    return VpnProfiles::Entry{.id = profile.id, .name = profile.name, .uri = server_uri_};
+}
+
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
     std::lock_guard lock(mutex_);
-    VpnProfiles::Validate(candidate, profiles);
+    std::vector<VpnProfiles::Entry> entries;
+    entries.reserve(profiles.size());
+    for (const auto &profile : profiles) entries.push_back(ToEntry(profile));
+    VpnProfiles::Validate(ToEntry(candidate), entries);
 } catch (...) {
     throw FromCurrentException();
 }
@@ -120,29 +127,32 @@ void Tunnel::Prepare(const std::vector<Profile> &profiles) {
         if (profiles.empty()) return;
         VpnProfiles native(package_family_, deadline);
         for (const auto &profile : profiles) {
-            VpnProfiles::Validate(profile);
-            native.Save(profile, server_uri_);
+            const auto entry = ToEntry(profile);
+            VpnProfiles::Validate(entry);
+            native.Save(entry);
         }
     });
 }
 
 void Tunnel::Save(const Profile &profile) {
     Change([&](Deadline deadline) {
-        VpnProfiles::Validate(profile);
-        VpnProfiles(package_family_, deadline).Save(profile, server_uri_);
+        const auto entry = ToEntry(profile);
+        VpnProfiles::Validate(entry);
+        VpnProfiles(package_family_, deadline).Save(entry);
     });
 }
 
 void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> credentials) {
     Change([&](Deadline deadline) {
-        VpnProfiles::Validate(profile);
+        const auto entry = ToEntry(profile);
+        VpnProfiles::Validate(entry);
         VpnProfiles native(package_family_, deadline);
         for (const auto &id : native.Ids()) {
             const auto environment = PersistentStore(environment_prefix_, id).Environment();
             environment.RemoveEnvironmentValue(TunnelEnvironment::LastErrorCodeKey);
-            if (id != profile.id) native.Disconnect(id);
+            if (id != entry.id) native.Disconnect(id);
         }
-        native.Connect(profile, server_uri_, credentials);
+        native.Connect(entry, credentials);
     });
 }
 

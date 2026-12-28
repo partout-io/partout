@@ -35,19 +35,18 @@ void VpnProfiles::CheckId(const std::string &id) {
         throw PartoutError({Code::invalidField});
 }
 
-void VpnProfiles::CheckProfile(const Models::TaggedProfile &profile) {
-    CheckId(profile.id);
-    if (profile.name.empty() || profile.name.find('\0') != std::string::npos)
+void VpnProfiles::CheckEntry(const Entry &entry) {
+    CheckId(entry.id);
+    if (entry.name.empty() || entry.name.find('\0') != std::string::npos)
         throw PartoutError({Code::invalidField});
 }
 
-void VpnProfiles::Validate(const Models::TaggedProfile &candidate,
-                           const std::vector<Models::TaggedProfile> &profiles) {
-    CheckProfile(candidate);
-    if (profiles.empty()) return;
+void VpnProfiles::Validate(const Entry &candidate, const std::vector<Entry> &entries) {
+    CheckEntry(candidate);
+    if (entries.empty()) return;
     const auto name = winrt::to_hstring(candidate.name);
-    for (const auto &profile : profiles) {
-        if (profile.id != candidate.id && SameName(name, winrt::to_hstring(profile.name)))
+    for (const auto &entry : entries) {
+        if (entry.id != candidate.id && SameName(name, winrt::to_hstring(entry.name)))
             throw PartoutError({Code::conflict});
     }
 }
@@ -72,45 +71,44 @@ Models::TunnelStatus::eTunnelStatus VpnProfiles::ConnectionStatus(const std::str
     return DecodeVpnStatus(owned_.at(id).ConnectionStatus());
 }
 
-void VpnProfiles::Save(const Models::TaggedProfile &profile, const std::string &uri, bool visible) {
-    const auto name = winrt::to_hstring(profile.name);
+void VpnProfiles::Save(const Entry &entry) {
+    const auto name = winrt::to_hstring(entry.name);
     for (const auto &other : other_names_) {
         if (SameName(name, other)) throw PartoutError({Code::conflict});
     }
     for (const auto &[id, other] : owned_) {
-        if (id != profile.id && SameName(name, other.ProfileName()))
+        if (id != entry.id && SameName(name, other.ProfileName()))
             throw PartoutError({Code::conflict});
     }
-    const auto old = owned_.find(profile.id);
+    const auto old = owned_.find(entry.id);
     const bool update = old != owned_.end() && SameName(name, old->second.ProfileName());
     if (!update && old != owned_.end() && old->second.ConnectionStatus() != Status::Disconnected)
         throw PartoutError({Code::invalidValue});
     const auto target = update ? old->second : NativeProfile{};
     target.ProfileName(name);
     target.VpnPluginPackageFamilyName(package_family_);
-    target.CustomConfiguration(Coder::EncodeId(profile.id));
+    target.CustomConfiguration(Coder::EncodeId(entry.id));
     target.RememberCredentials(false);
-    target.RequireVpnClientAppUI(visible);
+    target.RequireVpnClientAppUI(entry.visible);
     target.ServerUris().Clear();
-    target.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(uri)));
+    target.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(entry.uri)));
     WaitAndCheck([&] {
         return update ? agent_.UpdateProfileFromObjectAsync(target)
                       : agent_.AddProfileFromObjectAsync(target);
     });
-    // Windows keys profiles by name. Retire the old name after adding the new one.
+    // Windows keys entries by name. Retire the old name after adding the new one.
     if (!update && old != owned_.end()) Delete(old->second);
-    owned_.insert_or_assign(profile.id, target);
+    owned_.insert_or_assign(entry.id, target);
 }
 
-void VpnProfiles::Connect(const Models::TaggedProfile &profile, const std::string &uri,
-                          const std::optional<TunnelCredentials> &credentials) {
-    const auto it = owned_.find(profile.id);
+void VpnProfiles::Connect(const Entry &entry, const std::optional<TunnelCredentials> &credentials) {
+    const auto it = owned_.find(entry.id);
     if (it == owned_.end()) {
-        Save(profile, uri);
+        Save(entry);
     } else if (it->second.ConnectionStatus() == Status::Connected) {
         return;
     }
-    const auto &target = owned_.at(profile.id);
+    const auto &target = owned_.at(entry.id);
     if (credentials) {
         const winrt::Windows::Security::Credentials::PasswordCredential cred(
             target.ProfileName(), winrt::to_hstring(credentials->username),

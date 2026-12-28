@@ -38,6 +38,7 @@ public:
 private:
     using Deadline = std::chrono::steady_clock::time_point;
     static Deadline NewDeadline();
+    auto ToEntry(const Models::TaggedProfile &profile) const;
     void Change(const std::function<void(Deadline)> &operation);
     void Publish(Deadline deadline, bool initial = false);
     Observation Read(Deadline deadline) const;
