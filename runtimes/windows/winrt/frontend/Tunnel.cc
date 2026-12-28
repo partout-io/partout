@@ -50,8 +50,9 @@ Models::TunnelStatus::eTunnelStatus DecodeStatus(Status status) {
     }
 }
 
-VpnProfiles::Entry ToEntry(const Profile &profile) {
-    return {.id = profile.id, .name = profile.name};
+void CheckId(const std::string &id) {
+    if (id.find_first_not_of(" \t\r\n") == std::string::npos || id.find('\0') != std::string::npos)
+        throw PartoutError({Code::invalidField});
 }
 } // namespace
 
@@ -241,11 +242,15 @@ void Tunnel::SelectProfile(VpnProfiles &native, const std::string &id) const {
 }
 
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
-    std::lock_guard lock(notifications_->mutex);
-    std::vector<VpnProfiles::Entry> entries;
-    entries.reserve(profiles.size());
-    for (const auto &profile : profiles) entries.push_back(ToEntry(profile));
-    VpnProfiles::Validate(ToEntry(candidate), entries);
+    CheckId(candidate.id);
+    if (candidate.name.empty() || candidate.name.find('\0') != std::string::npos)
+        throw PartoutError({Code::invalidField});
+    if (profiles.empty()) return;
+    const auto name = winrt::to_hstring(candidate.name);
+    for (const auto &profile : profiles) {
+        if (profile.id != candidate.id && SameProfileName(name, winrt::to_hstring(profile.name)))
+            throw PartoutError({Code::conflict});
+    }
 } catch (...) {
     throw FromCurrentException();
 }
@@ -253,7 +258,7 @@ void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &prof
 void Tunnel::Prepare(const std::vector<Profile> &) {}
 
 void Tunnel::Save(const Profile &profile) {
-    VpnProfiles::Validate(ToEntry(profile));
+    Validate(profile, {});
     std::lock_guard lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     RequireIdle();
@@ -295,7 +300,7 @@ void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProf
 }
 
 void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> credentials) {
-    VpnProfiles::Validate(ToEntry(profile));
+    Validate(profile, {});
     std::unique_lock lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     RequireIdle();
@@ -324,7 +329,7 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
 }
 
 void Tunnel::Disconnect(const std::string &id) {
-    VpnProfiles::Validate(id);
+    CheckId(id);
     std::unique_lock lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     // Disconnect may interrupt a pending connection.
@@ -351,7 +356,7 @@ void Tunnel::Disconnect(const std::string &id) {
 }
 
 void Tunnel::Remove(const std::string &id) {
-    VpnProfiles::Validate(id);
+    CheckId(id);
     std::lock_guard lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     RequireIdle();

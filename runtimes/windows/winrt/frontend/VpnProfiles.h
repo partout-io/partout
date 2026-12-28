@@ -20,18 +20,7 @@ public:
     using NativeProfile = winrt::Windows::Networking::Vpn::VpnPlugInProfile;
     using Operation = winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Networking::Vpn::VpnManagementErrorStatus>;
 
-    struct Entry final {
-        std::string id;
-        std::string name;
-    };
-
     VpnProfiles(const std::wstring &package_family, std::chrono::steady_clock::time_point deadline);
-
-    static void Validate(const std::string &id) {
-        CheckId(id);
-    }
-
-    static void Validate(const Entry &candidate, const std::vector<Entry> &entries = {});
 
     void Refresh();
     const std::map<std::string, NativeProfile> &Profiles() const { return owned_; }
@@ -44,9 +33,6 @@ public:
     void Remove(const std::string &name);
 
 private:
-    static void CheckId(const std::string &id);
-    static void CheckEntry(const Entry &entry);
-    static bool SameName(const winrt::hstring &lhs, const winrt::hstring &rhs);
     void CheckDeadline() const;
     template <typename Async> auto WaitForResult(const Async &operation) const -> decltype(operation.GetResults());
 

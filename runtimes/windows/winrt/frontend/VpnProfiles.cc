@@ -36,27 +36,6 @@ void VpnProfiles::Refresh() {
     other_names_.swap(other_names);
 }
 
-void VpnProfiles::CheckId(const std::string &id) {
-    if (id.find_first_not_of(" \t\r\n") == std::string::npos || id.find('\0') != std::string::npos)
-        throw PartoutError({Code::invalidField});
-}
-
-void VpnProfiles::CheckEntry(const Entry &entry) {
-    CheckId(entry.id);
-    if (entry.name.empty() || entry.name.find('\0') != std::string::npos)
-        throw PartoutError({Code::invalidField});
-}
-
-void VpnProfiles::Validate(const Entry &candidate, const std::vector<Entry> &entries) {
-    CheckEntry(candidate);
-    if (entries.empty()) return;
-    const auto name = winrt::to_hstring(candidate.name);
-    for (const auto &entry : entries) {
-        if (entry.id != candidate.id && SameName(name, winrt::to_hstring(entry.name)))
-            throw PartoutError({Code::conflict});
-    }
-}
-
 void VpnProfiles::Save(const std::string &name, const std::string &uri, bool visible) {
     const auto existing = owned_.find(name);
     if (existing != owned_.end()) {
@@ -66,10 +45,10 @@ void VpnProfiles::Save(const std::string &name, const std::string &uri, bool vis
 
     const auto native_name = winrt::to_hstring(name);
     for (const auto &other : other_names_) {
-        if (SameName(native_name, other)) throw PartoutError({Code::conflict});
+        if (SameProfileName(native_name, other)) throw PartoutError({Code::conflict});
     }
     for (const auto &[_, other] : owned_) {
-        if (SameName(native_name, other.ProfileName())) throw PartoutError({Code::conflict});
+        if (SameProfileName(native_name, other.ProfileName())) throw PartoutError({Code::conflict});
     }
     const NativeProfile profile;
     profile.ProfileName(native_name);
@@ -108,10 +87,6 @@ void VpnProfiles::Remove(const std::string &name) {
     CheckDeadline();
     Wait(agent_.DeleteProfileAsync(it->second));
     owned_.erase(it);
-}
-
-bool VpnProfiles::SameName(const winrt::hstring &lhs, const winrt::hstring &rhs) {
-    return CompareStringOrdinal(lhs.c_str(), -1, rhs.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
 void VpnProfiles::CheckDeadline() const {

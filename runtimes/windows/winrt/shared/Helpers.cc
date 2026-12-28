@@ -30,6 +30,10 @@ Apartment::~Apartment() {
     if (initialized_) RoUninitialize();
 }
 
+bool SameProfileName(const winrt::hstring &lhs, const winrt::hstring &rhs) {
+    return CompareStringOrdinal(lhs.c_str(), -1, rhs.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
 std::optional<Partout::Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name) {
     MIB_IF_ROW2 row{};
     if (ConvertInterfaceAliasToLuid(name.c_str(), &row.InterfaceLuid) != NO_ERROR || GetIfEntry2(&row) != NO_ERROR) return {};

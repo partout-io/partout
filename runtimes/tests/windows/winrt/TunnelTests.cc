@@ -109,6 +109,10 @@ void TestTunnelValidation() {
     ExpectError({Code::ioFailure}, [&] { tunnel.Connect(profile); });
     ExpectError({Code::ioFailure}, [&] { tunnel.Disconnect(profile.id); });
     ExpectError({Code::invalidField}, [&] { tunnel.Save({}); });
+    profile.name.clear();
+    ExpectError({Code::invalidField}, [&] { tunnel.Connect(profile); });
+    profile.name = std::string("A\0B", 3);
+    ExpectError({Code::invalidField}, [&] { tunnel.Validate(profile, {}); });
     ExpectError({Code::invalidField}, [&] { tunnel.Remove("  "); });
     ExpectError({Code::invalidField}, [&] { tunnel.Disconnect(""); });
 }
