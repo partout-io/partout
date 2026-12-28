@@ -4,6 +4,7 @@
 
 #pragma once
 #include <partout/frontend/BaseTunnel.h>
+#include <partout/winrt/PersistentStore.h>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -42,6 +43,8 @@ public:
 private:
     using Deadline = std::chrono::steady_clock::time_point;
     void RequireIdle() const;
+    std::optional<std::string> SelectedProfileId(const VpnProfiles &native) const;
+    void SelectProfile(VpnProfiles &native, const std::string &id) const;
     void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
                                  const std::string &target);
     void Publish(Deadline deadline, bool initial = false);
@@ -53,7 +56,7 @@ private:
     const std::wstring package_family_;
     const std::string profile_name_;
     const std::string server_uri_;
-    const std::string environment_prefix_;
+    const PersistentStore store_;
     const bool visible_;
     struct Notifications;
     const std::unique_ptr<Notifications> notifications_;

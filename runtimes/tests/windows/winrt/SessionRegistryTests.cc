@@ -18,7 +18,7 @@ using Status = Partout::Models::ConnectionStatus;
 using Registry = Partout::WinRT::SessionRegistry;
 
 using Partout::WinRT::Session;
-const Partout::WinRT::SessionConfig config{};
+const Partout::WinRT::SessionConfig config{.store = Partout::WinRT::PersistentStore("tests")};
 
 std::shared_ptr<Session> RunningSession(Registry &registry, uint32_t id) {
     auto session = std::make_shared<Session>(registry, config, id, nullptr);

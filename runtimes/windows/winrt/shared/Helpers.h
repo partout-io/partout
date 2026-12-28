@@ -20,10 +20,7 @@ private:
     bool initialized_ = false;
 };
 
+inline constexpr char SelectedProfileIdKey[] = "selectedProfileId";
+bool SameProfileName(const winrt::hstring &lhs, const winrt::hstring &rhs);
 std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name);
-
-namespace Coder {
-winrt::hstring EncodeId(const std::string &id);
-std::optional<std::string> DecodeId(const winrt::hstring &configuration);
-} // namespace Coder
 } // namespace Partout::WinRT

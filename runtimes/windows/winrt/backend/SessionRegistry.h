@@ -7,8 +7,8 @@
 #include <windows.h>
 #include "Channel.h"
 #include "NetworkMonitor.h"
-#include "../shared/PersistentStore.h"
 #include <partout.h>
+#include <partout/winrt/PersistentStore.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout/shared/TunnelCredentials.h>
 #include <partout/shared/PartoutError.h>
@@ -29,7 +29,7 @@ class SessionRegistry;
 
 struct SessionConfig final {
     Runtime::DaemonOptions daemon_options;
-    std::string environment_prefix;
+    PersistentStore store;
     VpnChannelRuntime::ControllerOptionsLoader load_controller_options;
     VpnChannelRuntime::ProfileLoader load_profile;
     VpnChannelRuntime::ErrorLocalizer localize;
@@ -62,6 +62,7 @@ private:
     void StartDaemon(const std::string &profile_id);
     TunnelCredentials Credentials(bool needs_otp);
     partout_daemon_bindings Bindings() noexcept;
+    void WriteValue(const char *key, const auto &value) const noexcept;
     void SetDelegate(const partout_controller_delegate *delegate);
     void Report(const Models::PartoutErrorPair &error) noexcept;
 
@@ -70,7 +71,7 @@ private:
     const VpnChannel vpn_;
     Models::TunnelControllerOptions controller_options_{};
     partout_daemon daemon_ = nullptr;
-    std::optional<PersistentStore> store_;
+    std::string profile_id_;
     std::optional<NetworkMonitor> monitor_;
     std::mutex packet_mutex_;
     std::unique_ptr<Channel> channel_;
