@@ -8,7 +8,6 @@
 #include <utility>
 #include "../shared/Errors.h"
 #include "../shared/Helpers.h"
-#include "../shared/PersistentStore.h"
 #include "VpnProfiles.h"
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Vpn.h>
@@ -90,7 +89,7 @@ Tunnel::Tunnel(
 ) : package_family_(package_family ? std::move(*package_family)
                                  : Package::Current().Id().FamilyName().c_str()),
     profile_name_(std::move(profile_name)), server_uri_(std::move(server_uri)),
-    store_(std::make_unique<PersistentStore>(std::move(environment_prefix))), visible_(visible),
+    store_(std::move(environment_prefix)), visible_(visible),
     notifications_(std::make_unique<Notifications>()) {
     if (package_family_.empty() || profile_name_.empty() || profile_name_.find('\0') != std::string::npos ||
         server_uri_.empty())
@@ -214,7 +213,7 @@ std::optional<BaseTunnel::Observation> Tunnel::Read(const VpnProfiles &profiles,
             last_logged_status_.emplace(id, value);
         }
         snapshot.status.value = DecodeStatus(status);
-        const auto environment = store_->Environment(id);
+        const auto environment = store_.Environment(id);
         snapshot.environment = environment.SnapshotEnvironment(snapshot.status);
         if (!snapshot.environment && snapshot.status.value == Models::TunnelStatus::active)
             snapshot.environment = InterfaceEnvironment(profile.ProfileName());
@@ -233,12 +232,12 @@ void Tunnel::RequireIdle() const {
 
 std::optional<std::string> Tunnel::SelectedProfileId(const VpnProfiles &native) const {
     if (!native.Profiles().contains(profile_name_)) return {};
-    return store_->SelectedProfileId();
+    return store_.SelectedProfileId();
 }
 
 void Tunnel::SelectProfile(VpnProfiles &native, const std::string &id) const {
     native.Save(profile_name_, server_uri_, visible_);
-    store_->SetSelectedProfileId(id);
+    store_.SetSelectedProfileId(id);
 }
 
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
@@ -308,7 +307,7 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
         VpnProfiles native(package_family_, deadline);
         DisconnectBeforeConnect(lock, native, profile.id);
         SelectProfile(native, profile.id);
-        const auto environment = store_->Environment(profile.id);
+        const auto environment = store_.Environment(profile.id);
         environment.RemoveEnvironmentValue(TunnelEnvironment::LastErrorCodeKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::ConnectionStatusKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::DataCountKey);
@@ -362,11 +361,11 @@ void Tunnel::Remove(const std::string &id) {
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
-        if (store_->SelectedProfileId() == id) {
+        if (store_.SelectedProfileId() == id) {
             native.Remove(profile_name_);
-            store_->SetSelectedProfileId(std::nullopt);
+            store_.SetSelectedProfileId(std::nullopt);
         }
-        store_->Clear(id);
+        store_.Clear(id);
     } catch (...) {
         const auto error = FromCurrentException();
         if (error.Code().value != Code::timeout) Publish(deadline);
@@ -379,7 +378,7 @@ std::optional<TunnelEnvironment> Tunnel::Environment(const std::string &id) cons
     std::lock_guard lock(notifications_->mutex);
     const VpnProfiles native(package_family_, NewDeadline());
     if (SelectedProfileId(native) != id) return {};
-    return store_->Environment(id);
+    return store_.Environment(id);
 } catch (...) {
     throw FromCurrentException();
 }
@@ -389,7 +388,7 @@ std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     const VpnProfiles native(package_family_, NewDeadline());
     std::map<std::string, TunnelEnvironment> result;
     if (const auto id = SelectedProfileId(native))
-        result.emplace(*id, store_->Environment(*id));
+        result.emplace(*id, store_.Environment(*id));
     return result;
 } catch (...) {
     throw FromCurrentException();

@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <optional>
 #include <partout/shared/TunnelEnvironment.h>
+#include <optional>
 #include <string>
 
 namespace Partout::WinRT {

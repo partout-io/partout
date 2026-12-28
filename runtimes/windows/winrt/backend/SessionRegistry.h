@@ -7,8 +7,8 @@
 #include <windows.h>
 #include "Channel.h"
 #include "NetworkMonitor.h"
-#include "../shared/PersistentStore.h"
 #include <partout.h>
+#include <partout/winrt/PersistentStore.h>
 #include <partout/winrt/VpnChannelRuntime.h>
 #include <partout/shared/TunnelCredentials.h>
 #include <partout/shared/PartoutError.h>

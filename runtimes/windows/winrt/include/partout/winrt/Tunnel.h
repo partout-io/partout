@@ -4,6 +4,7 @@
 
 #pragma once
 #include <partout/frontend/BaseTunnel.h>
+#include <partout/winrt/PersistentStore.h>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -11,7 +12,6 @@
 #include <utility>
 
 namespace Partout::WinRT {
-class PersistentStore;
 class VpnProfiles;
 
 // Native connection waits release the mutex so polling and disconnection can proceed.
@@ -56,7 +56,7 @@ private:
     const std::wstring package_family_;
     const std::string profile_name_;
     const std::string server_uri_;
-    const std::unique_ptr<PersistentStore> store_;
+    const PersistentStore store_;
     const bool visible_;
     struct Notifications;
     const std::unique_ptr<Notifications> notifications_;

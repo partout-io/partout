@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0
 
-#include "PersistentStore.h"
+#include <partout/winrt/PersistentStore.h>
 #include "Helpers.h"
 #include <partout/shared/Log.h>
 #include <partout/shared/PartoutError.h>
