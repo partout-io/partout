@@ -60,12 +60,7 @@ void VpnProfiles::Validate(const Entry &candidate, const std::vector<Entry> &ent
 void VpnProfiles::Save(const std::string &name, const std::string &uri, bool visible) {
     const auto existing = owned_.find(name);
     if (existing != owned_.end()) {
-        const auto &profile = existing->second;
-        if (profile.ConnectionStatus() != Status::Disconnected) throw PartoutError({Code::invalidValue});
-        if (profile.RequireVpnClientAppUI() == visible) return;
-        CheckDeadline();
-        profile.RequireVpnClientAppUI(visible);
-        Wait(agent_.UpdateProfileFromObjectAsync(profile));
+        if (existing->second.ConnectionStatus() != Status::Disconnected) throw PartoutError({Code::invalidValue});
         return;
     }
 
