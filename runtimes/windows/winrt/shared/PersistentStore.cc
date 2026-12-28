@@ -5,6 +5,8 @@
 #include "PersistentStore.h"
 #include "Helpers.h"
 #include <partout/shared/Log.h>
+#include <partout/shared/PartoutError.h>
+#include <utility>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
 
@@ -19,29 +21,30 @@ auto LocalSettings() {
 }
 
 namespace Partout::WinRT {
-PersistentStore::PersistentStore(const std::string &prefix, const std::string &id) {
-    if (prefix.empty() || id.empty()) return;
-    container_name_ = prefix + "." + id;
+PersistentStore::PersistentStore(std::string prefix) : prefix_(std::move(prefix)) {
+    if (prefix_.empty()) throw PartoutError({Models::PartoutErrorCode::invalidValue});
 }
 
-std::optional<std::string> PersistentStore::SelectedProfileId(const std::string &prefix) {
-    const auto value = LocalSettings().Values().TryLookup(SelectionKey(prefix));
+std::optional<std::string> PersistentStore::SelectedProfileId() const {
+    const auto value = LocalSettings().Values().TryLookup(SelectionKey(prefix_));
     if (!value) return {};
     return winrt::to_string(winrt::unbox_value<winrt::hstring>(value));
 }
 
-void PersistentStore::SetSelectedProfileId(const std::string &prefix, const std::optional<std::string> &id) {
+void PersistentStore::SetSelectedProfileId(const std::optional<std::string> &id) const {
     const auto values = LocalSettings().Values();
-    const auto key = SelectionKey(prefix);
+    const auto key = SelectionKey(prefix_);
     if (id) values.Insert(key, winrt::box_value(winrt::to_hstring(*id)));
     else if (values.HasKey(key)) values.Remove(key);
 }
 
-std::optional<std::string> PersistentStore::ReadEnvironmentValue(const std::string &key) const noexcept {
-    if (container_name_.empty() || key.empty()) return std::nullopt;
+std::optional<std::string> PersistentStore::ReadEnvironmentValue(
+    const std::string &id, const std::string &key
+) const noexcept {
+    if (id.empty() || key.empty()) return std::nullopt;
     try {
         const auto containers = LocalSettings().Containers();
-        const auto name = winrt::to_hstring(container_name_);
+        const auto name = winrt::to_hstring(prefix_ + "." + id);
         if (!containers.HasKey(name)) return std::nullopt;
         const auto values = containers.Lookup(name).Values();
         const auto field = winrt::to_hstring(key);
@@ -52,38 +55,38 @@ std::optional<std::string> PersistentStore::ReadEnvironmentValue(const std::stri
     }
 }
 
-TunnelEnvironment PersistentStore::Environment() const {
+TunnelEnvironment PersistentStore::Environment(const std::string &id) const {
     return TunnelEnvironment(
-        [store = *this](const std::string &key) {
+        [store = *this, id](const std::string &key) {
             const Apartment apartment(true);
-            return store.ReadEnvironmentValue(key);
+            return store.ReadEnvironmentValue(id, key);
         },
-        [store = *this](const std::string &key) {
+        [store = *this, id](const std::string &key) {
             const Apartment apartment(true);
-            return store.SetEnvironmentValue(key.c_str(), nullptr);
+            return store.SetEnvironmentValue(id, key.c_str(), nullptr);
         }
     );
 }
 
-void PersistentStore::Clear() const noexcept {
-    if (container_name_.empty()) return;
+void PersistentStore::Clear(const std::string &id) const noexcept {
+    if (id.empty()) return;
     try {
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(container_name_);
+        const auto name = winrt::to_hstring(prefix_ + "." + id);
         if (!settings.Containers().HasKey(name)) return;
         settings.DeleteContainer(name);
-        Log::AppendDebug("Partout::PersistentStore: cleared environment for %s", Log::Sensitive(container_name_.c_str()));
+        Log::AppendDebug("Partout::PersistentStore: cleared environment for %s", Log::Sensitive(id.c_str()));
     } catch (...) {
         Log::AppendError("Partout: unable to clear tunnel state");
     }
 }
 
-bool PersistentStore::SetEnvironmentValue(const char *key, const char *json) const noexcept {
-    if (container_name_.empty() || !key || !*key) return false;
+bool PersistentStore::SetEnvironmentValue(const std::string &id, const char *key, const char *json) const noexcept {
+    if (id.empty() || !key || !*key) return false;
     try {
         using winrt::Windows::Storage::ApplicationDataCreateDisposition;
         const auto settings = LocalSettings();
-        const auto name = winrt::to_hstring(container_name_);
+        const auto name = winrt::to_hstring(prefix_ + "." + id);
         const auto field = winrt::to_hstring(key);
         if (!json) {
             const auto containers = settings.Containers();

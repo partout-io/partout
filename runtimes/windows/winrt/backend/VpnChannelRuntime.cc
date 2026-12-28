@@ -35,15 +35,6 @@ partout_crypto CryptoBackend(Runtime::CryptoBackend backend) {
     }
     throw winrt::hresult_invalid_argument();
 }
-
-template<typename T>
-void WriteValue(const PersistentStore &store, const char *key, const T &value) noexcept {
-    try {
-        store.SetEnvironmentValue(key, Json(value).Encode().c_str());
-    } catch (...) {
-        Log::AppendError("Partout: unable to encode tunnel state");
-    }
-}
 } // namespace
 
 using namespace winrt;
@@ -54,7 +45,7 @@ struct VpnChannelRuntime::Impl final {
     SessionRegistry sessions;
 
     explicit Impl(SessionConfig options) : config(std::move(options)) {
-        if (config.environment_prefix.empty() || !config.load_profile) throw hresult_invalid_argument();
+        if (!config.load_profile) throw hresult_invalid_argument();
     }
 };
 
@@ -65,8 +56,8 @@ VpnChannelRuntime::VpnChannelRuntime(
     ProfileLoader load_profile,
     ErrorLocalizer localize_error
 ) try : impl_(std::make_unique<Impl>(SessionConfig{
-    std::move(daemon_options), std::move(environment_prefix), std::move(load_controller_options),
-    std::move(load_profile), std::move(localize_error)
+    std::move(daemon_options), PersistentStore(std::move(environment_prefix)),
+    std::move(load_controller_options), std::move(load_profile), std::move(localize_error)
 })) {} catch (...) {
     throw FromCurrentException();
 }
@@ -80,7 +71,7 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     const auto session = std::make_shared<Session>(sessions, impl_->config, id, channel);
     if (!sessions.Insert(session)) throw hresult_illegal_method_call();
     try {
-        const auto profile = PersistentStore::SelectedProfileId(impl_->config.environment_prefix);
+        const auto profile = impl_->config.store.SelectedProfileId();
         if (!profile) throw hresult_invalid_argument();
         if (!sessions.ClaimProfile(session, *profile)) throw hresult_illegal_method_call();
         Log::AppendInfo("VpnChannelRuntime::Connect accepted channelId=%u session=%p", id, session.get());
@@ -149,7 +140,6 @@ void Session::Finish() noexcept {
         partout_daemon_stop(&daemon_);
     }
     monitor_.reset();
-    store_.reset();
     std::unique_ptr<Channel> closing;
     {
         std::lock_guard lock(packet_mutex_);
@@ -188,8 +178,8 @@ void Session::StartDaemon(const std::string &profile_id) {
     const auto profile = config_.load_profile(profile_id);
     if (profile.id != profile_id) throw hresult_invalid_argument();
     CheckStarting();
-    store_.emplace(config_.environment_prefix, profile.id);
-    store_->Clear();
+    profile_id_ = profile.id;
+    config_.store.Clear(profile_id_);
     if (!Profile::HasActiveConnection(profile)) throw PartoutError({Models::PartoutErrorCode::noActiveModules});
     const auto prepared = Profile::PrepareInteractive(profile, [this](bool otp) {
         return Credentials(otp);
@@ -244,6 +234,14 @@ void Session::SetDelegate(const partout_controller_delegate *delegate) {
     });
 }
 
+void Session::WriteValue(const char *key, const auto &value) const noexcept {
+    try {
+        config_.store.SetEnvironmentValue(profile_id_, key, Json(value).Encode().c_str());
+    } catch (...) {
+        Log::AppendError("Partout: unable to encode tunnel state");
+    }
+}
+
 partout_daemon_bindings Session::Bindings() noexcept {
     partout_daemon_bindings bindings{};
     bindings.controller = this;
@@ -289,7 +287,8 @@ partout_daemon_bindings Session::Bindings() noexcept {
         } catch (...) {}
     };
     functions.set_environment_value = [](void *ctx, const char *key, const char *json) noexcept {
-        static_cast<Session *>(ctx)->store_->SetEnvironmentValue(key, json);
+        auto &self = *static_cast<Session *>(ctx);
+        self.config_.store.SetEnvironmentValue(self.profile_id_, key, json);
     };
 
     auto &events = bindings.events;
@@ -298,27 +297,28 @@ partout_daemon_bindings Session::Bindings() noexcept {
         const auto status = Models::TryReadStringEnum<Models::ConnectionStatus>(value);
         if (!status) return;
         auto &self = *static_cast<Session *>(ctx);
-        WriteValue(*self.store_, TunnelEnvironment::ConnectionStatusKey, *status);
+        self.WriteValue(TunnelEnvironment::ConnectionStatusKey, *status);
         self.OnStatus(*status);
     };
     events.set_data_count = [](void *ctx, uint64_t received, uint64_t sent) noexcept {
-        auto &store = *static_cast<Session *>(ctx)->store_;
+        auto &self = *static_cast<Session *>(ctx);
         constexpr auto Maximum = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
         if (received > Maximum || sent > Maximum) {
-            store.SetEnvironmentValue(TunnelEnvironment::DataCountKey, nullptr);
+            self.config_.store.SetEnvironmentValue(self.profile_id_, TunnelEnvironment::DataCountKey, nullptr);
             return;
         }
         const Models::DataCount count{static_cast<int64_t>(received), static_cast<int64_t>(sent)};
-        WriteValue(store, TunnelEnvironment::DataCountKey, count);
+        self.WriteValue(TunnelEnvironment::DataCountKey, count);
     };
     events.set_last_error_code = [](void *ctx, const char *code) noexcept {
         if (!code) return;
         auto &self = *static_cast<Session *>(ctx);
         self.OnLastError(code);
-        WriteValue(*self.store_, TunnelEnvironment::LastErrorCodeKey, code);
+        self.WriteValue(TunnelEnvironment::LastErrorCodeKey, code);
     };
     events.remove = [](void *ctx, const char *key) noexcept {
-        static_cast<Session *>(ctx)->store_->SetEnvironmentValue(key, nullptr);
+        auto &self = *static_cast<Session *>(ctx);
+        self.config_.store.SetEnvironmentValue(self.profile_id_, key, nullptr);
     };
     return bindings;
 }

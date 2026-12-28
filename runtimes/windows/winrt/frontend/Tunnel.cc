@@ -90,10 +90,10 @@ Tunnel::Tunnel(
 ) : package_family_(package_family ? std::move(*package_family)
                                  : Package::Current().Id().FamilyName().c_str()),
     profile_name_(std::move(profile_name)), server_uri_(std::move(server_uri)),
-    environment_prefix_(std::move(environment_prefix)), visible_(visible),
+    store_(std::make_unique<PersistentStore>(std::move(environment_prefix))), visible_(visible),
     notifications_(std::make_unique<Notifications>()) {
     if (package_family_.empty() || profile_name_.empty() || profile_name_.find('\0') != std::string::npos ||
-        server_uri_.empty() || environment_prefix_.empty())
+        server_uri_.empty())
         throw PartoutError({Code::invalidValue});
 }
 
@@ -214,7 +214,7 @@ std::optional<BaseTunnel::Observation> Tunnel::Read(const VpnProfiles &profiles,
             last_logged_status_.emplace(id, value);
         }
         snapshot.status.value = DecodeStatus(status);
-        const auto environment = PersistentStore(environment_prefix_, id).Environment();
+        const auto environment = store_->Environment(id);
         snapshot.environment = environment.SnapshotEnvironment(snapshot.status);
         if (!snapshot.environment && snapshot.status.value == Models::TunnelStatus::active)
             snapshot.environment = InterfaceEnvironment(profile.ProfileName());
@@ -233,12 +233,12 @@ void Tunnel::RequireIdle() const {
 
 std::optional<std::string> Tunnel::SelectedProfileId(const VpnProfiles &native) const {
     if (!native.Profiles().contains(profile_name_)) return {};
-    return PersistentStore::SelectedProfileId(environment_prefix_);
+    return store_->SelectedProfileId();
 }
 
 void Tunnel::SelectProfile(VpnProfiles &native, const std::string &id) const {
     native.Save(profile_name_, server_uri_, visible_);
-    PersistentStore::SetSelectedProfileId(environment_prefix_, id);
+    store_->SetSelectedProfileId(id);
 }
 
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
@@ -308,7 +308,7 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
         VpnProfiles native(package_family_, deadline);
         DisconnectBeforeConnect(lock, native, profile.id);
         SelectProfile(native, profile.id);
-        const auto environment = PersistentStore(environment_prefix_, profile.id).Environment();
+        const auto environment = store_->Environment(profile.id);
         environment.RemoveEnvironmentValue(TunnelEnvironment::LastErrorCodeKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::ConnectionStatusKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::DataCountKey);
@@ -362,11 +362,11 @@ void Tunnel::Remove(const std::string &id) {
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
-        if (PersistentStore::SelectedProfileId(environment_prefix_) == id) {
+        if (store_->SelectedProfileId() == id) {
             native.Remove(profile_name_);
-            PersistentStore::SetSelectedProfileId(environment_prefix_, std::nullopt);
+            store_->SetSelectedProfileId(std::nullopt);
         }
-        PersistentStore(environment_prefix_, id).Clear();
+        store_->Clear(id);
     } catch (...) {
         const auto error = FromCurrentException();
         if (error.Code().value != Code::timeout) Publish(deadline);
@@ -379,7 +379,7 @@ std::optional<TunnelEnvironment> Tunnel::Environment(const std::string &id) cons
     std::lock_guard lock(notifications_->mutex);
     const VpnProfiles native(package_family_, NewDeadline());
     if (SelectedProfileId(native) != id) return {};
-    return PersistentStore(environment_prefix_, id).Environment();
+    return store_->Environment(id);
 } catch (...) {
     throw FromCurrentException();
 }
@@ -389,7 +389,7 @@ std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     const VpnProfiles native(package_family_, NewDeadline());
     std::map<std::string, TunnelEnvironment> result;
     if (const auto id = SelectedProfileId(native))
-        result.emplace(*id, PersistentStore(environment_prefix_, *id).Environment());
+        result.emplace(*id, store_->Environment(*id));
     return result;
 } catch (...) {
     throw FromCurrentException();

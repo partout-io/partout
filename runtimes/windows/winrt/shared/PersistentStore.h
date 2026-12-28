@@ -10,17 +10,18 @@
 namespace Partout::WinRT {
 class PersistentStore final {
 public:
-    PersistentStore(const std::string &prefix, const std::string &id);
+    explicit PersistentStore(std::string prefix);
 
-    static std::optional<std::string> SelectedProfileId(const std::string &prefix);
-    static void SetSelectedProfileId(const std::string &prefix, const std::optional<std::string> &id);
+    std::optional<std::string> SelectedProfileId() const;
+    void SetSelectedProfileId(const std::optional<std::string> &id) const;
 
-    TunnelEnvironment Environment() const;
-    void Clear() const noexcept;
-    bool SetEnvironmentValue(const char *key, const char *json) const noexcept;
-    std::optional<std::string> ReadEnvironmentValue(const std::string &key) const noexcept;
+    TunnelEnvironment Environment(const std::string &id) const;
+    void Clear(const std::string &id) const noexcept;
+    bool SetEnvironmentValue(const std::string &id, const char *key, const char *json) const noexcept;
 
 private:
-    std::string container_name_;
+    std::optional<std::string> ReadEnvironmentValue(const std::string &id, const std::string &key) const noexcept;
+
+    std::string prefix_;
 };
 }

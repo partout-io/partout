@@ -11,6 +11,7 @@
 #include <utility>
 
 namespace Partout::WinRT {
+class PersistentStore;
 class VpnProfiles;
 
 // Native connection waits release the mutex so polling and disconnection can proceed.
@@ -55,7 +56,7 @@ private:
     const std::wstring package_family_;
     const std::string profile_name_;
     const std::string server_uri_;
-    const std::string environment_prefix_;
+    const std::unique_ptr<PersistentStore> store_;
     const bool visible_;
     struct Notifications;
     const std::unique_ptr<Notifications> notifications_;
