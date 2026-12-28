@@ -5,14 +5,15 @@
 #pragma once
 #include <partout/frontend/BaseTunnel.h>
 #include <chrono>
-#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <utility>
 
 namespace Partout::WinRT {
-// Operations and snapshot delivery are serialized. WinRT completes connections asynchronously.
+class VpnProfiles;
+
+// Native connection waits release the mutex so polling and disconnection can proceed.
 class Tunnel final : public BaseTunnel {
 public:
     PARTOUT_RUNTIME_API Tunnel(
@@ -40,24 +41,21 @@ public:
 
 private:
     using Deadline = std::chrono::steady_clock::time_point;
-    enum class Action { edit, connect, disconnect };
-    template <typename Start> void Change(Start start, Action action = Action::edit);
+    void RequireIdle() const;
+    void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
+                                 const std::string &target);
     void Publish(Deadline deadline, bool initial = false);
-    std::optional<Observation> Read(Deadline deadline, bool initial);
+    void Publish(const VpnProfiles &profiles, bool initial = false);
+    void PublishTransition(const std::string &id, Models::TunnelStatus::eTunnelStatus status);
+    void Deliver(std::optional<Observation> update);
+    std::optional<Observation> Read(const VpnProfiles &profiles, bool initial);
 
     const std::wstring package_family_;
     const std::string profile_name_;
     const std::string server_uri_;
     const std::string environment_prefix_;
-    // Completion callbacks may outlive Tunnel. They only notify the poller.
-    struct Notifications final {
-        std::mutex mutex;
-        std::condition_variable wake;
-        unsigned pending_operations = 0;
-        std::optional<Deadline> refresh_at;
-        std::optional<PartoutError> failure;
-    };
-    const std::shared_ptr<Notifications> notifications_ = std::make_shared<Notifications>();
+    struct Notifications;
+    const std::unique_ptr<Notifications> notifications_;
     Handler handler_;
     std::optional<std::pair<std::string, int>> last_logged_status_;
     std::thread poller_;

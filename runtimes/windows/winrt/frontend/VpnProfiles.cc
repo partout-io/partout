@@ -15,18 +15,26 @@ VpnProfiles::VpnProfiles(const std::wstring &package_family,
                          std::chrono::steady_clock::time_point deadline)
     : deadline_(deadline), package_family_(package_family) {
     if (package_family_.empty()) throw PartoutError({Code::invalidValue});
+    Refresh();
+}
+
+void VpnProfiles::Refresh() {
     CheckDeadline();
     const auto entries = WaitForResult(agent_.GetProfilesAsync());
+    std::map<std::string, NativeProfile> owned;
+    std::vector<winrt::hstring> other_names;
     for (const auto &entry : entries) {
         const auto plugin = entry.try_as<NativeProfile>();
         if (plugin && plugin.VpnPluginPackageFamilyName() == package_family_) {
             if (auto id = Coder::DecodeId(plugin.CustomConfiguration())) {
-                if (!owned_.emplace(*id, plugin).second) throw PartoutError({Code::conflict});
+                if (!owned.emplace(*id, plugin).second) throw PartoutError({Code::conflict});
                 continue;
             }
         }
-        other_names_.push_back(entry.ProfileName());
+        other_names.push_back(entry.ProfileName());
     }
+    owned_.swap(owned);
+    other_names_.swap(other_names);
 }
 
 void VpnProfiles::CheckId(const std::string &id) {
@@ -78,6 +86,19 @@ void VpnProfiles::Save(const Entry &entry) {
     CheckDeadline();
     Wait(update ? agent_.UpdateProfileFromObjectAsync(target) : agent_.AddProfileFromObjectAsync(target));
     owned_.insert_or_assign(entry.id, target);
+}
+
+void VpnProfiles::UpdateId(const std::string &current, const std::string &id) {
+    CheckId(id);
+    if (current != id && owned_.contains(id)) throw PartoutError({Code::conflict});
+    const auto &profile = owned_.at(current);
+    CheckDeadline();
+    profile.CustomConfiguration(Coder::EncodeId(id));
+    Wait(agent_.UpdateProfileFromObjectAsync(profile));
+    if (current != id) {
+        owned_.emplace(id, profile);
+        owned_.erase(current);
+    }
 }
 
 VpnProfiles::Operation VpnProfiles::ConnectAsync(
