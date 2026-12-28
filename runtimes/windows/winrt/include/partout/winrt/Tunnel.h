@@ -6,15 +6,17 @@
 #include <partout/frontend/BaseTunnel.h>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 
 namespace Partout::WinRT {
-// Serialize calls as required by BaseTunnel. Polls deliver on a background thread.
+// Operations and snapshot delivery are serialized. WinRT completes connections asynchronously.
 class Tunnel final : public BaseTunnel {
 public:
     PARTOUT_RUNTIME_API Tunnel(
-        std::optional<std::wstring> package_family, std::string server_uri, std::string environment_prefix
+        std::optional<std::wstring> package_family, std::string profile_name,
+        std::string server_uri, std::string environment_prefix
     );
 
     PARTOUT_RUNTIME_API ~Tunnel() override;
@@ -37,16 +39,23 @@ public:
 
 private:
     using Deadline = std::chrono::steady_clock::time_point;
-    void Change(const std::function<void(Deadline)> &operation);
+    template <typename Start> void Change(Start start);
     void Publish(Deadline deadline, bool initial = false);
     Observation Read(Deadline deadline) const;
 
     const std::wstring package_family_;
+    const std::string profile_name_;
     const std::string server_uri_;
     const std::string environment_prefix_;
-    mutable std::mutex mutex_;
+    // Completion callbacks may outlive Tunnel. They only notify the poller.
+    struct Notifications final {
+        std::mutex mutex;
+        std::condition_variable wake;
+        bool refresh = false;
+        std::optional<PartoutError> failure;
+    };
+    const std::shared_ptr<Notifications> notifications_ = std::make_shared<Notifications>();
     Handler handler_;
-    std::condition_variable wake_;
     std::thread poller_;
 };
 }
