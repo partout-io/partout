@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 namespace Partout::WinRT {
 // Operations and snapshot delivery are serialized. WinRT completes connections asynchronously.
@@ -41,7 +42,7 @@ private:
     using Deadline = std::chrono::steady_clock::time_point;
     template <typename Start> void Change(Start start, std::chrono::milliseconds delay = {});
     void Publish(Deadline deadline, bool initial = false);
-    std::optional<Observation> Read(Deadline deadline, bool initial) const;
+    std::optional<Observation> Read(Deadline deadline, bool initial);
 
     const std::wstring package_family_;
     const std::string profile_name_;
@@ -56,6 +57,7 @@ private:
     };
     const std::shared_ptr<Notifications> notifications_ = std::make_shared<Notifications>();
     Handler handler_;
+    std::optional<std::pair<std::string, int>> last_logged_status_;
     std::thread poller_;
 };
 }

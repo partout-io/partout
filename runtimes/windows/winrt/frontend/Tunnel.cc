@@ -94,6 +94,7 @@ void Tunnel::Subscribe(Handler handler) try {
     if (!handler) return;
     std::lock_guard lock(notifications_->mutex);
     handler_ = std::move(handler);
+    last_logged_status_.reset();
     Publish(NewDeadline(), true);
     poller_ = std::thread([this] {
         std::unique_lock lock(notifications_->mutex);
@@ -142,11 +143,14 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
     handler_(std::move(update));
 }
 
-std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool initial) const {
+std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool initial) {
     const VpnProfiles profiles(package_family_, deadline);
     Observation update;
     const auto current = ProfileId(profiles, profile_name_);
-    if (!current) return update;
+    if (!current) {
+        last_logged_status_.reset();
+        return update;
+    }
     const auto &id = *current;
     const auto &profile = profiles.Profiles().at(id);
     try {
@@ -163,7 +167,11 @@ std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool init
             }
             throw;
         }
-        Log::AppendDebug("Tunnel: profile %s status %d", Log::Sensitive(id.c_str()), static_cast<int>(status));
+        const auto value = static_cast<int>(status);
+        if (!last_logged_status_ || last_logged_status_->first != id || last_logged_status_->second != value) {
+            Log::AppendDebug("Tunnel: profile %s status %d", Log::Sensitive(id.c_str()), value);
+            last_logged_status_.emplace(id, value);
+        }
         snapshot.status.value = DecodeStatus(status);
         snapshot.isEnabled = status == Status::Connecting || status == Status::Connected;
         const auto environment = PersistentStore(environment_prefix_, id).Environment();
