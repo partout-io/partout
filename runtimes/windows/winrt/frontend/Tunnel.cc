@@ -192,13 +192,15 @@ std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool init
             }
             throw;
         }
+        snapshot.isEnabled = status == Status::Connecting || status == Status::Connected;
+        // WinRT can still report the previous state after accepting a disconnect.
+        if (snapshot.isEnabled && notifications_->Disconnecting()) return std::nullopt;
         const auto value = static_cast<int>(status);
         if (!last_logged_status_ || last_logged_status_->first != id || last_logged_status_->second != value) {
             Log::AppendDebug("Tunnel: profile %s status %d", Log::Sensitive(id.c_str()), value);
             last_logged_status_.emplace(id, value);
         }
         snapshot.status.value = DecodeStatus(status);
-        snapshot.isEnabled = status == Status::Connecting || status == Status::Connected;
         const auto environment = PersistentStore(environment_prefix_, id).Environment();
         snapshot.environment = environment.SnapshotEnvironment(snapshot.status);
         if (!snapshot.environment && snapshot.status.value == Models::TunnelStatus::active)
@@ -217,11 +219,11 @@ void Tunnel::RequireIdle() const {
 }
 
 // Register after unlocking: WinRT may invoke Completed inline.
-void Tunnel::ObserveCompletion(const auto &operation) try {
-    operation.Completed([notifications = notifications_](const auto &result, auto status) {
+void Tunnel::ObserveCompletion(const auto &operation, unsigned &pending) try {
+    operation.Completed([notifications = notifications_, &pending](const auto &result, auto status) {
         Log::AppendDebug("Tunnel: VPN operation completed (%d)", static_cast<int>(status));
         std::lock_guard lock(notifications->mutex);
-        --notifications->pending_operations;
+        --pending;
         try {
             if (status != winrt::Windows::Foundation::AsyncStatus::Canceled) CheckResult(result.GetResults());
         } catch (...) {
@@ -232,7 +234,7 @@ void Tunnel::ObserveCompletion(const auto &operation) try {
     });
 } catch (...) {
     std::lock_guard lock(notifications_->mutex);
-    --notifications_->pending_operations;
+    --pending;
     notifications_->refresh_at = std::chrono::steady_clock::now();
     notifications_->wake.notify_all();
     throw FromCurrentException();
@@ -314,10 +316,10 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
             Publish(deadline);
             return;
         }
-        ++notifications_->pending_operations;
+        ++notifications_->pending_connects;
         PublishTransition(profile.id, Models::TunnelStatus::activating);
         lock.unlock();
-        ObserveCompletion(operation);
+        ObserveCompletion(operation, notifications_->pending_connects);
     } catch (...) {
         if (!lock.owns_lock()) throw;
         const auto error = FromCurrentException();
@@ -343,10 +345,10 @@ void Tunnel::Disconnect(const std::string &id) {
             Publish(deadline);
             return;
         }
-        ++notifications_->pending_operations;
+        ++notifications_->pending_disconnects;
         PublishTransition(id, Models::TunnelStatus::deactivating);
         lock.unlock();
-        ObserveCompletion(operation);
+        ObserveCompletion(operation, notifications_->pending_disconnects);
     } catch (...) {
         if (!lock.owns_lock()) throw;
         const auto error = FromCurrentException();

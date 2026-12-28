@@ -43,7 +43,7 @@ public:
 private:
     using Deadline = std::chrono::steady_clock::time_point;
     void RequireIdle() const;
-    void ObserveCompletion(const auto &operation);
+    void ObserveCompletion(const auto &operation, unsigned &pending);
     void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
                                  const std::string &target, Deadline deadline);
     void Publish(Deadline deadline, bool initial = false);
@@ -59,9 +59,11 @@ private:
     struct Notifications final {
         std::mutex mutex;
         std::condition_variable wake;
-        unsigned pending_operations = 0;
+        unsigned pending_connects = 0;
+        unsigned pending_disconnects = 0;
         bool switching = false;
-        bool Busy() const { return switching || pending_operations != 0; }
+        bool Disconnecting() const { return switching || pending_disconnects != 0; }
+        bool Busy() const { return Disconnecting() || pending_connects != 0; }
         std::optional<Deadline> refresh_at;
         std::optional<PartoutError> failure;
     };
