@@ -23,6 +23,7 @@ public:
     static void Validate(const std::string &id) {
         CheckId(id);
     }
+
     static void Validate(const Models::TaggedProfile &candidate,
                          const std::vector<Models::TaggedProfile> &profiles = {});
 
@@ -31,7 +32,7 @@ public:
     winrt::hstring Name(const std::string &id) const;
     Models::TunnelStatus::eTunnelStatus ConnectionStatus(const std::string &id) const;
 
-    void Save(const Models::TaggedProfile &profile, const std::string &uri);
+    void Save(const Models::TaggedProfile &profile, const std::string &uri, bool visible = false);
     void Connect(const Models::TaggedProfile &profile, const std::string &uri,
                  const std::optional<TunnelCredentials> &credentials);
     void Disconnect(const std::string &id);

@@ -72,7 +72,7 @@ Models::TunnelStatus::eTunnelStatus VpnProfiles::ConnectionStatus(const std::str
     return DecodeVpnStatus(owned_.at(id).ConnectionStatus());
 }
 
-void VpnProfiles::Save(const Models::TaggedProfile &profile, const std::string &uri) {
+void VpnProfiles::Save(const Models::TaggedProfile &profile, const std::string &uri, bool visible) {
     const auto name = winrt::to_hstring(profile.name);
     for (const auto &other : other_names_) {
         if (SameName(name, other)) throw PartoutError({Code::conflict});
@@ -90,7 +90,7 @@ void VpnProfiles::Save(const Models::TaggedProfile &profile, const std::string &
     target.VpnPluginPackageFamilyName(package_family_);
     target.CustomConfiguration(Coder::EncodeId(profile.id));
     target.RememberCredentials(false);
-    target.RequireVpnClientAppUI(false);
+    target.RequireVpnClientAppUI(visible);
     target.ServerUris().Clear();
     target.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(uri)));
     WaitAndCheck([&] {
