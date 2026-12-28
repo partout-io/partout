@@ -9,6 +9,10 @@
 #include <winrt/Windows.Storage.h>
 
 namespace {
+auto SelectionKey(const std::string &prefix) {
+    return winrt::to_hstring(prefix + ".selectedProfileId");
+}
+
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
@@ -18,6 +22,19 @@ namespace Partout::WinRT {
 PersistentStore::PersistentStore(const std::string &prefix, const std::string &id) {
     if (prefix.empty() || id.empty()) return;
     container_name_ = prefix + "." + id;
+}
+
+std::optional<std::string> PersistentStore::SelectedProfileId(const std::string &prefix) {
+    const auto value = LocalSettings().Values().TryLookup(SelectionKey(prefix));
+    if (!value) return {};
+    return winrt::to_string(winrt::unbox_value<winrt::hstring>(value));
+}
+
+void PersistentStore::SetSelectedProfileId(const std::string &prefix, const std::optional<std::string> &id) {
+    const auto values = LocalSettings().Values();
+    const auto key = SelectionKey(prefix);
+    if (id) values.Insert(key, winrt::box_value(winrt::to_hstring(*id)));
+    else if (values.HasKey(key)) values.Remove(key);
 }
 
 std::optional<std::string> PersistentStore::ReadEnvironmentValue(const std::string &key) const noexcept {

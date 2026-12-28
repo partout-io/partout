@@ -50,30 +50,8 @@ Models::TunnelStatus::eTunnelStatus DecodeStatus(Status status) {
     }
 }
 
-VpnProfiles::Entry ToEntry(const Profile &profile, const std::string &server_uri) {
-    return {.id = profile.id, .name = profile.name, .uri = server_uri};
-}
-
-std::optional<std::string> ProfileId(const VpnProfiles &native, const std::string &name) {
-    const auto expected = winrt::to_hstring(name);
-    for (const auto &[id, profile] : native.Profiles()) {
-        if (profile.ProfileName() == expected) return id;
-    }
-    return {};
-}
-
-std::optional<std::string> DisconnectedProfileId(const VpnProfiles &native, const std::string &name) {
-    const auto id = ProfileId(native, name);
-    if (id && native.Profiles().at(*id).ConnectionStatus() != Status::Disconnected)
-        throw PartoutError({Code::invalidValue});
-    return id;
-}
-
-void SaveProfile(VpnProfiles &native, const VpnProfiles::Entry &entry,
-                 const std::optional<std::string> &current, bool visible) {
-    if (current) return native.UpdateId(*current, entry.id, visible);
-    if (native.Profiles().contains(entry.id)) throw PartoutError({Code::conflict});
-    native.Save(entry, visible);
+VpnProfiles::Entry ToEntry(const Profile &profile) {
+    return {.id = profile.id, .name = profile.name};
 }
 } // namespace
 
@@ -205,13 +183,13 @@ void Tunnel::Deliver(std::optional<Observation> update) {
 
 std::optional<BaseTunnel::Observation> Tunnel::Read(const VpnProfiles &profiles, bool initial) {
     Observation update;
-    const auto current = ProfileId(profiles, profile_name_);
+    const auto current = SelectedProfileId(profiles);
     if (!current) {
         last_logged_status_.reset();
         return update;
     }
     const auto &id = *current;
-    const auto &profile = profiles.Profiles().at(id);
+    const auto &profile = profiles.Profiles().at(profile_name_);
     try {
         Models::TunnelSnapshot snapshot{};
         snapshot.id = id;
@@ -252,12 +230,22 @@ void Tunnel::RequireIdle() const {
     if (notifications_->Busy()) throw PartoutError({Code::invalidValue});
 }
 
+std::optional<std::string> Tunnel::SelectedProfileId(const VpnProfiles &native) const {
+    if (!native.Profiles().contains(profile_name_)) return {};
+    return PersistentStore::SelectedProfileId(environment_prefix_);
+}
+
+void Tunnel::SelectProfile(VpnProfiles &native, const std::string &id) const {
+    native.Save(profile_name_, server_uri_, visible_);
+    PersistentStore::SetSelectedProfileId(environment_prefix_, id);
+}
+
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
     std::lock_guard lock(notifications_->mutex);
     std::vector<VpnProfiles::Entry> entries;
     entries.reserve(profiles.size());
-    for (const auto &profile : profiles) entries.push_back(ToEntry(profile, server_uri_));
-    VpnProfiles::Validate(ToEntry(candidate, server_uri_), entries);
+    for (const auto &profile : profiles) entries.push_back(ToEntry(profile));
+    VpnProfiles::Validate(ToEntry(candidate), entries);
 } catch (...) {
     throw FromCurrentException();
 }
@@ -265,14 +253,13 @@ void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &prof
 void Tunnel::Prepare(const std::vector<Profile> &) {}
 
 void Tunnel::Save(const Profile &profile) {
-    VpnProfiles::Validate(ToEntry(profile, server_uri_));
-    const VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
+    VpnProfiles::Validate(ToEntry(profile));
     std::lock_guard lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
-        SaveProfile(native, entry, DisconnectedProfileId(native, profile_name_), visible_);
+        SelectProfile(native, profile.id);
     } catch (...) {
         const auto error = FromCurrentException();
         if (error.Code().value != Code::timeout) Publish(deadline);
@@ -283,12 +270,11 @@ void Tunnel::Save(const Profile &profile) {
 
 void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
                                      const std::string &target) {
-    const auto current = ProfileId(native, profile_name_);
+    const auto current = SelectedProfileId(native);
     if (!current || *current == target) return;
-    if (native.Profiles().contains(target)) throw PartoutError({Code::conflict});
-    if (native.Profiles().at(*current).ConnectionStatus() == Status::Disconnected) return;
+    if (native.Profiles().at(profile_name_).ConnectionStatus() == Status::Disconnected) return;
 
-    const auto disconnect = native.DisconnectAsync(*current);
+    const auto disconnect = native.DisconnectAsync(profile_name_);
     if (!disconnect) return;
     notifications_->switching = true;
     PublishTransition(*current, Models::TunnelStatus::deactivating);
@@ -297,7 +283,7 @@ void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProf
         native.Wait(disconnect);
         lock.lock();
         native.Refresh();
-        // Publish the old profile's final status before replacing its ID.
+        // Publish the old profile's final status before changing the selection.
         Publish(native);
     } catch (...) {
         if (!lock.owns_lock()) lock.lock();
@@ -309,23 +295,20 @@ void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProf
 }
 
 void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> credentials) {
-    VpnProfiles::Validate(ToEntry(profile, server_uri_));
+    VpnProfiles::Validate(ToEntry(profile));
     std::unique_lock lock(notifications_->mutex);
     const auto deadline = NewDeadline();
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
         DisconnectBeforeConnect(lock, native, profile.id);
-        const auto current = DisconnectedProfileId(native, profile_name_);
-        const VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
-        if (current != profile.id || native.Profiles().at(profile.id).RequireVpnClientAppUI() != visible_)
-            SaveProfile(native, entry, current, visible_);
+        SelectProfile(native, profile.id);
         const auto environment = PersistentStore(environment_prefix_, profile.id).Environment();
         environment.RemoveEnvironmentValue(TunnelEnvironment::LastErrorCodeKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::ConnectionStatusKey);
         environment.RemoveEnvironmentValue(TunnelEnvironment::DataCountKey);
         Log::AppendDebug("Tunnel: connecting %s", Log::Sensitive(profile.id.c_str()));
-        const auto operation = native.ConnectAsync(entry, credentials, visible_);
+        const auto operation = native.ConnectAsync(profile_name_, credentials);
         if (!operation) {
             Publish(deadline);
             return;
@@ -349,9 +332,9 @@ void Tunnel::Disconnect(const std::string &id) {
     try {
         VpnProfiles native(package_family_, deadline);
         VpnProfiles::Operation operation{nullptr};
-        if (ProfileId(native, profile_name_) == id) {
+        if (SelectedProfileId(native) == id) {
             Log::AppendDebug("Tunnel: disconnecting %s", Log::Sensitive(id.c_str()));
-            operation = native.DisconnectAsync(id);
+            operation = native.DisconnectAsync(profile_name_);
         }
         if (!operation) {
             Publish(deadline);
@@ -374,7 +357,10 @@ void Tunnel::Remove(const std::string &id) {
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
-        if (ProfileId(native, profile_name_) == id) native.Remove(id);
+        if (PersistentStore::SelectedProfileId(environment_prefix_) == id) {
+            native.Remove(profile_name_);
+            PersistentStore::SetSelectedProfileId(environment_prefix_, std::nullopt);
+        }
         PersistentStore(environment_prefix_, id).Clear();
     } catch (...) {
         const auto error = FromCurrentException();
@@ -387,7 +373,7 @@ void Tunnel::Remove(const std::string &id) {
 std::optional<TunnelEnvironment> Tunnel::Environment(const std::string &id) const try {
     std::lock_guard lock(notifications_->mutex);
     const VpnProfiles native(package_family_, NewDeadline());
-    if (ProfileId(native, profile_name_) != id) return {};
+    if (SelectedProfileId(native) != id) return {};
     return PersistentStore(environment_prefix_, id).Environment();
 } catch (...) {
     throw FromCurrentException();
@@ -397,7 +383,7 @@ std::map<std::string, TunnelEnvironment> Tunnel::AllEnvironments() const try {
     std::lock_guard lock(notifications_->mutex);
     const VpnProfiles native(package_family_, NewDeadline());
     std::map<std::string, TunnelEnvironment> result;
-    if (const auto id = ProfileId(native, profile_name_))
+    if (const auto id = SelectedProfileId(native))
         result.emplace(*id, PersistentStore(environment_prefix_, *id).Environment());
     return result;
 } catch (...) {

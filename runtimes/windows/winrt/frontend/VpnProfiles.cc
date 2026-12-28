@@ -26,10 +26,9 @@ void VpnProfiles::Refresh() {
     for (const auto &entry : entries) {
         const auto plugin = entry.try_as<NativeProfile>();
         if (plugin && plugin.VpnPluginPackageFamilyName() == package_family_) {
-            if (auto id = Coder::DecodeId(plugin.CustomConfiguration())) {
-                if (!owned.emplace(*id, plugin).second) throw PartoutError({Code::conflict});
-                continue;
-            }
+            if (!owned.emplace(winrt::to_string(plugin.ProfileName()), plugin).second)
+                throw PartoutError({Code::conflict});
+            continue;
         }
         other_names.push_back(entry.ProfileName());
     }
@@ -58,55 +57,40 @@ void VpnProfiles::Validate(const Entry &candidate, const std::vector<Entry> &ent
     }
 }
 
-void VpnProfiles::Save(const Entry &entry, bool visible) {
-    CheckEntry(entry);
-    const auto name = winrt::to_hstring(entry.name);
-    for (const auto &other : other_names_) {
-        if (SameName(name, other)) throw PartoutError({Code::conflict});
+void VpnProfiles::Save(const std::string &name, const std::string &uri, bool visible) {
+    const auto existing = owned_.find(name);
+    if (existing != owned_.end()) {
+        const auto &profile = existing->second;
+        if (profile.ConnectionStatus() != Status::Disconnected) throw PartoutError({Code::invalidValue});
+        if (profile.RequireVpnClientAppUI() == visible) return;
+        CheckDeadline();
+        profile.RequireVpnClientAppUI(visible);
+        Wait(agent_.UpdateProfileFromObjectAsync(profile));
+        return;
     }
-    for (const auto &[id, other] : owned_) {
-        if (id != entry.id && SameName(name, other.ProfileName()))
-            throw PartoutError({Code::conflict});
-    }
-    const auto old = owned_.find(entry.id);
-    if (old != owned_.end() && old->second.ConnectionStatus() != Status::Disconnected)
-        throw PartoutError({Code::invalidValue});
-    const bool update = old != owned_.end() && SameName(name, old->second.ProfileName());
-    const auto target = update ? old->second : NativeProfile{};
-    target.ProfileName(name);
-    target.VpnPluginPackageFamilyName(package_family_);
-    target.CustomConfiguration(Coder::EncodeId(entry.id));
-    target.RequireVpnClientAppUI(visible);
-    target.RememberCredentials(false);
-    const winrt::Windows::Foundation::Uri uri(winrt::to_hstring(entry.uri));
-    target.ServerUris().Clear();
-    target.ServerUris().Append(uri);
-    // Delete first so a failed rename cannot leave two registrations with the same ID.
-    if (!update && old != owned_.end()) Delete(old);
-    CheckDeadline();
-    Wait(update ? agent_.UpdateProfileFromObjectAsync(target) : agent_.AddProfileFromObjectAsync(target));
-    owned_.insert_or_assign(entry.id, target);
-}
 
-void VpnProfiles::UpdateId(const std::string &current, const std::string &id, bool visible) {
-    CheckId(id);
-    if (current != id && owned_.contains(id)) throw PartoutError({Code::conflict});
-    const auto &profile = owned_.at(current);
-    CheckDeadline();
-    profile.CustomConfiguration(Coder::EncodeId(id));
-    profile.RequireVpnClientAppUI(visible);
-    Wait(agent_.UpdateProfileFromObjectAsync(profile));
-    if (current != id) {
-        owned_.emplace(id, profile);
-        owned_.erase(current);
+    const auto native_name = winrt::to_hstring(name);
+    for (const auto &other : other_names_) {
+        if (SameName(native_name, other)) throw PartoutError({Code::conflict});
     }
+    for (const auto &[_, other] : owned_) {
+        if (SameName(native_name, other.ProfileName())) throw PartoutError({Code::conflict});
+    }
+    const NativeProfile profile;
+    profile.ProfileName(native_name);
+    profile.VpnPluginPackageFamilyName(package_family_);
+    profile.RequireVpnClientAppUI(visible);
+    profile.RememberCredentials(false);
+    profile.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(uri)));
+    CheckDeadline();
+    Wait(agent_.AddProfileFromObjectAsync(profile));
+    owned_.emplace(name, profile);
 }
 
 VpnProfiles::Operation VpnProfiles::ConnectAsync(
-    const Entry &entry, const std::optional<TunnelCredentials> &credentials, bool visible
+    const std::string &name, const std::optional<TunnelCredentials> &credentials
 ) {
-    if (!owned_.contains(entry.id)) Save(entry, visible);
-    const auto &profile = owned_.at(entry.id);
+    const auto &profile = owned_.at(name);
     CheckDeadline();
     if (!credentials) return agent_.ConnectProfileAsync(profile);
     const winrt::Windows::Security::Credentials::PasswordCredential cred(
@@ -115,21 +99,17 @@ VpnProfiles::Operation VpnProfiles::ConnectAsync(
     return agent_.ConnectProfileWithPasswordCredentialAsync(profile, cred);
 }
 
-VpnProfiles::Operation VpnProfiles::DisconnectAsync(const std::string &id) {
-    const auto it = owned_.find(id);
+VpnProfiles::Operation VpnProfiles::DisconnectAsync(const std::string &name) {
+    const auto it = owned_.find(name);
     if (it == owned_.end()) return nullptr;
     CheckDeadline();
     return agent_.DisconnectProfileAsync(it->second);
 }
 
-void VpnProfiles::Remove(const std::string &id) {
-    const auto it = owned_.find(id);
+void VpnProfiles::Remove(const std::string &name) {
+    const auto it = owned_.find(name);
     if (it == owned_.end()) return;
-    if (it->second.ConnectionStatus() != Status::Disconnected) Wait(DisconnectAsync(id));
-    Delete(it);
-}
-
-void VpnProfiles::Delete(std::map<std::string, NativeProfile>::const_iterator it) {
+    if (it->second.ConnectionStatus() != Status::Disconnected) Wait(DisconnectAsync(name));
     CheckDeadline();
     Wait(agent_.DeleteProfileAsync(it->second));
     owned_.erase(it);

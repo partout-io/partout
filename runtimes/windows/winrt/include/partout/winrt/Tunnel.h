@@ -42,6 +42,8 @@ public:
 private:
     using Deadline = std::chrono::steady_clock::time_point;
     void RequireIdle() const;
+    std::optional<std::string> SelectedProfileId(const VpnProfiles &native) const;
+    void SelectProfile(VpnProfiles &native, const std::string &id) const;
     void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
                                  const std::string &target);
     void Publish(Deadline deadline, bool initial = false);

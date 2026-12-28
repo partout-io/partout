@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include <partout/winrt/Tunnel.h>
-#include "shared/Helpers.h"
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -113,24 +112,6 @@ void TestTunnelValidation() {
     ExpectError({Code::invalidField}, [&] { tunnel.Remove("  "); });
     ExpectError({Code::invalidField}, [&] { tunnel.Disconnect(""); });
 }
-
-void TestProfileCoder() {
-    using Partout::WinRT::Coder::DecodeId;
-    const std::string id = "a&b<\"c\">";
-    assert(DecodeId(Partout::WinRT::Coder::EncodeId(id)) == id);
-    assert(DecodeId(L"<PartoutProfile id='stable-id'/>").value() == "stable-id");
-    assert(DecodeId(
-        L"<PartoutProfile id='a&amp;b'><Metadata id='ignored'/>text</PartoutProfile>"
-    ).value() == "a&b");
-    assert(!DecodeId(L"malformed"));
-    assert(!DecodeId(L"<PartoutProfile/>"));
-    assert(!DecodeId(L"<PartoutProfile id=''/>"));
-    assert(!DecodeId(L"<PartoutProfile id='   '/>"));
-    assert(!DecodeId(L"<PartoutProfile id='broken>"));
-    assert(!DecodeId(L"<Other id='x'/>"));
-    assert(!DecodeId(L"<PartoutProfile><Metadata id='x'/></PartoutProfile>"));
-    assert(!DecodeId(L"<!DOCTYPE x><PartoutProfile id='x'/>"));
-}
 }
 
 int main() {
@@ -139,5 +120,4 @@ int main() {
     TestSubscription();
     TestPolling();
     TestTunnelValidation();
-    TestProfileCoder();
 }

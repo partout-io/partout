@@ -12,6 +12,9 @@ class PersistentStore final {
 public:
     PersistentStore(const std::string &prefix, const std::string &id);
 
+    static std::optional<std::string> SelectedProfileId(const std::string &prefix);
+    static void SetSelectedProfileId(const std::string &prefix, const std::optional<std::string> &id);
+
     TunnelEnvironment Environment() const;
     void Clear() const noexcept;
     bool SetEnvironmentValue(const char *key, const char *json) const noexcept;
