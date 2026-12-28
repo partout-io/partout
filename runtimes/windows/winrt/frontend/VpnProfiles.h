@@ -4,8 +4,8 @@
 
 #pragma once
 #include "../shared/Helpers.h"
-#include <partout/models/TunnelStatus.h>
 #include <partout/shared/TunnelCredentials.h>
+#include <winrt/Windows.Networking.Vpn.h>
 #include <chrono>
 #include <map>
 #include <optional>
@@ -14,9 +14,12 @@
 
 namespace Partout::WinRT {
 // Construct, use, and destroy each instance on the same thread.
-// Native objects live only for the duration of a call in the caller's apartment.
+// Async operations may outlive the instance.
 class VpnProfiles final {
 public:
+    using NativeProfile = winrt::Windows::Networking::Vpn::VpnPlugInProfile;
+    using Operation = winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Networking::Vpn::VpnManagementErrorStatus>;
+
     struct Entry final {
         std::string id;
         std::string name;
@@ -32,27 +35,22 @@ public:
 
     static void Validate(const Entry &candidate, const std::vector<Entry> &entries = {});
 
-    std::vector<std::string> Ids() const;
-    bool Contains(const std::string &id) const;
-    winrt::hstring Name(const std::string &id) const;
-    Models::TunnelStatus::eTunnelStatus ConnectionStatus(const std::string &id) const;
+    const std::map<std::string, NativeProfile> &Profiles() const { return owned_; }
 
+    // A null operation means no change was necessary.
+    void Wait(const Operation &operation) const;
     void Save(const Entry &entry);
-    void Connect(const Entry &entry, const std::optional<TunnelCredentials> &credentials);
-    void Disconnect(const std::string &id);
+    Operation ConnectAsync(const Entry &entry, const std::optional<TunnelCredentials> &credentials);
+    Operation DisconnectAsync(const std::string &id);
     void Remove(const std::string &id);
 
 private:
-    using NativeProfile = winrt::Windows::Networking::Vpn::VpnPlugInProfile;
-
     static void CheckId(const std::string &id);
     static void CheckEntry(const Entry &entry);
     static bool SameName(const winrt::hstring &lhs, const winrt::hstring &rhs);
-    void Disconnect(const NativeProfile &profile);
-    void Delete(const NativeProfile &profile);
-
-    template <typename Start> auto Wait(Start start) const -> decltype(start().GetResults());
-    template <typename Start> void WaitAndCheck(Start start) const;
+    void Delete(std::map<std::string, NativeProfile>::const_iterator it);
+    void CheckDeadline() const;
+    template <typename Async> auto WaitForResult(const Async &operation) const -> decltype(operation.GetResults());
 
     const std::chrono::steady_clock::time_point deadline_;
     Apartment apartment_;

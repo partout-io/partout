@@ -6,7 +6,6 @@
 #include <netioapi.h>
 #include <roapi.h>
 #include <limits>
-#include <partout/shared/PartoutError.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.h>
 
@@ -50,18 +49,6 @@ std::optional<Partout::Models::TunnelSnapshotEnvironment> InterfaceEnvironment(c
     result.dataCount.sent = static_cast<int64_t>(row.OutOctets);
     result.dataCount.received = static_cast<int64_t>(row.InOctets);
     return result;
-}
-
-Models::TunnelStatus::eTunnelStatus DecodeVpnStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status) {
-    using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
-    using Value = Models::TunnelStatus;
-    switch (status) {
-        case Status::Disconnected: return Value::inactive;
-        case Status::Disconnecting: return Value::deactivating;
-        case Status::Connecting: return Value::activating;
-        case Status::Connected: return Value::active;
-        default: throw PartoutError({Models::PartoutErrorCode::decoding});
-    }
 }
 
 namespace Coder {

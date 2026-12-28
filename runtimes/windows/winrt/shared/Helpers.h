@@ -3,10 +3,9 @@
 
 #pragma once
 #include <partout/models/TunnelSnapshotEnvironment.h>
-#include <partout/models/TunnelStatus.h>
 #include <optional>
 #include <string>
-#include <winrt/Windows.Networking.Vpn.h>
+#include <winrt/base.h>
 
 namespace Partout::WinRT {
 class Apartment final {
@@ -22,8 +21,6 @@ private:
 };
 
 std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name);
-
-Models::TunnelStatus::eTunnelStatus DecodeVpnStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status);
 
 namespace Coder {
 winrt::hstring EncodeId(const std::string &id);
