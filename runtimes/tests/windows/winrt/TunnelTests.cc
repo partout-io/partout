@@ -29,7 +29,7 @@ void ExpectError(Code code, const std::function<void()> &operation) {
 // The STA deliberately prevents access to Windows VPN management. No test
 // creates or modifies a real registration.
 void TestSubscription() {
-    Partout::WinRT::Tunnel backend(L"TestPackage_family", "Test VPN", "https://localhost", "tests");
+    Partout::WinRT::Tunnel backend(L"TestPackage_family", "Test VPN", "https://localhost", "tests", true);
     Partout::BaseTunnel &tunnel = backend;
     const auto caller = std::this_thread::get_id();
     unsigned deliveries = 0;

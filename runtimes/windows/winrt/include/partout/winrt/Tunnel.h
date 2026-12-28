@@ -18,7 +18,7 @@ class Tunnel final : public BaseTunnel {
 public:
     PARTOUT_RUNTIME_API Tunnel(
         std::optional<std::wstring> package_family, std::string profile_name,
-        std::string server_uri, std::string environment_prefix
+        std::string server_uri, std::string environment_prefix, bool visible = false
     );
 
     PARTOUT_RUNTIME_API ~Tunnel() override;
@@ -54,6 +54,7 @@ private:
     const std::string profile_name_;
     const std::string server_uri_;
     const std::string environment_prefix_;
+    const bool visible_;
     struct Notifications;
     const std::unique_ptr<Notifications> notifications_;
     Handler handler_;

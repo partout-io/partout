@@ -58,7 +58,7 @@ void VpnProfiles::Validate(const Entry &candidate, const std::vector<Entry> &ent
     }
 }
 
-void VpnProfiles::Save(const Entry &entry) {
+void VpnProfiles::Save(const Entry &entry, bool visible) {
     CheckEntry(entry);
     const auto name = winrt::to_hstring(entry.name);
     for (const auto &other : other_names_) {
@@ -76,8 +76,8 @@ void VpnProfiles::Save(const Entry &entry) {
     target.ProfileName(name);
     target.VpnPluginPackageFamilyName(package_family_);
     target.CustomConfiguration(Coder::EncodeId(entry.id));
+    target.RequireVpnClientAppUI(visible);
     target.RememberCredentials(false);
-    target.RequireVpnClientAppUI(entry.visible);
     const winrt::Windows::Foundation::Uri uri(winrt::to_hstring(entry.uri));
     target.ServerUris().Clear();
     target.ServerUris().Append(uri);
@@ -88,12 +88,13 @@ void VpnProfiles::Save(const Entry &entry) {
     owned_.insert_or_assign(entry.id, target);
 }
 
-void VpnProfiles::UpdateId(const std::string &current, const std::string &id) {
+void VpnProfiles::UpdateId(const std::string &current, const std::string &id, bool visible) {
     CheckId(id);
     if (current != id && owned_.contains(id)) throw PartoutError({Code::conflict});
     const auto &profile = owned_.at(current);
     CheckDeadline();
     profile.CustomConfiguration(Coder::EncodeId(id));
+    profile.RequireVpnClientAppUI(visible);
     Wait(agent_.UpdateProfileFromObjectAsync(profile));
     if (current != id) {
         owned_.emplace(id, profile);
@@ -102,9 +103,9 @@ void VpnProfiles::UpdateId(const std::string &current, const std::string &id) {
 }
 
 VpnProfiles::Operation VpnProfiles::ConnectAsync(
-    const Entry &entry, const std::optional<TunnelCredentials> &credentials
+    const Entry &entry, const std::optional<TunnelCredentials> &credentials, bool visible
 ) {
-    if (!owned_.contains(entry.id)) Save(entry);
+    if (!owned_.contains(entry.id)) Save(entry, visible);
     const auto &profile = owned_.at(entry.id);
     CheckDeadline();
     if (!credentials) return agent_.ConnectProfileAsync(profile);

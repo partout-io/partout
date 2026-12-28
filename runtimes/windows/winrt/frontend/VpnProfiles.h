@@ -24,7 +24,6 @@ public:
         std::string id;
         std::string name;
         std::string uri;
-        bool visible = false;
     };
 
     VpnProfiles(const std::wstring &package_family, std::chrono::steady_clock::time_point deadline);
@@ -40,9 +39,9 @@ public:
 
     // A null operation means no change was necessary.
     void Wait(const Operation &operation) const;
-    void Save(const Entry &entry);
-    void UpdateId(const std::string &current, const std::string &id);
-    Operation ConnectAsync(const Entry &entry, const std::optional<TunnelCredentials> &credentials);
+    void Save(const Entry &entry, bool visible);
+    void UpdateId(const std::string &current, const std::string &id, bool visible);
+    Operation ConnectAsync(const Entry &entry, const std::optional<TunnelCredentials> &credentials, bool visible);
     Operation DisconnectAsync(const std::string &id);
     void Remove(const std::string &id);
 
