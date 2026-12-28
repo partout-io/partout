@@ -13,6 +13,7 @@ namespace Partout::WinRT {
 using winrt::Windows::ApplicationModel::Package;
 using Code = Models::PartoutErrorCode;
 using Profile = Models::TaggedProfile;
+using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
 
 Tunnel::Tunnel(
     std::optional<std::wstring> package_family, std::string server_uri, std::string environment_prefix
@@ -74,6 +75,17 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
     handler_(std::move(update));
 }
 
+Models::TunnelStatus::eTunnelStatus Tunnel::DecodeStatus(Status status) {
+    using Value = Models::TunnelStatus;
+    switch (status) {
+        case Status::Disconnected: return Value::inactive;
+        case Status::Disconnecting: return Value::deactivating;
+        case Status::Connecting: return Value::activating;
+        case Status::Connected: return Value::active;
+        default: throw PartoutError({Code::decoding});
+    }
+}
+
 BaseTunnel::Observation Tunnel::Read(Deadline deadline) const {
     const VpnProfiles profiles(package_family_, deadline);
     Observation update;
@@ -81,7 +93,7 @@ BaseTunnel::Observation Tunnel::Read(Deadline deadline) const {
         try {
             Models::TunnelSnapshot snapshot{};
             snapshot.id = id;
-            snapshot.status.value = profiles.ConnectionStatus(id);
+            snapshot.status.value = DecodeStatus(profiles.ConnectionStatus(id));
             snapshot.isEnabled = snapshot.status.value != Models::TunnelStatus::inactive;
             const auto environment = PersistentStore(environment_prefix_, id).Environment();
             snapshot.environment = environment.SnapshotEnvironment(snapshot.status);

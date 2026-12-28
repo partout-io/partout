@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <winrt/Windows.Networking.Vpn.h>
 
 namespace Partout::WinRT {
 // Serialize calls as required by BaseTunnel. Polls deliver on a background thread.
@@ -38,6 +39,9 @@ public:
 private:
     using Deadline = std::chrono::steady_clock::time_point;
     static Deadline NewDeadline();
+    static Models::TunnelStatus::eTunnelStatus DecodeStatus(
+        winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status
+    );
     auto ToEntry(const Models::TaggedProfile &profile) const;
     void Change(const std::function<void(Deadline)> &operation);
     void Publish(Deadline deadline, bool initial = false);
