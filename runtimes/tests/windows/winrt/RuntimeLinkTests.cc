@@ -11,7 +11,7 @@ int main() {
     constexpr char EnvironmentPrefix[] = "RuntimeLinkTests";
     // Construction does not alter VPN registrations.
     std::unique_ptr<Partout::BaseTunnel> tunnel = std::make_unique<Partout::WinRT::Tunnel>(
-        L"TestPackage_family", "https://localhost", EnvironmentPrefix
+        L"TestPackage_family", "Test VPN", "https://localhost", EnvironmentPrefix
     );
     const auto load_profile = [](const std::string &) {
         return Partout::Models::TaggedProfile{};

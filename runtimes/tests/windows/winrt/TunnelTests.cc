@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <type_traits>
 #include <cassert>
@@ -28,7 +29,7 @@ void ExpectError(Code code, const std::function<void()> &operation) {
 // The STA deliberately prevents access to Windows VPN management. No test
 // creates or modifies a real registration.
 void TestSubscription() {
-    Partout::WinRT::Tunnel backend(L"TestPackage_family", "https://localhost", "tests");
+    Partout::WinRT::Tunnel backend(L"TestPackage_family", "Test VPN", "https://localhost", "tests");
     Partout::BaseTunnel &tunnel = backend;
     const auto caller = std::this_thread::get_id();
     unsigned deliveries = 0;
@@ -54,18 +55,21 @@ void TestSubscription() {
     tunnel.Subscribe([&](auto) {
         if (std::this_thread::get_id() != caller) return;
         ++replacements;
+        throw std::runtime_error("subscriber failed");
     });
     assert(replacements == 1 && deliveries == 3);
+    ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
+    assert(replacements == 2);
     tunnel.Unsubscribe();
     ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
-    assert(replacements == 1 && deliveries == 3);
+    assert(replacements == 2 && deliveries == 3);
 }
 
 void TestPolling() {
     std::mutex mutex;
     std::condition_variable changed;
     unsigned deliveries = 0;
-    Partout::WinRT::Tunnel tunnel(L"TestPackage_family", "https://localhost", "tests");
+    Partout::WinRT::Tunnel tunnel(L"TestPackage_family", "Test VPN", "https://localhost", "tests");
     tunnel.Subscribe([&](auto) {
         std::lock_guard lock(mutex);
         ++deliveries;
@@ -82,13 +86,16 @@ void TestPolling() {
 }
 
 void TestTunnelValidation() {
+    ExpectError({Code::invalidValue}, [] {
+        Partout::WinRT::Tunnel tunnel(L"TestPackage_family", "", "https://localhost", "tests");
+    });
     Partout::Models::TaggedProfile profile{};
     profile.id = "a";
     profile.name = "Office";
     auto duplicate = profile;
     duplicate.id = "b";
     duplicate.name = "office";
-    Partout::WinRT::Tunnel tunnel(L"TestPackage_family", "https://localhost", "tests");
+    Partout::WinRT::Tunnel tunnel(L"TestPackage_family", "Test VPN", "https://localhost", "tests");
     ExpectError({Code::conflict}, [&] { tunnel.Validate(duplicate, {profile}); });
     auto renamed = profile;
     renamed.name = "OFFICE";
