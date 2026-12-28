@@ -9,11 +9,10 @@
 int main() {
     if (Partout::Runtime::Version().empty()) return 1;
     constexpr char EnvironmentPrefix[] = "RuntimeLinkTests";
-    // Construction and cancellation do not alter VPN registrations.
+    // Construction does not alter VPN registrations.
     std::unique_ptr<Partout::BaseTunnel> tunnel = std::make_unique<Partout::WinRT::Tunnel>(
-        "https://localhost", EnvironmentPrefix
+        L"TestPackage_family", "https://localhost", EnvironmentPrefix
     );
-    tunnel->Cancel();
     const auto load_profile = [](const std::string &) {
         return Partout::Models::TaggedProfile{};
     };

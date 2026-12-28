@@ -62,6 +62,7 @@ if(PP_BUILD_WINRT)
         runtimes/windows/winrt/backend/Tun.cc
         runtimes/windows/winrt/backend/VpnChannelRuntime.cc
         runtimes/windows/winrt/frontend/Tunnel.cc
+        runtimes/windows/winrt/frontend/VpnProfiles.cc
     )
     set(partout_platform_target partout-winrt-runtime)
     target_include_directories(partout-winrt-runtime PRIVATE "${partout_private_include}")

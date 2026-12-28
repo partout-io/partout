@@ -21,7 +21,6 @@ private:
     bool initialized_ = false;
 };
 
-winrt::hstring PackageFamily();
 std::optional<Models::TunnelSnapshotEnvironment> InterfaceEnvironment(const winrt::hstring &name);
 
 Models::TunnelStatus::eTunnelStatus DecodeVpnStatus(winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus status);
