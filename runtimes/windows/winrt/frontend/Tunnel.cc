@@ -76,7 +76,6 @@ void SaveProfile(VpnProfiles &native, const VpnProfiles::Entry &entry, const std
 }
 } // namespace
 
-// Completion callbacks may outlive Tunnel. They only notify the poller.
 struct Tunnel::Notifications final {
     std::mutex mutex;
     std::condition_variable wake;
@@ -87,6 +86,22 @@ struct Tunnel::Notifications final {
     bool Busy() const { return Disconnecting() || pending_connects != 0; }
     std::optional<Deadline> refresh_at;
     std::optional<PartoutError> failure;
+
+    void Wait(std::unique_lock<std::mutex> &lock, const VpnProfiles &native,
+              const VpnProfiles::Operation &operation, unsigned &pending) {
+        std::optional<PartoutError> error;
+        lock.unlock();
+        try {
+            native.Wait(operation);
+        } catch (...) {
+            error = FromCurrentException();
+        }
+        lock.lock();
+        --pending;
+        if (error && error->Code().value != Code::operationCancelled) failure = std::move(error);
+        if (!refresh_at) refresh_at = std::chrono::steady_clock::now();
+        wake.notify_all();
+    }
 };
 
 Tunnel::Tunnel(
@@ -96,7 +111,7 @@ Tunnel::Tunnel(
                                  : Package::Current().Id().FamilyName().c_str()),
     profile_name_(std::move(profile_name)), server_uri_(std::move(server_uri)),
     environment_prefix_(std::move(environment_prefix)),
-    notifications_(std::make_shared<Notifications>()) {
+    notifications_(std::make_unique<Notifications>()) {
     if (package_family_.empty() || profile_name_.empty() || profile_name_.find('\0') != std::string::npos ||
         server_uri_.empty() || environment_prefix_.empty())
         throw PartoutError({Code::invalidValue});
@@ -237,28 +252,6 @@ void Tunnel::RequireIdle() const {
     if (notifications_->Busy()) throw PartoutError({Code::invalidValue});
 }
 
-// Register after unlocking: WinRT may invoke Completed inline.
-void Tunnel::ObserveCompletion(const auto &operation, unsigned &pending) try {
-    operation.Completed([notifications = notifications_, &pending](const auto &result, auto status) {
-        Log::AppendDebug("Tunnel: VPN operation completed (%d)", static_cast<int>(status));
-        std::lock_guard lock(notifications->mutex);
-        --pending;
-        try {
-            if (status != winrt::Windows::Foundation::AsyncStatus::Canceled) CheckResult(result.GetResults());
-        } catch (...) {
-            notifications->failure = FromCurrentException();
-        }
-        if (!notifications->refresh_at) notifications->refresh_at = std::chrono::steady_clock::now();
-        notifications->wake.notify_all();
-    });
-} catch (...) {
-    std::lock_guard lock(notifications_->mutex);
-    --pending;
-    notifications_->refresh_at = std::chrono::steady_clock::now();
-    notifications_->wake.notify_all();
-    throw FromCurrentException();
-}
-
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
     std::lock_guard lock(notifications_->mutex);
     std::vector<VpnProfiles::Entry> entries;
@@ -338,10 +331,8 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
         }
         ++notifications_->pending_connects;
         PublishTransition(profile.id, Models::TunnelStatus::activating);
-        lock.unlock();
-        ObserveCompletion(operation, notifications_->pending_connects);
+        notifications_->Wait(lock, native, operation, notifications_->pending_connects);
     } catch (...) {
-        if (!lock.owns_lock()) throw;
         const auto error = FromCurrentException();
         if (error.Code().value != Code::timeout) Publish(deadline);
         throw error;
@@ -367,10 +358,8 @@ void Tunnel::Disconnect(const std::string &id) {
         }
         ++notifications_->pending_disconnects;
         PublishTransition(id, Models::TunnelStatus::deactivating);
-        lock.unlock();
-        ObserveCompletion(operation, notifications_->pending_disconnects);
+        notifications_->Wait(lock, native, operation, notifications_->pending_disconnects);
     } catch (...) {
-        if (!lock.owns_lock()) throw;
         const auto error = FromCurrentException();
         if (error.Code().value != Code::timeout) Publish(deadline);
         throw error;

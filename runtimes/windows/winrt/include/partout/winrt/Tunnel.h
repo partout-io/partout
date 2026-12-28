@@ -13,7 +13,7 @@
 namespace Partout::WinRT {
 class VpnProfiles;
 
-// Operations and snapshot delivery are serialized. WinRT completes connections asynchronously.
+// Native connection waits release the mutex so polling and disconnection can proceed.
 class Tunnel final : public BaseTunnel {
 public:
     PARTOUT_RUNTIME_API Tunnel(
@@ -42,7 +42,6 @@ public:
 private:
     using Deadline = std::chrono::steady_clock::time_point;
     void RequireIdle() const;
-    void ObserveCompletion(const auto &operation, unsigned &pending);
     void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
                                  const std::string &target);
     void Publish(Deadline deadline, bool initial = false);
@@ -56,7 +55,7 @@ private:
     const std::string server_uri_;
     const std::string environment_prefix_;
     struct Notifications;
-    const std::shared_ptr<Notifications> notifications_;
+    const std::unique_ptr<Notifications> notifications_;
     Handler handler_;
     std::optional<std::pair<std::string, int>> last_logged_status_;
     std::thread poller_;
