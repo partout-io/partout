@@ -71,7 +71,7 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     const auto session = std::make_shared<Session>(sessions, impl_->config, id, channel);
     if (!sessions.Insert(session)) throw hresult_illegal_method_call();
     try {
-        const auto profile = impl_->config.store.SelectedProfileId();
+        const auto profile = impl_->config.store.ReadValue(SelectedProfileIdKey);
         if (!profile) throw hresult_invalid_argument();
         if (!sessions.ClaimProfile(session, *profile)) throw hresult_illegal_method_call();
         Log::AppendInfo("VpnChannelRuntime::Connect accepted channelId=%u session=%p", id, session.get());

@@ -232,12 +232,12 @@ void Tunnel::RequireIdle() const {
 
 std::optional<std::string> Tunnel::SelectedProfileId(const VpnProfiles &native) const {
     if (!native.Profiles().contains(profile_name_)) return {};
-    return store_.SelectedProfileId();
+    return store_.ReadValue(SelectedProfileIdKey);
 }
 
 void Tunnel::SelectProfile(VpnProfiles &native, const std::string &id) const {
     native.Save(profile_name_, server_uri_, visible_);
-    store_.SetSelectedProfileId(id);
+    store_.SetValue(SelectedProfileIdKey, id);
 }
 
 void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &profiles) const try {
@@ -361,9 +361,9 @@ void Tunnel::Remove(const std::string &id) {
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
-        if (store_.SelectedProfileId() == id) {
+        if (store_.ReadValue(SelectedProfileIdKey) == id) {
             native.Remove(profile_name_);
-            store_.SetSelectedProfileId(std::nullopt);
+            store_.SetValue(SelectedProfileIdKey, std::nullopt);
         }
         store_.Clear(id);
     } catch (...) {

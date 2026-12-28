@@ -12,8 +12,8 @@ class PersistentStore final {
 public:
     explicit PersistentStore(std::string prefix);
 
-    std::optional<std::string> SelectedProfileId() const;
-    void SetSelectedProfileId(const std::optional<std::string> &id) const;
+    std::optional<std::string> ReadValue(const std::string &key) const;
+    void SetValue(const std::string &key, const std::optional<std::string> &value) const;
 
     TunnelEnvironment Environment(const std::string &id) const;
     void Clear(const std::string &id) const noexcept;

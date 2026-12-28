@@ -11,10 +11,6 @@
 #include <winrt/Windows.Storage.h>
 
 namespace {
-auto SelectionKey(const std::string &prefix) {
-    return winrt::to_hstring(prefix + ".selectedProfileId");
-}
-
 auto LocalSettings() {
     return winrt::Windows::Storage::ApplicationData::Current().LocalSettings();
 }
@@ -25,17 +21,17 @@ PersistentStore::PersistentStore(std::string prefix) : prefix_(std::move(prefix)
     if (prefix_.empty()) throw PartoutError({Models::PartoutErrorCode::invalidValue});
 }
 
-std::optional<std::string> PersistentStore::SelectedProfileId() const {
-    const auto value = LocalSettings().Values().TryLookup(SelectionKey(prefix_));
+std::optional<std::string> PersistentStore::ReadValue(const std::string &key) const {
+    const auto value = LocalSettings().Values().TryLookup(winrt::to_hstring(prefix_ + "." + key));
     if (!value) return {};
     return winrt::to_string(winrt::unbox_value<winrt::hstring>(value));
 }
 
-void PersistentStore::SetSelectedProfileId(const std::optional<std::string> &id) const {
+void PersistentStore::SetValue(const std::string &key, const std::optional<std::string> &value) const {
     const auto values = LocalSettings().Values();
-    const auto key = SelectionKey(prefix_);
-    if (id) values.Insert(key, winrt::box_value(winrt::to_hstring(*id)));
-    else if (values.HasKey(key)) values.Remove(key);
+    const auto field = winrt::to_hstring(prefix_ + "." + key);
+    if (value) values.Insert(field, winrt::box_value(winrt::to_hstring(*value)));
+    else if (values.HasKey(field)) values.Remove(field);
 }
 
 std::optional<std::string> PersistentStore::ReadEnvironmentValue(
