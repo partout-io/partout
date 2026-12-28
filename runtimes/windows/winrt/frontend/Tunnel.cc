@@ -128,18 +128,23 @@ void Tunnel::Unsubscribe() {
 
 void Tunnel::Publish(Deadline deadline, bool initial) {
     if (!handler_) return;
-    std::optional<Observation> update;
     try {
         if (!initial && std::chrono::steady_clock::now() >= deadline) return;
-        update = Read(deadline, initial);
-        if (!update) return;
-        update->failure = std::exchange(notifications_->failure, std::nullopt);
+        Publish(VpnProfiles(package_family_, deadline), initial);
     } catch (...) {
         const auto error = FromCurrentException();
         LogObservationError(initial ? "initial observation" : "observation refresh", error);
         // A refresh timeout leaves the subscriber's last observation intact.
         if (!initial && error.Code().value == Code::timeout) return;
+        Deliver(std::nullopt);
     }
+}
+
+void Tunnel::Publish(const VpnProfiles &profiles, bool initial) {
+    if (!handler_) return;
+    auto update = Read(profiles, initial);
+    if (!update) return;
+    update->failure = std::exchange(notifications_->failure, std::nullopt);
     Deliver(std::move(update));
 }
 
@@ -168,8 +173,7 @@ void Tunnel::Deliver(std::optional<Observation> update) {
     }
 }
 
-std::optional<BaseTunnel::Observation> Tunnel::Read(Deadline deadline, bool initial) {
-    const VpnProfiles profiles(package_family_, deadline);
+std::optional<BaseTunnel::Observation> Tunnel::Read(const VpnProfiles &profiles, bool initial) {
     Observation update;
     const auto current = ProfileId(profiles, profile_name_);
     if (!current) {
@@ -270,9 +274,10 @@ void Tunnel::Save(const Profile &profile) {
 }
 
 void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
-                                     const std::string &target, Deadline deadline) {
+                                     const std::string &target) {
     const auto current = ProfileId(native, profile_name_);
     if (!current || *current == target) return;
+    if (native.Profiles().contains(target)) throw PartoutError({Code::conflict});
     if (native.Profiles().at(*current).ConnectionStatus() == Status::Disconnected) return;
 
     const auto disconnect = native.DisconnectAsync(*current);
@@ -282,17 +287,17 @@ void Tunnel::DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProf
     lock.unlock();
     try {
         native.Wait(disconnect);
-    } catch (...) {
         lock.lock();
+        native.Refresh();
+        // Publish the old profile's final status before replacing its ID.
+        Publish(native);
+    } catch (...) {
+        if (!lock.owns_lock()) lock.lock();
         notifications_->switching = false;
         notifications_->wake.notify_all();
         throw;
     }
-    lock.lock();
-    // Publish the old profile's final status before replacing its ID.
-    Publish(deadline);
     notifications_->switching = false;
-    native.Refresh();
 }
 
 void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> credentials) {
@@ -302,7 +307,7 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
     RequireIdle();
     try {
         VpnProfiles native(package_family_, deadline);
-        DisconnectBeforeConnect(lock, native, profile.id, deadline);
+        DisconnectBeforeConnect(lock, native, profile.id);
         const auto current = DisconnectedProfileId(native, profile_name_);
         const VpnProfiles::Entry entry{.id = profile.id, .name = profile_name_, .uri = server_uri_};
         if (current != profile.id) SaveProfile(native, entry, current);

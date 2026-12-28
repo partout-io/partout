@@ -45,11 +45,12 @@ private:
     void RequireIdle() const;
     void ObserveCompletion(const auto &operation, unsigned &pending);
     void DisconnectBeforeConnect(std::unique_lock<std::mutex> &lock, VpnProfiles &native,
-                                 const std::string &target, Deadline deadline);
+                                 const std::string &target);
     void Publish(Deadline deadline, bool initial = false);
+    void Publish(const VpnProfiles &profiles, bool initial = false);
     void PublishTransition(const std::string &id, Models::TunnelStatus::eTunnelStatus status);
     void Deliver(std::optional<Observation> update);
-    std::optional<Observation> Read(Deadline deadline, bool initial);
+    std::optional<Observation> Read(const VpnProfiles &profiles, bool initial);
 
     const std::wstring package_family_;
     const std::string profile_name_;
