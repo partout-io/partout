@@ -188,7 +188,6 @@ void Tunnel::PublishTransition(const std::string &id, Models::TunnelStatus::eTun
     snapshot.isEnabled = status == Models::TunnelStatus::activating;
     Deliver(std::move(update));
 } catch (...) {
-    // The native operation has started and still needs its completion handler.
     Log::AppendError("Tunnel: failed to publish transition");
 }
 
