@@ -35,11 +35,13 @@ public:
 
     static void Validate(const Entry &candidate, const std::vector<Entry> &entries = {});
 
+    void Refresh();
     const std::map<std::string, NativeProfile> &Profiles() const { return owned_; }
 
     // A null operation means no change was necessary.
     void Wait(const Operation &operation) const;
     void Save(const Entry &entry);
+    void UpdateId(const std::string &current, const std::string &id);
     Operation ConnectAsync(const Entry &entry, const std::optional<TunnelCredentials> &credentials);
     Operation DisconnectAsync(const std::string &id);
     void Remove(const std::string &id);
