@@ -92,12 +92,15 @@ void VpnProfiles::Save(const Entry &entry) {
     target.RequireVpnClientAppUI(entry.visible);
     target.ServerUris().Clear();
     target.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(entry.uri)));
+    // Delete first so a failed rename cannot leave two registrations with the same ID.
+    if (!update && old != owned_.end()) {
+        Delete(old->second);
+        owned_.erase(old);
+    }
     WaitAndCheck([&] {
         return update ? agent_.UpdateProfileFromObjectAsync(target)
                       : agent_.AddProfileFromObjectAsync(target);
     });
-    // Windows keys entries by name. Retire the old name after adding the new one.
-    if (!update && old != owned_.end()) Delete(old->second);
     owned_.insert_or_assign(entry.id, target);
 }
 
