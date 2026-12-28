@@ -81,9 +81,9 @@ void VpnProfiles::Save(const Entry &entry) {
             throw PartoutError({Code::conflict});
     }
     const auto old = owned_.find(entry.id);
-    const bool update = old != owned_.end() && SameName(name, old->second.ProfileName());
-    if (!update && old != owned_.end() && old->second.ConnectionStatus() != Status::Disconnected)
+    if (old != owned_.end() && old->second.ConnectionStatus() != Status::Disconnected)
         throw PartoutError({Code::invalidValue});
+    const bool update = old != owned_.end() && SameName(name, old->second.ProfileName());
     const auto target = update ? old->second : NativeProfile{};
     target.ProfileName(name);
     target.VpnPluginPackageFamilyName(package_family_);
