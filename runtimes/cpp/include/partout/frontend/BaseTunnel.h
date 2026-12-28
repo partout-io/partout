@@ -27,6 +27,8 @@ public:
         std::map<std::string, PartoutError> errors;
         // A one-shot failure from an operation that completed after returning.
         std::optional<PartoutError> failure;
+        // A native connect or disconnect operation is in progress.
+        bool busy = false;
     };
 
     // nullopt means observation failed. An empty snapshot list is a valid result.

@@ -137,6 +137,7 @@ void Tunnel::Publish(Deadline deadline, bool initial) {
         if (!initial && std::chrono::steady_clock::now() >= deadline) return;
         update = Read(deadline, initial);
         if (!update) return;
+        update->busy = notifications_->pending_operations != 0;
         update->failure = std::exchange(notifications_->failure, std::nullopt);
     } catch (...) {
         const auto error = FromCurrentException();
@@ -205,14 +206,14 @@ void Tunnel::Change(Start start, Action action) try {
     } catch (...) {
         failure = FromCurrentException();
     }
+    if (operation) {
+        ++notifications_->pending_operations;
+        notifications_->wake.notify_all();
+    }
     if (operation && action == Action::connect) {
         notifications_->refresh_at = std::chrono::steady_clock::now() + active_interval;
     } else if (!failure || failure->Code().value != Code::timeout) {
         Publish(deadline);
-    }
-    if (operation) {
-        ++notifications_->pending_operations;
-        notifications_->wake.notify_all();
     }
     lock.unlock();
 
@@ -235,6 +236,7 @@ void Tunnel::Change(Start start, Action action) try {
         } catch (...) {
             lock.lock();
             --notifications_->pending_operations;
+            notifications_->refresh_at = std::chrono::steady_clock::now();
             notifications_->wake.notify_all();
             throw;
         }
