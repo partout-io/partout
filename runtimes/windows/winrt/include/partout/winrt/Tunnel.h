@@ -40,7 +40,8 @@ public:
 
 private:
     using Deadline = std::chrono::steady_clock::time_point;
-    template <typename Start> void Change(Start start, std::chrono::milliseconds delay = {});
+    enum class Action { edit, connect, disconnect };
+    template <typename Start> void Change(Start start, Action action = Action::edit);
     void Publish(Deadline deadline, bool initial = false);
     std::optional<Observation> Read(Deadline deadline, bool initial);
 
