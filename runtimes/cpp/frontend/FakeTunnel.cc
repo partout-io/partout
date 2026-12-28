@@ -7,8 +7,14 @@
 
 namespace Partout {
 void FakeTunnel::Subscribe(Handler handler) {
+    std::lock_guard lock(mutex_);
     handler_ = std::move(handler);
     Publish();
+}
+
+void FakeTunnel::Unsubscribe() {
+    std::lock_guard lock(mutex_);
+    handler_ = {};
 }
 
 void FakeTunnel::Publish() {
@@ -18,6 +24,7 @@ void FakeTunnel::Publish() {
 void FakeTunnel::Prepare(const std::vector<Models::TaggedProfile> &) {}
 
 void FakeTunnel::Save(const Models::TaggedProfile &profile) {
+    std::lock_guard lock(mutex_);
     Register(profile);
     Publish();
 }
@@ -33,6 +40,7 @@ void FakeTunnel::Register(const Models::TaggedProfile &profile) {
 }
 
 void FakeTunnel::Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials) {
+    std::lock_guard lock(mutex_);
     if (credentials) throw PartoutError({Models::PartoutErrorCode::requiredImplementation});
     Register(profile);
     for (auto &tunnel : tunnels_) {
@@ -43,6 +51,7 @@ void FakeTunnel::Connect(const Models::TaggedProfile &profile, std::optional<Tun
 }
 
 void FakeTunnel::Disconnect(const std::string &id) {
+    std::lock_guard lock(mutex_);
     for (auto &tunnel : tunnels_) {
         if (tunnel.id != id) continue;
         tunnel.isEnabled = false;
@@ -52,6 +61,7 @@ void FakeTunnel::Disconnect(const std::string &id) {
 }
 
 void FakeTunnel::Remove(const std::string &id) {
+    std::lock_guard lock(mutex_);
     tunnels_.erase(std::remove_if(tunnels_.begin(), tunnels_.end(), [&](const auto &t) {
         return t.id == id;
     }), tunnels_.end());

@@ -5,13 +5,14 @@
 #pragma once
 #include <partout/shared/Export.h>
 #include "BaseTunnel.h"
+#include <mutex>
 
 namespace Partout {
 // In-memory tunnel registrations for tests and demos.
 class FakeTunnel final : public BaseTunnel {
 public:
     PARTOUT_RUNTIME_API void Subscribe(Handler handler) override;
-    void Unsubscribe() override { handler_ = {}; }
+    PARTOUT_RUNTIME_API void Unsubscribe() override;
     std::optional<TunnelEnvironment> Environment(const std::string &) const override { return {}; }
     std::map<std::string, TunnelEnvironment> AllEnvironments() const override { return {}; }
 
@@ -27,6 +28,7 @@ public:
 private:
     void Register(const Models::TaggedProfile &profile);
     void Publish();
+    std::mutex mutex_;
     Handler handler_;
     std::vector<Models::TunnelSnapshot> tunnels_;
 };

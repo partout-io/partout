@@ -15,7 +15,9 @@
 #include <vector>
 
 namespace Partout {
-// Call from a serialized background executor.
+// Operations may run concurrently on background threads. Implementations
+// serialize access to their state. Subscribe before operations and unsubscribe
+// after they finish.
 class BaseTunnel {
 public:
     virtual ~BaseTunnel() = default;
@@ -23,6 +25,8 @@ public:
     struct Observation final {
         std::vector<Models::TunnelSnapshot> snapshots;
         std::map<std::string, PartoutError> errors;
+        // A one-shot failure from an operation that completed after returning.
+        std::optional<PartoutError> failure;
     };
 
     // nullopt means observation failed. An empty snapshot list is a valid result.
@@ -38,7 +42,7 @@ public:
     ) const = 0;
     virtual void Prepare(const std::vector<Models::TaggedProfile> &profiles) = 0;
     virtual void Save(const Models::TaggedProfile &profile) = 0;
-    // Return once the tunnel is active or throw if the connection fails.
+    // Connect and Disconnect may complete asynchronously. Observe status and late failures.
     virtual void Connect(const Models::TaggedProfile &profile, std::optional<TunnelCredentials> credentials = {}) = 0;
     virtual void Disconnect(const std::string &id) = 0;
     virtual void Remove(const std::string &id) = 0;
