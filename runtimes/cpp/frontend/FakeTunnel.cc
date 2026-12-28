@@ -15,10 +15,7 @@ void FakeTunnel::Publish() {
     if (handler_) handler_(Observation{tunnels_});
 }
 
-void FakeTunnel::Prepare(const std::vector<Models::TaggedProfile> &profiles) {
-    for (const auto &profile : profiles) Register(profile);
-    Publish();
-}
+void FakeTunnel::Prepare(const std::vector<Models::TaggedProfile> &) {}
 
 void FakeTunnel::Save(const Models::TaggedProfile &profile) {
     Register(profile);

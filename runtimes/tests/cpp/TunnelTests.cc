@@ -23,7 +23,10 @@ int main() {
     });
     assert(deliveries == 1 && latest.snapshots.empty());
     tunnel.Prepare({first, second});
+    assert(deliveries == 1 && latest.snapshots.empty());
     tunnel.Connect(first);
+    assert(latest.snapshots.size() == 1 && latest.snapshots.front().id == first.id);
+    tunnel.Save(second);
     tunnel.Save(first);
     const auto active = latest.snapshots;
     assert(active.size() == 2 && active.front().id == first.id);

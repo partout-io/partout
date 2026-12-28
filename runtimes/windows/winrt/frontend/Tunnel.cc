@@ -122,17 +122,7 @@ void Tunnel::Validate(const Profile &candidate, const std::vector<Profile> &prof
     throw FromCurrentException();
 }
 
-void Tunnel::Prepare(const std::vector<Profile> &profiles) {
-    Change([&](Deadline deadline) {
-        if (profiles.empty()) return;
-        VpnProfiles native(package_family_, deadline);
-        for (const auto &profile : profiles) {
-            const auto entry = ToEntry(profile);
-            VpnProfiles::Validate(entry);
-            native.Save(entry);
-        }
-    });
-}
+void Tunnel::Prepare(const std::vector<Profile> &) {}
 
 void Tunnel::Save(const Profile &profile) {
     Change([&](Deadline deadline) {

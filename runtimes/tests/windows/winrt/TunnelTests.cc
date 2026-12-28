@@ -46,19 +46,19 @@ void TestSubscription() {
     assert(deliveries == 2);
     ExpectError({Code::ioFailure}, [&] { tunnel.Remove(profile.id); });
     assert(deliveries == 3);
-    // Empty preparation has no native writes, even after failed operations.
+    tunnel.Prepare({profile});
     tunnel.Prepare({});
-    assert(deliveries == 4);
+    assert(deliveries == 3);
 
     unsigned replacements = 0;
     tunnel.Subscribe([&](auto) {
         if (std::this_thread::get_id() != caller) return;
         ++replacements;
     });
-    assert(replacements == 1 && deliveries == 4);
+    assert(replacements == 1 && deliveries == 3);
     tunnel.Unsubscribe();
-    tunnel.Prepare({});
-    assert(replacements == 1 && deliveries == 4);
+    ExpectError({Code::ioFailure}, [&] { tunnel.Save(profile); });
+    assert(replacements == 1 && deliveries == 3);
 }
 
 void TestPolling() {
@@ -100,10 +100,8 @@ void TestTunnelValidation() {
     ExpectError({Code::conflict}, [&] { tunnel.Validate(duplicate, {profile}); });
     duplicate.name = "B\u00fcro 2";
     tunnel.Validate(duplicate, {profile});
-    ExpectError({Code::ioFailure}, [&] { tunnel.Prepare({profile}); });
     ExpectError({Code::ioFailure}, [&] { tunnel.Connect(profile); });
     ExpectError({Code::ioFailure}, [&] { tunnel.Disconnect(profile.id); });
-    tunnel.Prepare({});
     ExpectError({Code::invalidField}, [&] { tunnel.Save({}); });
     ExpectError({Code::invalidField}, [&] { tunnel.Remove("  "); });
     ExpectError({Code::invalidField}, [&] { tunnel.Disconnect(""); });
