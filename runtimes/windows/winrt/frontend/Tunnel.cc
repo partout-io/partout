@@ -19,6 +19,8 @@ using Profile = Models::TaggedProfile;
 using Status = winrt::Windows::Networking::Vpn::VpnManagementConnectionStatus;
 
 namespace {
+constexpr auto active_interval = std::chrono::milliseconds(200);
+
 void LogObservationError(const char *stage, const PartoutError &error, const char *id = nullptr) {
     const auto code = error.Code().ToString();
     const auto profile = id ? Log::Sensitive(id) : "-";
@@ -100,9 +102,11 @@ void Tunnel::Subscribe(Handler handler) try {
         std::unique_lock lock(notifications_->mutex);
         while (handler_) {
             const auto scheduled = notifications_->refresh_at;
-            const auto next = scheduled.value_or(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+            const auto pending = notifications_->pending_operations;
+            const auto interval = pending ? active_interval : std::chrono::seconds(1);
+            const auto next = scheduled.value_or(std::chrono::steady_clock::now() + interval);
             if (notifications_->wake.wait_until(lock, next, [&] {
-                return !handler_ || notifications_->refresh_at != scheduled;
+                return !handler_ || notifications_->refresh_at != scheduled || notifications_->pending_operations != pending;
             })) continue;
             notifications_->refresh_at.reset();
             try {
@@ -202,17 +206,21 @@ void Tunnel::Change(Start start, std::chrono::milliseconds delay) try {
     }
     if (operation && delay.count() > 0) {
         notifications_->refresh_at = std::chrono::steady_clock::now() + delay;
-        notifications_->wake.notify_one();
     } else if (!failure || failure->Code().value != Code::timeout) {
         Publish(deadline);
+    }
+    if (operation) {
+        ++notifications_->pending_operations;
+        notifications_->wake.notify_one();
     }
     lock.unlock();
 
     // WinRT may invoke Completed inline.
     if (operation) {
-        operation.Completed([notifications = notifications_](const auto &result, auto status) {
+        auto completed = [notifications = notifications_](const auto &result, auto status) {
             Log::AppendDebug("Tunnel: VPN operation completed (%d)", static_cast<int>(status));
             std::lock_guard lock(notifications->mutex);
+            --notifications->pending_operations;
             try {
                 if (status != winrt::Windows::Foundation::AsyncStatus::Canceled) CheckResult(result.GetResults());
             } catch (...) {
@@ -220,7 +228,14 @@ void Tunnel::Change(Start start, std::chrono::milliseconds delay) try {
             }
             if (!notifications->refresh_at) notifications->refresh_at = std::chrono::steady_clock::now();
             notifications->wake.notify_one();
-        });
+        };
+        try {
+            operation.Completed(completed);
+        } catch (...) {
+            lock.lock();
+            --notifications_->pending_operations;
+            throw;
+        }
     }
     if (failure) throw *failure;
 } catch (...) {
@@ -280,7 +295,7 @@ void Tunnel::Connect(const Profile &profile, std::optional<TunnelCredentials> cr
         environment.RemoveEnvironmentValue(TunnelEnvironment::DataCountKey);
         Log::AppendDebug("Tunnel: connecting %s", Log::Sensitive(profile.id.c_str()));
         return profiles.ConnectAsync(entry, credentials);
-    }, std::chrono::milliseconds(200));
+    }, active_interval);
 }
 
 void Tunnel::Disconnect(const std::string &id) {

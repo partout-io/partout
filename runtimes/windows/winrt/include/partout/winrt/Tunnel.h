@@ -52,6 +52,7 @@ private:
     struct Notifications final {
         std::mutex mutex;
         std::condition_variable wake;
+        unsigned pending_operations = 0;
         std::optional<Deadline> refresh_at;
         std::optional<PartoutError> failure;
     };
