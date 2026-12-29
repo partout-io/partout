@@ -40,6 +40,38 @@ int main() try {
     assert(merged.MTU() == 1450);
     assert(merged.Domains().DomainNameList().GetAt(0).DnsServers().GetAt(0).CanonicalName() == L"10.8.0.3");
 
+    const NetworkSettings full_tunnel{R"({
+        "profile":{"id":"profile","name":"Test","activeModulesIds":["vpn"],"modules":[
+            {"type":"OpenVPN","value":{"id":"vpn","configuration":{"remotes":["example.org:udp:1194"]}}}
+        ]},
+        "originalModuleId":"vpn","endpointHostnames":["vpn.example.org"],"modules":[
+            {"type":"IP","value":{"id":"ip","ipv4":{"subnets":["10.8.0.2"],"includedRoutes":[{}],"excludedRoutes":[]}}}
+        ]
+    })", {{"10.8.0.1"}, false}};
+    const auto full_domains = full_tunnel.Domains().DomainNameList();
+    assert(full_tunnel.Routes().Ipv4InclusionRoutes().Size() == 2);
+    assert(full_domains.Size() == 2);
+    assert(full_domains.GetAt(0).DnsServers().GetAt(0).CanonicalName() == L"10.8.0.1");
+    const auto exempt = full_domains.GetAt(1);
+    assert(exempt.DomainNameType() == winrt::Windows::Networking::Vpn::VpnDomainNameType::FullyQualified);
+    assert(exempt.DomainName().CanonicalName() == L"vpn.example.org");
+    assert(!exempt.DnsServers() || exempt.DnsServers().Size() == 0);
+    assert(!exempt.WebProxyServers() || exempt.WebProxyServers().Size() == 0);
+
+    const NetworkSettings split_dns{R"({
+        "profile":{"id":"profile","name":"Test","activeModulesIds":["wg"],"modules":[
+            {"type":"WireGuard","value":{"id":"wg"}}
+        ]},
+        "originalModuleId":"wg","endpointHostnames":["WG.example.org","notexample.org"],"modules":[
+            {"type":"IP","value":{"id":"ip","ipv4":{"subnets":["10.8.0.2"],"includedRoutes":[],"excludedRoutes":[]}}},
+            {"type":"DNS","value":{"id":"dns","protocolType":{"type":"cleartext"},
+                "servers":["10.8.0.1"],"searchDomains":["example.org"],"domainPolicy":"match"}}
+        ]
+    })"};
+    const auto split_domains = split_dns.Domains().DomainNameList();
+    assert(split_domains.Size() == 2);
+    assert(split_domains.GetAt(1).DomainName().CanonicalName() == L"wg.example.org");
+
     const auto settings = Settings(R"({"modules":[
         {"type":"IP","value":{"id":"ip","mtu":1500,
             "ipv4":{"subnets":["10.8.0.2/24"],

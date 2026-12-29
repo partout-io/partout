@@ -229,8 +229,8 @@ pub const Connection = struct {
     pub const Events = events_mod.ConnectionEvents;
 
     pub const VTable = struct {
-        /// The worker copies the borrowed endpoints before preparing links.
-        /// Null skips resolution and selects an unconnected UDP socket.
+        /// Borrowed protocol endpoints, before DNS resolution. For looper I/O
+        /// the worker copies these or uses an unconnected UDP socket for null.
         endpoints: *const fn (*anyopaque) ?[]const api.ExtendedEndpoint,
         /// For synchronous startup, return .established without emitting the event.
         /// The returned info belongs to the caller. Event listeners borrow it.
@@ -251,6 +251,23 @@ pub const Connection = struct {
 
     pub fn endpoints(self: Connection) ?[]const api.ExtendedEndpoint {
         return self.vtable.endpoints(self.ptr);
+    }
+
+    /// The caller owns the slice. Hostname bytes belong to the connection.
+    pub fn endpointHostnames(self: Connection, allocator: std.mem.Allocator) ![]const []const u8 {
+        const remotes = self.endpoints() orelse return &.{};
+        var names: std.ArrayList([]const u8) = .empty;
+        errdefer names.deinit(allocator);
+        next: for (remotes) |remote| {
+            const name = std.mem.trimEnd(u8, remote.address, ".");
+            const address = api.Address.parseRaw(name) orelse continue;
+            if (address.isIPAddress()) continue;
+            for (names.items) |existing| {
+                if (std.ascii.eqlIgnoreCase(existing, address.raw)) continue :next;
+            }
+            try names.append(allocator, address.raw);
+        }
+        return names.toOwnedSlice(allocator);
     }
 
     pub fn start(
