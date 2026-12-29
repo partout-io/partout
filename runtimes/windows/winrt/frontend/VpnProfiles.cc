@@ -4,6 +4,7 @@
 
 #include "VpnProfiles.h"
 #include "../shared/Errors.h"
+#include <partout/shared/Log.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Security.Credentials.h>
 
@@ -37,11 +38,8 @@ void VpnProfiles::Refresh() {
 }
 
 void VpnProfiles::Save(const std::string &name, const std::string &uri, bool visible) {
-    const auto existing = owned_.find(name);
-    if (existing != owned_.end()) {
-        if (existing->second.ConnectionStatus() != Status::Disconnected) throw PartoutError({Code::invalidValue});
-        return;
-    }
+    // Even an unchanged update can give the profile a new Windows network GUID.
+    if (owned_.contains(name)) return;
 
     const auto native_name = winrt::to_hstring(name);
     for (const auto &other : other_names_) {
@@ -57,7 +55,15 @@ void VpnProfiles::Save(const std::string &name, const std::string &uri, bool vis
     profile.RememberCredentials(false);
     profile.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(uri)));
     CheckDeadline();
-    Wait(agent_.AddProfileFromObjectAsync(profile));
+    Log::AppendInfo("VpnProfiles: AddProfileFromObjectAsync");
+    try {
+        const auto status = WaitForResult(agent_.AddProfileFromObjectAsync(profile));
+        Log::AppendInfo("VpnProfiles: AddProfileFromObjectAsync returned status=%d", static_cast<int>(status));
+        CheckResult(status);
+    } catch (...) {
+        Log::AppendError("VpnProfiles: AddProfileFromObjectAsync failed");
+        throw;
+    }
     owned_.emplace(name, profile);
 }
 
