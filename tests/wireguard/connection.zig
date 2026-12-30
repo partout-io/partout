@@ -329,6 +329,11 @@ test "WireGuard connection resolves hostname endpoints through sandbox resolver"
     });
     defer created.destroy();
 
+    const peers = created.endpoints() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 1), peers.len);
+    try std.testing.expectEqualStrings("example.com", peers[0].address);
+    try std.testing.expectEqual(.udp, peers[0].proto.socket_type);
+    try std.testing.expectEqual(@as(u16, 51820), peers[0].proto.port);
     try startConnection(created);
     adapter.testing.setNetworkChangeBehavior(
         connection.testing.adapter(created),
@@ -338,6 +343,10 @@ test "WireGuard connection resolves hostname endpoints through sandbox resolver"
     created.stop();
 
     try std.testing.expectEqual(@as(usize, 1), resolver.resolve_count);
+    const names = try created.endpointHostnames(allocator);
+    defer allocator.free(names);
+    try std.testing.expectEqual(@as(usize, 1), names.len);
+    try std.testing.expectEqualStrings("example.com", names[0]);
     try std.testing.expect(resolver.last_flags.contains(.allAddresses));
     try std.testing.expectEqual(@as(u32, 1234), resolver.last_timeout_ms);
     try std.testing.expect(std.mem.indexOf(u8, fake_backend.last_settings.?, "endpoint=198.51.100.10:51820\n") != null);
@@ -1105,6 +1114,7 @@ test "WireGuard connection owns committed TUN and refreshes backend sockets" {
     var destroyed = false;
     defer if (!destroyed) created.destroy();
     try std.testing.expect(created.daemon_io == .connection);
+    try std.testing.expect(created.endpoints() == null);
     connection.testing.setTemporaryShutdownRetryDelayMs(created, 1);
     try expectEstablished(try created.start(.{}));
     try std.testing.expectEqual(@as(usize, 0), recorder.established_count);

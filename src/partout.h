@@ -161,6 +161,8 @@ typedef struct {
     bool reachable;
 #if defined(__ANDROID__)
     int64_t network_handle;
+#elif defined(_WIN32)
+    uint32_t interface_index; /* Physical interface for transport sockets, or zero if unavailable. */
 #endif
 } partout_reachability;
 

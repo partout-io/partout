@@ -44,6 +44,8 @@ const WireGuardConnection = struct {
     adapter: WireGuardAdapter,
     /// Owns the profile-expanded clone referenced by the adapter.
     configuration: api.WireGuardConfiguration,
+    /// Peer addresses borrow storage from configuration.
+    peer_endpoints: []const api.ExtendedEndpoint,
     /// Captured event sink; Go workers also report I/O failures through it.
     events: net.Connection.Events,
     writer: net.ConnectionWriter,
@@ -83,10 +85,20 @@ const WireGuardConnection = struct {
         );
         errdefer configuration.deinit(allocator);
 
+        var peers: std.ArrayList(api.ExtendedEndpoint) = .empty;
+        errdefer peers.deinit(allocator);
+        for (configuration.peers) |peer| {
+            const endpoint = peer.endpoint orelse continue;
+            try peers.append(allocator, .{
+                .address = endpoint.address,
+                .proto = .init(.udp, endpoint.port),
+            });
+        }
         created.* = .{
             .allocator = allocator,
             .adapter = undefined,
             .configuration = configuration,
+            .peer_endpoints = try peers.toOwnedSlice(allocator),
             .events = sandbox.events,
             .writer = sandbox.writer orelse @panic("WireGuardConnection requires a looper writer"),
             .data_count_timer = .{},
@@ -115,6 +127,7 @@ const WireGuardConnection = struct {
         self.stopDataCountTimer();
         self.cancelTemporaryShutdownRetry();
         self.adapter.deinit(allocator);
+        allocator.free(self.peer_endpoints);
         self.configuration.deinit(allocator);
         allocator.destroy(self);
     }
@@ -420,8 +433,9 @@ fn cloneSubnet(
     };
 }
 
-fn endpoints(_: *anyopaque) ?[]const api.ExtendedEndpoint {
-    return null;
+fn endpoints(ptr: *anyopaque) ?[]const api.ExtendedEndpoint {
+    const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
+    return if (self.peer_endpoints.len > 0) self.peer_endpoints else null;
 }
 
 fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
