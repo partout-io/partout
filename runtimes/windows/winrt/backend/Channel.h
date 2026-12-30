@@ -31,6 +31,8 @@ public:
         interface_index_.store(index);
     }
 
+    bool PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept;
+
 private:
     friend class Tun;
     friend struct ChannelTests;

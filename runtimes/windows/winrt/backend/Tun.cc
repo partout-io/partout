@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 #include <winsock2.h>
-#include "NetworkMonitor.h"
 #include "Tun.h"
 #include "Channel.h"
 
@@ -42,6 +41,6 @@ int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
 }
 
 bool Tun::PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept {
-    return NetworkMonitor::InterfaceFamilies(channel_.interface_index_.load(), ipv4, ipv6);
+    return channel_.PhysicalInterfaces(ipv4, ipv6);
 }
 } // namespace Partout::WinRT

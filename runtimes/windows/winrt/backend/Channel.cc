@@ -3,6 +3,7 @@
 #include "Channel.h"
 #include "../shared/Errors.h"
 #include "LoopbackSignal.h"
+#include "NetworkMonitor.h"
 #include "NetworkSettings.h"
 #include <windows.h>
 #include <partout/shared/Log.h>
@@ -229,6 +230,10 @@ void Channel::Start(const NetworkSettings &settings) {
     Log::AppendInfo("Partout::Channel: channel started: ipv4=%u, ipv6=%u, mtu=%u",
         settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
     );
+}
+
+bool Channel::PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept {
+    return NetworkMonitor::InterfaceFamilies(interface_index_.load(), ipv4, ipv6);
 }
 
 std::unique_ptr<Tun> Channel::MakeTun() {

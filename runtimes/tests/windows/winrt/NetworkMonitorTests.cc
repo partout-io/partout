@@ -137,8 +137,10 @@ int main() {
     auto tun = channel.MakeTun();
     uint32_t ipv4, ipv6;
     channel.SetInterfaceIndex(loopback);
+    assert(channel.PhysicalInterfaces(&ipv4, &ipv6) && ipv4 == loopback);
     assert(tun->PhysicalInterfaces(&ipv4, &ipv6) && ipv4 == loopback);
     channel.SetInterfaceIndex(0);
+    assert(!channel.PhysicalInterfaces(&ipv4, &ipv6) && !ipv4 && !ipv6);
     assert(!tun->PhysicalInterfaces(&ipv4, &ipv6) && !ipv4 && !ipv6);
     WSACleanup();
 }
