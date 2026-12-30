@@ -96,6 +96,7 @@ void VpnChannelRuntime::Disconnect(VpnChannel const &channel) noexcept {
     } catch (...) {
         Log::AppendError("VpnChannelRuntime: unable to identify disconnecting channel");
     }
+    try { Log::Flush(); } catch (...) {}
 }
 
 void VpnChannelRuntime::Encapsulate(VpnChannel const &channel, VpnPacketBufferList const &packets) try {
@@ -136,6 +137,7 @@ void Session::Encapsulate(VpnPacketBufferList const &packets) {
 void Session::Finish() noexcept {
     // Drain callbacks and release the TUN before destroying its channel.
     if (daemon_) {
+        Log::AppendDebug("Partout: Session::Finish stopping daemon session=%p", this);
         partout_daemon_hold(&daemon_);
         partout_daemon_stop(&daemon_);
     }
@@ -229,6 +231,7 @@ void Session::SetDelegate(const partout_controller_delegate *delegate) {
     }
     monitor_->Start([callbacks = *delegate](bool reachable, bool path_changed) {
         const partout_reachability info{reachable};
+        Log::AppendDebug("Partout: physical interface reachable=%d path_changed=%d", reachable, path_changed);
         if (callbacks.on_reachability) callbacks.on_reachability(callbacks.ctx, &info);
         if (reachable && path_changed && callbacks.on_better_path) callbacks.on_better_path(callbacks.ctx);
     });

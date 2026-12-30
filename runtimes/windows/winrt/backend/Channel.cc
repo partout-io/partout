@@ -165,13 +165,21 @@ Channel::~Channel() {
     if (signal_) signal_->Stop();
     Detach();
     if (started_) {
+        // Windows may suspend the plugin before the periodic log flush runs.
+        const auto flush = []() noexcept {
+            try { Log::Flush(); } catch (...) {}
+        };
         try {
+            Log::AppendInfo("Partout: calling VpnChannel.Stop");
+            flush();
             vpn_channel_.Stop();
+            Log::AppendInfo("Partout: VpnChannel.Stop returned");
         } catch (...) {
             Log::AppendError("Partout::Channel: stop failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
+        flush();
     }
     // Release setup resources even if channel startup failed.
     try {

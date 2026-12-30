@@ -12,6 +12,33 @@
 #include <string>
 #include <system_error>
 
+namespace {
+void CheckInterface(SOCKET socket, int level, int option, DWORD expected) {
+    const auto name = level == IPPROTO_IP ? "IP_UNICAST_IF" : "IPV6_UNICAST_IF";
+    // Both getters return host order, including IPv4 whose setter takes network order.
+    DWORD actual = 0;
+    int length = sizeof(actual);
+    if (getsockopt(socket, level, option, reinterpret_cast<char *>(&actual), &length) == SOCKET_ERROR) {
+        Partout::Log::AppendError(
+            "Partout::ConfigureSockets: socket=%zu getsockopt(%s) failed: Winsock=%d",
+            socket, name, WSAGetLastError()
+        );
+        return;
+    }
+    if (length != sizeof(actual) || actual != expected) {
+        Partout::Log::AppendError(
+            "Partout::ConfigureSockets: socket=%zu %s mismatch: expected=%lu actual=%lu length=%d",
+            socket, name, expected, actual, length
+        );
+        return;
+    }
+    Partout::Log::AppendDebug(
+        "Partout::ConfigureSockets: socket=%zu %s verified: expected=%lu actual=%lu",
+        socket, name, expected, actual
+    );
+}
+} // namespace
+
 using namespace winrt;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
@@ -190,22 +217,36 @@ NetworkSettings::RouteList NetworkSettings::ReadRoutes(
 }
 
 bool ConfigureSockets(
-    void *,
+    void *ctx,
     const partout_reachability *,
     const partout_socket_descriptor *sockets,
     size_t count
 ) noexcept {
     try {
+        Log::AppendDebug("Partout::ConfigureSockets: session=%p count=%zu", ctx, count);
         if (!count) return true;
-        if (!sockets) return false;
+        if (!sockets) {
+            Log::AppendError("Partout::ConfigureSockets: missing descriptors");
+            return false;
+        }
         uint32_t ipv4, ipv6;
-        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
-        return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
+        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) {
+            Log::AppendError("Partout::ConfigureSockets: no physical interface");
+            return false;
+        }
+        Log::AppendDebug("Partout::ConfigureSockets: IPv4 index=%u, IPv6 index=%u", ipv4, ipv6);
+        Winsock::API api;
+        api.check_interface = CheckInterface;
+        if (!Winsock::ConfigureSockets(sockets, count, ipv4, ipv6, api)) {
+            Log::AppendError("Partout::ConfigureSockets: no matching interface for socket family");
+            return false;
+        }
+        return true;
     } catch (const std::system_error &error) {
-        Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
+        Log::AppendError("Partout::ConfigureSockets: Winsock=%d", error.code().value());
         return false;
     } catch (...) {
-        Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
+        Log::AppendError("Partout::ConfigureSockets: HRESULT=0x%08x",
             static_cast<unsigned>(winrt::to_hresult().value)
         );
         return false;
