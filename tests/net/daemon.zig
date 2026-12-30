@@ -720,9 +720,10 @@ test "reentrant teardown during tunnel settings discards the returned TUN" {
 
         const endpoint_list = [_]api.ExtendedEndpoint{
             .{ .address = "vpn.example.org", .proto = .init(.udp, 51820) },
-            .{ .address = "VPN.EXAMPLE.ORG.", .proto = .init(.udp, 51821) },
+            .{ .address = "vpn.example.org", .proto = .init(.udp, 51821) },
             .{ .address = "192.0.2.1", .proto = .init(.udp, 51822) },
-            .{ .address = "backup.example.org", .proto = .init(.udp, 51823) },
+            .{ .address = "VPN.EXAMPLE.ORG", .proto = .init(.udp, 51823) },
+            .{ .address = "vpn.example.org.", .proto = .init(.udp, 51824) },
         };
 
         fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
@@ -734,8 +735,9 @@ test "reentrant teardown during tunnel settings discards the returned TUN" {
             const controller: *mock_mod.MockTunnelController = @ptrCast(@alignCast(raw.?));
             const self: *@This() = @fieldParentPtr("controller", controller);
             if (info.endpoint_hostnames) |names| {
-                if (names.len == 2 and std.mem.eql(u8, names[0], "vpn.example.org") and
-                    std.mem.eql(u8, names[1], "backup.example.org")) self.hostname_deliveries += 1;
+                if (names.len == 3 and std.mem.eql(u8, names[0], "vpn.example.org") and
+                    std.mem.eql(u8, names[1], "VPN.EXAMPLE.ORG") and
+                    std.mem.eql(u8, names[2], "vpn.example.org.")) self.hostname_deliveries += 1;
             }
             const tunnel = try controller.interface().setTunnelSettings(info);
             if (!self.interrupt_rebind) {

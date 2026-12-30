@@ -259,13 +259,12 @@ pub const Connection = struct {
         var names: std.ArrayList([]const u8) = .empty;
         errdefer names.deinit(allocator);
         next: for (remotes) |remote| {
-            const name = std.mem.trimEnd(u8, remote.address, ".");
-            const address = api.Address.parseRaw(name) orelse continue;
+            const address = api.Address.parseRaw(remote.address) orelse continue;
             if (address.isIPAddress()) continue;
             for (names.items) |existing| {
-                if (std.ascii.eqlIgnoreCase(existing, address.raw)) continue :next;
+                if (std.mem.eql(u8, existing, remote.address)) continue :next;
             }
-            try names.append(allocator, address.raw);
+            try names.append(allocator, remote.address);
         }
         return names.toOwnedSlice(allocator);
     }
