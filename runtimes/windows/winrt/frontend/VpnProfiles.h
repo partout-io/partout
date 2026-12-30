@@ -27,7 +27,7 @@ public:
 
     // A null operation means no change was necessary.
     void Wait(const Operation &operation) const;
-    void Save(const std::string &name, const std::string &uri, bool visible);
+    void Save(const std::string &name, const std::string &uri, bool visible, bool skip_if_exists);
     Operation ConnectAsync(const std::string &name, const std::optional<TunnelCredentials> &credentials);
     Operation DisconnectAsync(const std::string &name);
     void Remove(const std::string &name);

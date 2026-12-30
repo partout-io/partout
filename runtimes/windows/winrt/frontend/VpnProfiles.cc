@@ -37,34 +37,41 @@ void VpnProfiles::Refresh() {
     other_names_.swap(other_names);
 }
 
-void VpnProfiles::Save(const std::string &name, const std::string &uri, bool visible) {
-    // Even an unchanged update can give the profile a new Windows network GUID.
-    if (owned_.contains(name)) return;
-
+void VpnProfiles::Save(const std::string &name, const std::string &uri, bool visible, bool skip_if_exists) {
+    const auto existing = owned_.find(name);
+    const bool update = existing != owned_.end();
+    if (update && skip_if_exists) return;
     const auto native_name = winrt::to_hstring(name);
     for (const auto &other : other_names_) {
         if (SameProfileName(native_name, other)) throw PartoutError({Code::conflict});
     }
-    for (const auto &[_, other] : owned_) {
-        if (SameProfileName(native_name, other.ProfileName())) throw PartoutError({Code::conflict});
+    for (const auto &[key, other] : owned_) {
+        if (key != name && SameProfileName(native_name, other.ProfileName())) throw PartoutError({Code::conflict});
     }
-    const NativeProfile profile;
-    profile.ProfileName(native_name);
-    profile.VpnPluginPackageFamilyName(package_family_);
+    const winrt::Windows::Foundation::Uri server(winrt::to_hstring(uri));
+    const auto profile = update ? existing->second : NativeProfile{};
+    if (!update) {
+        profile.ProfileName(native_name);
+        profile.VpnPluginPackageFamilyName(package_family_);
+    }
     profile.RequireVpnClientAppUI(visible);
     profile.RememberCredentials(false);
-    profile.ServerUris().Append(winrt::Windows::Foundation::Uri(winrt::to_hstring(uri)));
+    profile.ServerUris().Clear();
+    profile.ServerUris().Append(server);
     CheckDeadline();
-    Log::AppendInfo("VpnProfiles: AddProfileFromObjectAsync");
+    const auto operation = update ? "UpdateProfileFromObjectAsync" : "AddProfileFromObjectAsync";
+    Log::AppendInfo("VpnProfiles: %s", operation);
     try {
-        const auto status = WaitForResult(agent_.AddProfileFromObjectAsync(profile));
-        Log::AppendInfo("VpnProfiles: AddProfileFromObjectAsync returned status=%d", static_cast<int>(status));
+        const auto status = WaitForResult(
+            update ? agent_.UpdateProfileFromObjectAsync(profile) : agent_.AddProfileFromObjectAsync(profile)
+        );
+        Log::AppendInfo("VpnProfiles: %s returned status=%d", operation, static_cast<int>(status));
         CheckResult(status);
     } catch (...) {
-        Log::AppendError("VpnProfiles: AddProfileFromObjectAsync failed");
+        Log::AppendError("VpnProfiles: %s failed", operation);
         throw;
     }
-    owned_.emplace(name, profile);
+    if (!update) owned_.emplace(name, profile);
 }
 
 VpnProfiles::Operation VpnProfiles::ConnectAsync(
