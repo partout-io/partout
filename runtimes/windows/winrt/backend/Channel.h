@@ -6,6 +6,7 @@
 #include "Tun.h"
 #include <winrt/Windows.Networking.Sockets.h>
 #include <winrt/Windows.Networking.Vpn.h>
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -26,6 +27,10 @@ public:
     std::unique_ptr<Tun> MakeTun();
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
+    void SetInterfaceIndex(uint32_t index) noexcept {
+        interface_index_.store(index);
+    }
+
 private:
     friend class Tun;
     friend struct ChannelTests;
@@ -37,6 +42,8 @@ private:
     int Write(const Tun &source, const uint8_t *bytes, size_t length) noexcept;
 
     winrt::Windows::Networking::Vpn::VpnChannel vpn_channel_;
+    // WireGuard can reopen its sockets on a worker thread during a handoff.
+    std::atomic<uint32_t> interface_index_{0};
     // Either lock protects a read of tun_. Replacement drains both packet paths.
     std::mutex receive_mutex_;
     std::shared_ptr<Writer> writer_;

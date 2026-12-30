@@ -15,13 +15,13 @@ public:
     // Adapter identity matters even when reachability remains true during a handoff.
     struct Path {
         winrt::guid adapter{};
-        bool reachable = false;
+        uint32_t interface_index = 0;
         bool initialized = false;
 
-        bool Update(winrt::guid id, bool available);
+        bool Update(winrt::guid id, uint32_t index);
     };
 
-    // A default route outranks a local-only path; lower combined metrics win.
+    // Prefer Internet access, then compare default-route costs within each level.
     struct Preference {
         uint32_t connectivity = 0;
         std::optional<uint64_t> metric;
@@ -34,14 +34,14 @@ public:
         size_t count, const std::function<std::optional<Preference>(size_t)> &preference
     );
     static winrt::Windows::Networking::Connectivity::ConnectionProfile PhysicalProfile();
-    static bool PhysicalInterfaces(void *, uint32_t *ipv4, uint32_t *ipv6);
+    static bool InterfaceFamilies(uint32_t index, uint32_t *ipv4, uint32_t *ipv6) noexcept;
 
     NetworkMonitor();
     ~NetworkMonitor();
 
-    // Callback arguments are (reachable, path_changed). The initial snapshot
+    // Callback arguments are (interface_index, path_changed). Zero means offline. The initial snapshot
     // reports path_changed=false; duplicate snapshots do not invoke the callback.
-    void Start(std::function<void(bool, bool)> notify);
+    void Start(std::function<void(uint32_t, bool)> notify);
     void Stop();
 
 private:

@@ -229,11 +229,12 @@ void Session::SetDelegate(const partout_controller_delegate *delegate) {
         monitor_->Stop();
         return;
     }
-    monitor_->Start([callbacks = *delegate](bool reachable, bool path_changed) {
-        const partout_reachability info{reachable};
-        Log::AppendDebug("Partout: physical interface reachable=%d path_changed=%d", reachable, path_changed);
+    monitor_->Start([this, callbacks = *delegate](uint32_t index, bool path_changed) {
+        const partout_reachability info{index != 0, index};
+        channel_->SetInterfaceIndex(index);
+        Log::AppendDebug("Partout: physical interface index=%u path_changed=%d", index, path_changed);
         if (callbacks.on_reachability) callbacks.on_reachability(callbacks.ctx, &info);
-        if (reachable && path_changed && callbacks.on_better_path) callbacks.on_better_path(callbacks.ctx);
+        if (info.reachable && path_changed && callbacks.on_better_path) callbacks.on_better_path(callbacks.ctx);
     });
 }
 

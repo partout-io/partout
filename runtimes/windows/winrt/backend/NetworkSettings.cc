@@ -218,7 +218,7 @@ NetworkSettings::RouteList NetworkSettings::ReadRoutes(
 
 bool ConfigureSockets(
     void *ctx,
-    const partout_reachability *,
+    const partout_reachability *reachability,
     const partout_socket_descriptor *sockets,
     size_t count
 ) noexcept {
@@ -229,9 +229,14 @@ bool ConfigureSockets(
             Log::AppendError("Partout::ConfigureSockets: missing descriptors");
             return false;
         }
+        if (!reachability || !reachability->reachable || !reachability->interface_index) {
+            Log::AppendError("Partout::ConfigureSockets: missing reachable interface");
+            return false;
+        }
+        const auto index = reachability->interface_index;
         uint32_t ipv4, ipv6;
-        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) {
-            Log::AppendError("Partout::ConfigureSockets: no physical interface");
+        if (!NetworkMonitor::InterfaceFamilies(index, &ipv4, &ipv6)) {
+            Log::AppendError("Partout::ConfigureSockets: interface %u unavailable", index);
             return false;
         }
         Log::AppendDebug("Partout::ConfigureSockets: IPv4 index=%u, IPv6 index=%u", ipv4, ipv6);
