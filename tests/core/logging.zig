@@ -8,7 +8,6 @@ const portable_c = @import("portable_c");
 
 const api = @import("source").core_api;
 const logging = @import("source").core_logging;
-const uuid = @import("source").core_uuid;
 
 fn logOptions(overrides: anytype) api.LogOptions {
     var options = logging.default_options;
@@ -842,7 +841,9 @@ fn expectArchives(dir: std.Io.Dir, expected: []const []const u8) !void {
         const suffix = entry.name["tunnel.log.".len..];
         const separator = std.mem.indexOfScalar(u8, suffix, '.') orelse return error.InvalidArchiveName;
         _ = try std.fmt.parseInt(i64, suffix[0..separator], 10);
-        try std.testing.expect(uuid.isValid(suffix[separator + 1 ..]));
+        const prefix = suffix[separator + 1 ..];
+        try std.testing.expectEqual(8, prefix.len);
+        for (prefix) |char| try std.testing.expect(std.ascii.isHex(char));
         const contents = try dir.readFileAlloc(std.testing.io, entry.name, std.testing.allocator, .limited(100));
         defer std.testing.allocator.free(contents);
         var matches: usize = 0;
