@@ -1353,9 +1353,9 @@ const ConnectionDaemon = struct {
         const current = self.connection orelse @panic("installTun but no connection");
         const names = try current.endpointHostnames(self.daemon.allocator);
         defer self.daemon.allocator.free(names);
-        var settings = info;
-        settings.endpoint_hostnames = if (names.len > 0) names else null;
-        const tunnel = self.daemon.controller.setTunnelSettings(settings) catch |err| {
+        var info_ex = info;
+        info_ex.endpoint_hostnames = if (names.len > 0) names else null;
+        const tunnel = self.daemon.controller.setTunnelSettings(info_ex) catch |err| {
             log.writef(.fault, "Unable to establish tunnel settings: {s}", .{@errorName(err)});
             return error.TunNotAvailable;
         };
