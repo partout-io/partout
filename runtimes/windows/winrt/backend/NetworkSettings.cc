@@ -80,7 +80,13 @@ NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptio
     const auto domains = domains_.DomainNameList();
     const auto suffix_count = domains.Size();
     for (const auto &endpoint : endpoints) {
-        const HostName host{to_hstring(endpoint)};
+        HostName host{nullptr};
+        try {
+            host = HostName{to_hstring(endpoint)};
+        } catch (const hresult_invalid_argument &) {
+            Log::AppendNotice("Partout: skipping invalid VPN endpoint hostname: %s", Log::Sensitive(endpoint.c_str()));
+            continue;
+        }
         if (host.Type() != HostNameType::DomainName) continue;
         const auto name = to_string(host.CanonicalName());
         for (uint32_t i = 0; i < suffix_count; ++i) {

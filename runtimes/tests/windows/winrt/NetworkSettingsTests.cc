@@ -44,7 +44,7 @@ int main() try {
         "profile":{"id":"profile","name":"Test","activeModulesIds":["vpn"],"modules":[
             {"type":"OpenVPN","value":{"id":"vpn","configuration":{"remotes":["example.org:udp:1194"]}}}
         ]},
-        "originalModuleId":"vpn","endpointHostnames":["vpn.example.org"],"modules":[
+        "originalModuleId":"vpn","endpointHostnames":["bad..example.org","vpn.example.org","bad/host"],"modules":[
             {"type":"IP","value":{"id":"ip","ipv4":{"subnets":["10.8.0.2"],"includedRoutes":[{}],"excludedRoutes":[]}}}
         ]
     })", {{"10.8.0.1"}, false}};
