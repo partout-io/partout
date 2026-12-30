@@ -69,8 +69,12 @@ int main() try {
         ]
     })"};
     const auto split_domains = split_dns.Domains().DomainNameList();
-    assert(split_domains.Size() == 2);
+    assert(split_domains.Size() == 3);
     assert(split_domains.GetAt(1).DomainName().CanonicalName() == L"wg.example.org");
+    const auto outside = split_domains.GetAt(2);
+    assert(outside.DomainNameType() == winrt::Windows::Networking::Vpn::VpnDomainNameType::FullyQualified);
+    assert(outside.DomainName().CanonicalName() == L"notexample.org");
+    assert(!outside.DnsServers() || outside.DnsServers().Size() == 0);
 
     const auto settings = Settings(R"({"modules":[
         {"type":"IP","value":{"id":"ip","mtu":1500,

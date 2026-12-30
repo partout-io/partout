@@ -13,13 +13,6 @@
 #include <system_error>
 
 namespace {
-bool MatchesSuffix(const std::string &name, const std::string &suffix) {
-    if (suffix.empty() || suffix == "." || name == suffix) return true;
-    if (name.size() <= suffix.size()) return false;
-    const auto offset = name.size() - suffix.size();
-    return (suffix.front() == '.' || name[offset - 1] == '.') && name.compare(offset, suffix.size(), suffix) == 0;
-}
-
 void CheckInterface(SOCKET socket, int level, int option, DWORD expected) {
     const auto name = level == IPPROTO_IP ? "IP_UNICAST_IF" : "IPV6_UNICAST_IF";
     // Both getters return host order, including IPv4 whose setter takes network order.
@@ -76,9 +69,10 @@ NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptio
         fallback.servers = controller_options.dnsFallbackServers;
         ApplyDNS(fallback);
     }
+    Validate();
     // Let Windows resolve the VPN's own hosts while the tunnel is reconnecting.
     const auto domains = domains_.DomainNameList();
-    const auto suffix_count = domains.Size();
+    if (domains.Size() == 0) return;
     for (const auto &endpoint : endpoints) {
         HostName host{nullptr};
         try {
@@ -88,16 +82,9 @@ NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptio
             continue;
         }
         if (host.Type() != HostNameType::DomainName) continue;
-        const auto name = to_string(host.CanonicalName());
-        for (uint32_t i = 0; i < suffix_count; ++i) {
-            const auto suffix = domains.GetAt(i).DomainName();
-            if (suffix && !MatchesSuffix(name, to_string(suffix.CanonicalName()))) continue;
-            domains.Append(VpnDomainNameInfo{to_hstring(name), VpnDomainNameType::FullyQualified, nullptr, nullptr});
-            Log::AppendDebug("Partout: VPN endpoint DNS exemption: %s", Log::Sensitive(name.c_str()));
-            break;
-        }
+        domains.Append(VpnDomainNameInfo{host.CanonicalName(), VpnDomainNameType::FullyQualified, nullptr, nullptr});
+        Log::AppendDebug("Partout: VPN endpoint DNS exemption: %s", Log::Sensitive(endpoint.c_str()));
     }
-    Validate();
 }
 
 uint32_t NetworkSettings::MaxFrame() const {
