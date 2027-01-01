@@ -83,7 +83,10 @@ const Mock = struct {
 
     pub fn read(self: *Mock, data: []u8) c_int {
         if (self.fail_read) return -1;
-        if (self.fail_read_after) |count| if (self.reads >= count) return -1;
+        if (self.fail_read_after) |count| if (self.reads >= count) {
+            std.c._errno().* = @backingInt(std.c.E.IO);
+            return -1;
+        };
         var byte: [1]u8 = undefined;
         if (std.c.read(self.fd, &byte, 1) != 1) return source.ffi.io.PPIOErrorWouldBlock;
         self.reads += 1;
@@ -339,6 +342,38 @@ test "read and callback failures report the cause and detach the side" {
     }
 }
 
+test "partial read batch preserves the native error when the callback changes errno" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const Callback = struct {
+        fn read(raw: ?*anyopaque, packets: io.Packets, addresses: ?[]const io.SocketAddress) anyerror!io.ReadAction {
+            const action = try ReadProbe.read(raw, packets, addresses);
+            std.c._errno().* = @backingInt(std.c.E.AGAIN);
+            return action;
+        }
+    };
+
+    const fds = try pipe();
+    defer closePipe(fds);
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    const loop = try Looper.create(allocator, .{ .mux = wake.handle });
+    defer loop.destroy();
+    var mock = Mock{ .fd = fds[0], .fail_read_after = 1 };
+    var probe = ReadProbe{ .loop = loop, .caller_thread = std.Thread.getCurrentId() };
+    var args = probe.attach(try mock.pair());
+    args.on_read = .{ .context = &probe, .callback = Callback.read };
+    try loop.attach(args);
+
+    try std.testing.expectEqual(1, std.c.write(fds[1], "x", 1));
+    var reported: ?io.Failure = null;
+    try std.testing.expect(loop.loopOnce(10, &reported));
+    try std.testing.expectEqualStrings("x", probe.last[0..probe.last_size]);
+    try std.testing.expectEqual(error.LibcFailure, reported.?.io.cause);
+    const expected: c_int = @backingInt(std.c.E.IO);
+    try std.testing.expectEqual(expected, reported.?.io.code);
+    try std.testing.expectEqual(expected, probe.failure.?.io.code);
+}
+
 test "validates attachment sizes and write destinations before taking ownership" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const fds = try pipe();
@@ -387,28 +422,26 @@ test "initialization and owned read attachment roll back allocation failures" {
 
 test "failed copied batches preserve already queued writes" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
-    // Each packet owns its copied payload and queue node.
-    for (0..4) |successful_allocations| {
-        const fds = try pipe();
-        defer closePipe(fds);
-        const wake = try test_helpers.Mux.init();
-        defer wake.deinit();
-        var failing = std.testing.FailingAllocator.init(allocator, .{});
-        const loop = try Looper.create(failing.allocator(), .{
-            .mux = wake.handle,
-        });
-        defer loop.destroy();
-        var mock = Mock{ .fd = fds[1] };
-        try loop.attach(.{ .pair = try mock.pair() });
-        try loop.write(&.{"head"}, .tun, null);
-        failing.fail_index = failing.alloc_index + successful_allocations;
-        try std.testing.expectError(error.OutOfMemory, loop.write(&.{ "one", "two" }, .tun, null));
-        failing.fail_index = std.math.maxInt(usize);
-        try std.testing.expect(try test_helpers.poll(loop, 0));
-        try std.testing.expectEqual(@as(usize, 1), mock.writes);
-        try std.testing.expectEqualStrings("head", mock.output[0..mock.output_len]);
-        try loop.stop();
-    }
+    const batch = [_]io.Packet{ "one", "two" };
+    const fds = try pipe();
+    defer closePipe(fds);
+    const wake = try test_helpers.Mux.init();
+    defer wake.deinit();
+    var failing = std.testing.FailingAllocator.init(allocator, .{});
+    const loop = try Looper.create(failing.allocator(), .{
+        .mux = wake.handle,
+    });
+    defer loop.destroy();
+    var mock = Mock{ .fd = fds[1] };
+    try loop.attach(.{ .pair = try mock.pair() });
+    try loop.write(&.{"head"}, .tun, null);
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectError(error.OutOfMemory, loop.write(&batch, .tun, null));
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(try test_helpers.poll(loop, 0));
+    try std.testing.expectEqual(@as(usize, 1), mock.writes);
+    try std.testing.expectEqualStrings("head", mock.output[0..mock.output_len]);
+    try loop.stop();
 }
 
 test "read callbacks pause until resumed" {

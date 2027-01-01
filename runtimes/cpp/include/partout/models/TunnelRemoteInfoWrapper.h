@@ -35,6 +35,7 @@ struct  TunnelRemoteInfoWrapper final
     std::string originalModuleId;
     std::optional<std::string> address;
     std::optional<std::vector<Partout::Models::TaggedModule>> modules;
+    std::optional<std::vector<std::string>> endpointHostnames;
 
     PARTOUT_API bool operator==(const TunnelRemoteInfoWrapper& other) const;
     PARTOUT_API bool operator!=(const TunnelRemoteInfoWrapper& other) const;

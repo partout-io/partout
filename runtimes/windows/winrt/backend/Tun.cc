@@ -1,63 +1,46 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <windows.h>
+#include <winsock2.h>
 #include "Tun.h"
-#include <partout/Log.h>
-#include <winrt/Windows.Storage.Streams.h>
-#include <climits>
-#include <cstring>
-#include <mutex>
+#include "Channel.h"
 
-using namespace winrt;
-using namespace winrt::Windows::Networking::Vpn;
+namespace Partout::WinRT {
+namespace {
+const partout_tun_callbacks TunCallbacks{
+    .read = [](void *ctx, uint8_t *dst, size_t len) {
+        return static_cast<Tun *>(ctx)->Read(dst, len);
+    },
+    .write = [](void *ctx, const uint8_t *src, size_t len) {
+        return static_cast<Tun *>(ctx)->Write(src, len);
+    },
+    .close = [](void *ctx) {
+        delete static_cast<Tun *>(ctx);
+    },
+    .watch = [](void *ctx) {
+        return reinterpret_cast<intptr_t>(static_cast<Tun *>(ctx)->Handle());
+    },
+    .physical_interfaces = [](void *ctx, uint32_t *ipv4, uint32_t *ipv6) {
+        return static_cast<Tun *>(ctx)->PhysicalInterfaces(ipv4, ipv6);
+    },
+};
+} // namespace
 
-namespace Partout {
+partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept {
+    if (!tun) return nullptr;
+    const auto wrapped = partout_tun_wrap_callbacks(tun.get(), &TunCallbacks);
+    if (wrapped) tun.release();
+    return wrapped;
+}
 
 Tun::~Tun() noexcept {
-    std::scoped_lock lock(state_.write_mutex, state_.receive_mutex);
-    // An older handle can outlive its replacement.
-    if (state_.tun == this) state_.tun = nullptr;
+    channel_.Detach(this);
 }
 
 int Tun::Write(const uint8_t *bytes, size_t length) noexcept {
-    if (!bytes || !length || length > INT_MAX) {
-        SetLastError(ERROR_INVALID_PARAMETER);
-        return -1;
-    }
-    std::lock_guard lock(state_.write_mutex);
-    if (state_.tun != this) {
-        SetLastError(ERROR_OPERATION_ABORTED);
-        return -1;
-    }
-    const auto &channel = state_.channel;
-    VpnPacketBuffer packet{nullptr};
-    try {
-        packet = channel.GetVpnReceivePacketBuffer();
-        const auto buffer = packet.Buffer();
-        if (length > buffer.Capacity()) throw hresult_invalid_argument();
-        memcpy(buffer.data(), bytes, length);
-        buffer.Length(static_cast<uint32_t>(length));
-        channel.AppendVpnReceivePacketBuffer(packet);
-        packet = nullptr; // Ownership returned to the channel.
-        channel.FlushVpnReceivePacketBuffers();
-    } catch (...) {
-        const auto error = to_hresult().value;
-        Log::AppendError(
-            "Partout::Tun: write failed: HRESULT=0x%08x, length=%zu",
-            static_cast<unsigned int>(error), length
-        );
-        // Return an unused pool buffer even if preparing the packet failed.
-        if (packet) {
-            try {
-                packet.Buffer().Length(0);
-                channel.AppendVpnReceivePacketBuffer(packet);
-                channel.FlushVpnReceivePacketBuffers();
-            } catch (...) {}
-        }
-        SetLastError(static_cast<DWORD>(error));
-        return -1;
-    }
-    return static_cast<int>(length);
+    return channel_.Write(*this, bytes, length);
 }
 
-} // namespace Partout
+bool Tun::PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept {
+    return channel_.PhysicalInterfaces(ipv4, ipv6);
+}
+} // namespace Partout::WinRT

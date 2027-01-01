@@ -30,6 +30,7 @@ bool Partout::Winsock::ConfigureSockets(
                 CheckSocket(api.setsockopt(
                     socket, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char *>(&ipv6), sizeof(ipv6)
                 ));
+                if (api.check_interface) api.check_interface(socket, IPPROTO_IPV6, IPV6_UNICAST_IF, ipv6);
             }
             if (only || !ipv4) continue;
         } else if (protocol.iAddressFamily != AF_INET || !ipv4) {
@@ -40,6 +41,7 @@ bool Partout::Winsock::ConfigureSockets(
         CheckSocket(api.setsockopt(
             socket, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char *>(&index), sizeof(index)
         ));
+        if (api.check_interface) api.check_interface(socket, IPPROTO_IP, IP_UNICAST_IF, ipv4);
     }
     return true;
 }

@@ -7,18 +7,16 @@
 #include "../SocketPolicy.h"
 #include "NetworkSettingsAPI.h"
 #include "helpers.h"
-#include <partout/models/TunnelRemoteInfoWrapper.h>
-#include <partout/PartoutError.h>
-#include <partout/Log.h>
+#include <partout/shared/ProfileExtensions.h>
+#include <partout/shared/PartoutError.h>
+#include <partout/shared/Log.h>
 #include <system_error>
-#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <limits>
 #include <mutex>
 #include <memory>
 #include <stdexcept>
-#include <type_traits>
 #include <vector>
 
 namespace {
@@ -99,6 +97,12 @@ public:
     bool Configure(const partout_socket_descriptor *sockets, size_t count) {
         std::lock_guard<std::mutex> lock(mutex_);
         return ConfigureSockets(sockets, count);
+    }
+
+    void PhysicalInterfaces(uint32_t &ipv4, uint32_t &ipv6) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ipv4 = Physical(AF_INET).InterfaceIndex;
+        ipv6 = Physical(AF_INET6).InterfaceIndex;
     }
 
     bool Reachable() {
@@ -370,20 +374,7 @@ private:
                 modules.on_demand = item->value;
             }
         };
-        for (const auto &entry : info.profile.modules) {
-            const auto id = std::visit([](const auto &item) -> std::string {
-                if constexpr (std::is_same_v<std::decay_t<decltype(item)>, Partout::Models::TaggedModuleCustom>) {
-                    return item.value.json.Value("id", std::string{});
-                } else {
-                    return item.value.id;
-                }
-            }, entry);
-            if (std::find(info.profile.activeModulesIds.begin(), info.profile.activeModulesIds.end(), id) == info.profile.activeModulesIds.end()) continue;
-            read(entry);
-            if (id == info.originalModuleId && info.modules) {
-                for (const auto &remote : *info.modules) read(remote);
-            }
-        }
+        Profile::ForEachTunnelModule(info, read);
         const bool has_ipv4 = modules.ip.ipv4 && !modules.ip.ipv4->subnets.empty();
         const bool has_ipv6 = modules.ip.ipv6 && !modules.ip.ipv6->subnets.empty();
         if (!has_ipv4 && !has_ipv6) throw std::invalid_argument("No tunnel addresses");
@@ -543,6 +534,18 @@ extern "C" bool NetworkSettingsConfigureSockets(void *context, const partout_soc
         return settings.Configure(sockets, count);
     } catch (...) {
         LogCurrentException("socket configuration");
+        return false;
+    }
+}
+
+extern "C" bool NetworkSettingsPhysicalInterfaces(void *context, uint32_t *ipv4, uint32_t *ipv6) {
+    if (!context || !ipv4 || !ipv6) return false;
+    try {
+        auto &settings = *static_cast<Partout::Wintun::NetworkSettings *>(context);
+        settings.PhysicalInterfaces(*ipv4, *ipv6);
+        return true;
+    } catch (...) {
+        LogCurrentException("physical interfaces");
         return false;
     }
 }

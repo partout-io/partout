@@ -68,7 +68,6 @@ fn noopSocketFactoryCreate(
     _: ?*anyopaque,
     _: std.mem.Allocator,
     _: ?api.ExtendedEndpoint,
-    _: u16,
     _: ?net.ReachabilityInfo,
     _: c_int,
 ) net.SocketFactory.Error!net.LinkDescriptor {

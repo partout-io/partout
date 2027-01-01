@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-#define PP_LOG_ARCHIVE_FORMAT "%s.%u.%s"
+#define PP_LOG_ARCHIVE_FORMAT "%s.%u.%.8s"
 
 #if PARTOUT_WINDOWS
 /* Up to four UTF-8 bytes per character in WIN32_FIND_DATAW.cFileName. */

@@ -11,7 +11,7 @@
 */
 
 #include <partout/models/TunnelRemoteInfoWrapper.h>
-#include <partout/JsonCodec.h>
+#include <partout/shared/JsonCodec.h>
 
 namespace Partout::Models
 {
@@ -63,7 +63,7 @@ bool TunnelRemoteInfoWrapper::operator==(const TunnelRemoteInfoWrapper& other) c
 {
     return
 
-    profile == other.profile && originalModuleId == other.originalModuleId && address == other.address && modules == other.modules;
+    profile == other.profile && originalModuleId == other.originalModuleId && address == other.address && modules == other.modules && endpointHostnames == other.endpointHostnames;
 }
 
 bool TunnelRemoteInfoWrapper::operator!=(const TunnelRemoteInfoWrapper& other) const
@@ -82,6 +82,8 @@ void to_json(nlohmann::json& j, const TunnelRemoteInfoWrapper& o)
         ::Partout::JsonCodec::WriteField(j, "address", o.address.value());
     if (o.modules.has_value())
         ::Partout::JsonCodec::WriteField(j, "modules", o.modules.value());
+    if (o.endpointHostnames.has_value())
+        ::Partout::JsonCodec::WriteField(j, "endpointHostnames", o.endpointHostnames.value());
 
 }
 
@@ -103,6 +105,12 @@ void from_json(const nlohmann::json& j, TunnelRemoteInfoWrapper& o)
         std::vector<Partout::Models::TaggedModule> temporary_modules;
         ::Partout::JsonCodec::Read(*value, temporary_modules);
         parsed.modules = std::move(temporary_modules);
+    }
+
+    if (const auto *value = ::Partout::JsonCodec::OptionalField(j, "endpointHostnames", false)) {
+        std::vector<std::string> temporary_endpointHostnames;
+        ::Partout::JsonCodec::Read(*value, temporary_endpointHostnames);
+        parsed.endpointHostnames = std::move(temporary_endpointHostnames);
     }
 
     o = std::move(parsed);

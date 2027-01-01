@@ -52,6 +52,8 @@ pub const Failure = union(enum) {
 };
 
 /// Infallible callback for delayed execution. The owner handles failures.
+/// The scheduler copies the task and borrows its context. Keep the context
+/// alive until the callback returns or the pending task is cancelled or replaced.
 pub const TimedTask = struct {
     context: ?*anyopaque = null,
     callback: *const fn (?*anyopaque) void,
@@ -258,17 +260,19 @@ pub const Waiter = struct {
 pub const FileDescriptor = io_c.pp_fd;
 pub const SocketDescriptor = io_c.pp_socket_fd;
 
-/// A descriptor includes:
-/// - The `fd` to watch for I/O events.
-/// - The `io` interface to perform reads and writes.
+/// Copies share one wrapper. Its owner must call cleanup() exactly once.
 pub const NativeDescriptor = struct {
+    /// Borrowed for readiness polling. The descriptor does not close it directly.
     fd: FileDescriptor,
+    /// Performs I/O and releases the wrapper on cleanup.
     io: NativeInterface,
 
+    /// Destroys the wrapper and invalidates every copy of this descriptor.
     pub fn cleanup(self: NativeDescriptor) void {
         self.io.cleanup();
     }
 
+    /// Borrows the wrapper until the owner cleans up the descriptor.
     pub fn tunWrapper(self: NativeDescriptor) ?*TunWrapper {
         return switch (self.io) {
             .tun => |tun| tun,
@@ -562,6 +566,8 @@ pub const SocketWrapper = struct {
         return if (io_c.pp_fd_is_valid(fd)) fd else null;
     }
 
+    /// Transfers wrapper ownership to the descriptor. Use cleanup() on the
+    /// descriptor instead of destroying the wrapper separately.
     pub fn linkDescriptor(self: *SocketWrapper) LinkDescriptor {
         return .{
             .fd = io_c.pp_socket_get_watch_fd(self.socket),
@@ -621,6 +627,8 @@ pub const TunWrapper = struct {
         return if (io_c.pp_fd_is_valid(fd)) fd else null;
     }
 
+    /// Success transfers wrapper ownership to the descriptor. On failure
+    /// the caller still owns the wrapper and must destroy it.
     pub fn tunDescriptor(self: *TunWrapper) !TunDescriptor {
         const fd = self.muxDescriptor() orelse return error.LibcFailure;
         if (io_c.pp_fd_set_nonblocking(fd, null) != 0) return error.LibcFailure;
@@ -648,147 +656,6 @@ fn mapWriteResult(_: Side, result: c_int, comptime maps_no_space: bool) !usize {
     if (result < 0) return error.LibcFailure;
     return @intCast(result);
 }
-
-/// A readiness-driven thread supplies borrowed input; writes submit directly.
-/// No thread starts until a receiver is registered. Removal wakes and joins it.
-pub const CallbackTransport = struct {
-    pub const Descriptor = DescriptorPair;
-
-    /// Packet callbacks borrow their payload and source until return. Clearing the
-    /// receiver drains delivery before its context can be released.
-    pub const OnReceive = ?*const fn (
-        context: ?*anyopaque,
-        bytes: []const u8,
-        source: ?*const SocketAddress,
-        code: i32,
-    ) bool;
-
-    pub const WriteResult = enum { ok, again, dropped, failed };
-
-    allocator: std.mem.Allocator,
-    descriptor: Descriptor,
-    io_lock: core.Mutex = .{},
-    readiness: Waiter,
-    receive_thread: ?std.Thread = null,
-    on_receive: OnReceive = null,
-    receive_context: ?*anyopaque = null,
-    stop_receiving: bool = false,
-    writes_stopped: bool = false,
-
-    /// Takes descriptor ownership on entry, including allocation failure.
-    pub fn create(allocator: std.mem.Allocator, descriptor: Descriptor) std.mem.Allocator.Error!*CallbackTransport {
-        errdefer releaseDescriptor(descriptor);
-        const self = try allocator.create(CallbackTransport);
-        errdefer allocator.destroy(self);
-        self.* = .{
-            .allocator = allocator,
-            .descriptor = descriptor,
-            .readiness = Waiter.init() orelse return error.OutOfMemory,
-        };
-        return self;
-    }
-
-    pub fn cleanup(self: *CallbackTransport) void {
-        self.stopWrites();
-        self.setOnReceive(null, null) catch unreachable;
-        self.readiness.deinit();
-        self.io_lock.deinit();
-        releaseDescriptor(self.descriptor);
-        self.allocator.destroy(self);
-    }
-
-    pub fn setOnReceive(self: *CallbackTransport, callback: OnReceive, context: ?*anyopaque) error{ReceiveSetupFailed}!void {
-        if (callback == null) {
-            self.io_lock.lock();
-            self.stop_receiving = true;
-            self.readiness.wake();
-            self.io_lock.unlock();
-            if (self.receive_thread) |thread| thread.join();
-            self.receive_thread = null;
-            self.on_receive = null;
-            self.receive_context = null;
-            return;
-        }
-        if (self.receive_thread != null) return error.ReceiveSetupFailed;
-        self.on_receive = callback;
-        self.receive_context = context;
-        self.stop_receiving = false;
-        self.receive_thread = std.Thread.spawn(.{}, receivePackets, .{self}) catch {
-            self.on_receive = null;
-            self.receive_context = null;
-            return error.ReceiveSetupFailed;
-        };
-    }
-
-    pub fn stopWrites(self: *CallbackTransport) void {
-        self.io_lock.lock();
-        self.writes_stopped = true;
-        self.io_lock.unlock();
-    }
-
-    pub fn write(self: *CallbackTransport, bytes: []const u8, destination: ?SocketAddress) WriteResult {
-        self.io_lock.lock();
-        defer self.io_lock.unlock();
-        if (self.writes_stopped) return .failed;
-        const descriptor = self.descriptor.unwrap();
-        const size = descriptor.io.writePacket(bytes, 0, destination) catch |err| return switch (err) {
-            error.WouldBlock, error.Backpressure => .again,
-            error.DatagramDropped => if (self.descriptor == .link) .dropped else .failed,
-            else => .failed,
-        };
-        return if (size == bytes.len) .ok else .failed;
-    }
-
-    fn receivePackets(self: *CallbackTransport) void {
-        const descriptor = self.descriptor.unwrap();
-        var buffer: [65535]u8 = undefined;
-        while (true) {
-            self.io_lock.lock();
-            if (self.stop_receiving) {
-                self.io_lock.unlock();
-                return;
-            }
-            var address = std.mem.zeroes(SocketAddress);
-            const size = descriptor.io.readPacket(&buffer, &address) catch |err| {
-                if (err == error.DatagramDropped) {
-                    self.io_lock.unlock();
-                    continue;
-                }
-                if (err == error.WouldBlock) {
-                    _ = descriptor.io.waitForReadiness(false, &self.readiness, &self.io_lock) catch {
-                        self.io_lock.unlock();
-                        self.reportReceiveFailure();
-                        return;
-                    };
-                    self.io_lock.unlock();
-                    continue;
-                }
-                self.io_lock.unlock();
-                self.reportReceiveFailure();
-                return;
-            } orelse {
-                self.io_lock.unlock();
-                self.reportReceiveFailure();
-                return;
-            };
-            if (self.descriptor == .link and descriptor.io == .socket and !descriptor.io.isUnconnected())
-                address = descriptor.io.socket.remoteAddress() orelse address;
-            self.io_lock.unlock();
-            if (!self.on_receive.?(self.receive_context, buffer[0..size], if (self.descriptor == .link) &address else null, 0)) return;
-        }
-    }
-
-    fn reportReceiveFailure(self: *CallbackTransport) void {
-        self.io_lock.lock();
-        const stopping = self.stop_receiving;
-        self.io_lock.unlock();
-        if (!stopping) _ = self.on_receive.?(self.receive_context, &.{}, null, -1);
-    }
-
-    pub fn releaseDescriptor(descriptor: Descriptor) void {
-        descriptor.unwrap().cleanup();
-    }
-};
 
 pub const testing = struct {
     pub fn reachable(value: bool) ReachabilityInfo {

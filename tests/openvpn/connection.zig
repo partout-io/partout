@@ -6,6 +6,7 @@ const std = @import("std");
 
 const builtin = @import("builtin");
 const source = @import("source");
+const CapturingLogger = @import("internal/logging.zig").CapturingLogger;
 
 const core = source.core;
 const connection = source.openvpn_connection;
@@ -14,6 +15,107 @@ const net = source.net;
 const io = source.net_io;
 
 const api = core.api;
+
+test "OpenVPN logs the specific cause before returning IncompleteModule" {
+    const Check = struct {
+        fn ignoreEvent(_: *anyopaque, _: net.Connection.Event) void {}
+
+        fn expectIncomplete(
+            configuration: api.OpenVPNConfiguration,
+            credentials: ?api.OpenVPNCredentials,
+            comptime reason: []const u8,
+        ) !void {
+            try std.testing.expectError(error.IncompleteModule, create(configuration, credentials));
+            try std.testing.expectEqualStrings("Incomplete OpenVPN module: " ++ reason, CapturingLogger.lastMessage());
+        }
+
+        fn create(configuration: api.OpenVPNConfiguration, credentials: ?api.OpenVPNCredentials) !void {
+            const module_id: api.UUID = "11111111-1111-4111-8111-111111111111".*;
+            const profile = api.Profile{
+                .id = "22222222-2222-4222-8222-222222222222".*,
+                .name = "OpenVPN",
+                .modules = &.{.{ .OpenVPN = .{
+                    .id = module_id,
+                    .configuration = configuration,
+                    .credentials = credentials,
+                } }},
+                .active_modules_ids = &.{module_id},
+            };
+            var context = connection.ConnectionContext{ .session_options = .{ .backend = .mock } };
+            const created = try connection.createConnection(
+                &context,
+                std.testing.allocator,
+                source.net_connection.activeConnectionModule(&profile).?,
+                .{
+                    .profile = &profile,
+                    .events = .{ .ctx = &context, .event = ignoreEvent },
+                    .resolver = mock.noopDNSResolver(),
+                    .factory = mock.noopSocketFactory(),
+                },
+            );
+            defer created.destroy();
+        }
+    };
+    const logging = source.core_logging;
+    logging.init(logging.default_options, false, CapturingLogger.log, null);
+    defer logging.deinit();
+
+    const configuration = api.OpenVPNConfiguration{
+        .auth_user_pass = true,
+        .remotes = &.{api.ExtendedEndpoint.init("192.0.2.1", .init(.udp, 1194)).?},
+    };
+    try Check.expectIncomplete(configuration, null, "auth-user-pass requires credentials");
+    try Check.expectIncomplete(configuration, .{ .otp_method = .none }, "auth-user-pass requires a username");
+    try Check.expectIncomplete(
+        configuration,
+        .{ .password = "password", .otp_method = .none },
+        "auth-user-pass requires a username",
+    );
+    try Check.create(configuration, .{ .username = "user", .otp_method = .none });
+
+    try Check.expectIncomplete(.{ .tls_wrap = .{ .strategy = .cryptV2 } }, null, "invalid configuration: MissingWrappedKey");
+    try Check.expectIncomplete(.{}, null, "missing remotes");
+    try Check.expectIncomplete(.{ .remotes = &.{} }, null, "empty remote list");
+}
+
+test "OpenVPN endpoint hostnames use processed remotes and omit IP literals" {
+    const allocator = std.testing.allocator;
+    const module_id: api.UUID = "11111111-1111-4111-8111-111111111111".*;
+    const profile = api.Profile{
+        .modules = &.{.{ .OpenVPN = .{
+            .id = module_id,
+            .configuration = .{
+                .randomize_hostnames = true,
+                .remotes = &.{
+                    .{ .address = "vpn.example.org", .proto = .init(.udp, 1194) },
+                    .{ .address = "192.0.2.1", .proto = .init(.tcp, 443) },
+                    .{ .address = "2001:db8::1", .proto = .init(.udp6, 1194) },
+                },
+            },
+        } }},
+        .active_modules_ids = &.{module_id},
+    };
+    var context = connection.ConnectionContext{ .session_options = .{ .backend = .mock } };
+    const created = try connection.createConnection(
+        &context,
+        allocator,
+        source.net_connection.activeConnectionModule(&profile).?,
+        .{
+            .profile = &profile,
+            .events = .{ .ctx = &context, .event = struct {
+                fn ignore(_: *anyopaque, _: net.Connection.Event) void {}
+            }.ignore },
+            .resolver = mock.noopDNSResolver(),
+            .factory = mock.noopSocketFactory(),
+        },
+    );
+    defer created.destroy();
+    const names = try created.endpointHostnames(allocator);
+    defer allocator.free(names);
+    try std.testing.expectEqual(@as(usize, 1), names.len);
+    try std.testing.expect(std.mem.endsWith(u8, names[0], ".vpn.example.org"));
+    try std.testing.expectEqualStrings(created.endpoints().?[0].address, names[0]);
+}
 
 test "OpenVPN preserves authentication for reconnect and rebind shutdown" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;

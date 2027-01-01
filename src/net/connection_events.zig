@@ -10,8 +10,8 @@ const api = core.api;
 /// Notification payloads borrowed for the duration of ConnectionEvents.emit().
 pub const ConnectionEvent = union(enum) {
     established: ConnectionEvents.Success,
-    /// Refresh the link, optionally replacing TUN with the supplied settings.
-    /// Restart gracefully when in-place rebind is unsupported.
+    /// Refresh the link and TUN with the supplied settings.
+    /// Restart gracefully when settings are absent or in-place rebind is unsupported.
     needs_rebind: ?api.TunnelRemoteInfoWrapper,
     failed: ConnectionEvents.Failure,
     stopped,

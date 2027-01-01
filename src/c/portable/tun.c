@@ -153,6 +153,14 @@ pp_fd pp_tun_get_watch_fd(const pp_tun tun) {
     return (pp_fd)tun->callbacks.watch(tun->ctx);
 }
 
+#if PARTOUT_WINDOWS
+bool pp_tun_physical_interfaces(void *raw, uint32_t *ipv4, uint32_t *ipv6) {
+    const pp_tun tun = raw;
+    if (!tun || !tun->callbacks.physical_interfaces) return false;
+    return tun->callbacks.physical_interfaces(tun->ctx, ipv4, ipv6);
+}
+#endif
+
 void pp_tun_free(pp_tun tun) {
     if (!tun) return;
     tun->callbacks.close(tun->ctx);

@@ -42,7 +42,7 @@ private extension OpenVPNModule {
         guard configuration?.authUserPass == true else {
             return false
         }
-        return credentials?.isEmpty ?? true
+        return credentials?.username.isEmpty ?? true
     }
 }
 

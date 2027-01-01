@@ -13,12 +13,15 @@ public struct TunnelRemoteInfoWrapper: Sendable, Codable, Hashable {
     public var address: Address?
     /** Connection-derived modules to inject immediately after the originating module. Omitted when the profile alone supplies settings. */
     public var modules: [TaggedModule]?
+    /** Hostnames the active connection needs to resolve independently of tunnel DNS. */
+    public var endpointHostnames: [String]?
 
-    public init(profile: TaggedProfile, originalModuleId: UniqueID, address: Address? = nil, modules: [TaggedModule]? = nil) {
+    public init(profile: TaggedProfile, originalModuleId: UniqueID, address: Address? = nil, modules: [TaggedModule]? = nil, endpointHostnames: [String]? = nil) {
         self.profile = profile
         self.originalModuleId = originalModuleId
         self.address = address
         self.modules = modules
+        self.endpointHostnames = endpointHostnames
     }
 }
 

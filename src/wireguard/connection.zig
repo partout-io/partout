@@ -25,13 +25,7 @@ pub fn createConnection(
 ) net.ConnectionCreateError!net.Connection {
     const raw = ptr orelse return error.MissingConnectionImplementation;
     const ctx: *const ConnectionContext = @ptrCast(@alignCast(raw));
-    return WireGuardConnection.create(
-        allocator,
-        ctx.backend,
-        WireGuardAdapter.default_daemon_io,
-        module,
-        sandbox,
-    );
+    return WireGuardConnection.create(allocator, ctx.backend, module, sandbox);
 }
 
 pub const ConnectionContext = struct {
@@ -50,6 +44,8 @@ const WireGuardConnection = struct {
     adapter: WireGuardAdapter,
     /// Owns the profile-expanded clone referenced by the adapter.
     configuration: api.WireGuardConfiguration,
+    /// Peer addresses borrow storage from configuration.
+    peer_endpoints: []const api.ExtendedEndpoint,
     /// Captured event sink; Go workers also report I/O failures through it.
     events: net.Connection.Events,
     writer: net.ConnectionWriter,
@@ -63,7 +59,6 @@ const WireGuardConnection = struct {
     fn create(
         allocator: std.mem.Allocator,
         backend: impl.Backend,
-        daemon_io: net.Connection.DaemonIO,
         module: net.ConnectionModule,
         sandbox: net.Sandbox,
     ) net.ConnectionCreateError!net.Connection {
@@ -90,10 +85,20 @@ const WireGuardConnection = struct {
         );
         errdefer configuration.deinit(allocator);
 
+        var peers: std.ArrayList(api.ExtendedEndpoint) = .empty;
+        errdefer peers.deinit(allocator);
+        for (configuration.peers) |peer| {
+            const endpoint = peer.endpoint orelse continue;
+            try peers.append(allocator, .{
+                .address = endpoint.address,
+                .proto = .init(.udp, endpoint.port),
+            });
+        }
         created.* = .{
             .allocator = allocator,
             .adapter = undefined,
             .configuration = configuration,
+            .peer_endpoints = try peers.toOwnedSlice(allocator),
             .events = sandbox.events,
             .writer = sandbox.writer orelse @panic("WireGuardConnection requires a looper writer"),
             .data_count_timer = .{},
@@ -103,17 +108,15 @@ const WireGuardConnection = struct {
             .temporary_shutdown_retry_timer_active = false,
             .temporary_shutdown_retry_delay_ms = 2000,
         };
-        created.adapter = try WireGuardAdapter.init(
+        created.adapter = WireGuardAdapter.init(
             module_id,
             backend,
-            daemon_io,
             sandbox.resolver,
             sandbox.factory,
             sandbox.profile,
             &created.configuration,
             sandbox.options.dns_timeout,
         );
-        created.adapter.setFailureReporter(created, onIOFailure);
         log.write(.notice, "Using WireGuardConnection");
         return created.asConnection();
     }
@@ -124,43 +127,30 @@ const WireGuardConnection = struct {
         self.stopDataCountTimer();
         self.cancelTemporaryShutdownRetry();
         self.adapter.deinit(allocator);
+        allocator.free(self.peer_endpoints);
         self.configuration.deinit(allocator);
         allocator.destroy(self);
-    }
-
-    fn onIOFailure(raw: *anyopaque) void {
-        const self: *WireGuardConnection = @ptrCast(@alignCast(raw));
-        const log_scope = log.enter(self.adapter.profile.id);
-        defer log_scope.leave();
-        log.write(.err, "WireGuard native I/O failed");
-        self.events.emit(.{ .failed = .{
-            .err_pair = .{ .code = .ioFailure },
-            .disposition = .reconnect,
-        } });
     }
 
     fn asConnection(self: *WireGuardConnection) net.Connection {
         return .{
             .ptr = self,
             .vtable = &wireguard_connection_vtable,
-            .daemon_io = self.adapter.daemonIO(),
-            .local_port = @intCast(self.configuration.interface.listen_port orelse 0),
+            .daemon_io = wireguard_io,
         };
     }
 
-    fn start(self: *WireGuardConnection, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
+    fn start(self: *WireGuardConnection) net.ConnectionStartError!net.Connection.StartResult {
         log.write(.info, "Start tunnel");
-        const info = (self.adapter.start(self.allocator, remote) catch |err|
+        const info = (self.adapter.start(self.allocator) catch |err|
             return activationError(err)) orelse return .started;
-        if (self.adapter.isStarted()) self.backendStarted();
         return .{ .established = .{ .info = info } };
     }
 
     fn commit(self: *WireGuardConnection, descriptor: net.TunDescriptor) net.ConnectionStartError!void {
         log.write(.info, "Commit WireGuard TUN");
-        const was_started = self.adapter.isStarted();
         self.adapter.commit(self.allocator, descriptor) catch |err| return activationError(err);
-        if (!was_started and self.adapter.isStarted()) self.backendStarted();
+        self.backendStarted();
     }
 
     fn backendStarted(self: *WireGuardConnection) void {
@@ -170,21 +160,20 @@ const WireGuardConnection = struct {
         };
     }
 
-    fn rebind(self: *WireGuardConnection, remote: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
-        const was_started = self.adapter.isStarted();
-        const rebound = self.adapter.rebind(self.allocator, remote, tun) catch |err| return activationError(err);
+    fn rebind(self: *WireGuardConnection, tun: net.TunDescriptor) net.ConnectionStartError!bool {
+        const rebound = self.adapter.rebind(self.allocator, tun) catch |err| return activationError(err);
         if (!rebound) {
             self.scheduleTemporaryShutdownRetry();
             return true;
         }
-        if (!was_started and self.adapter.isStarted()) self.backendStarted();
-        return !self.adapter.isStopped();
+        self.backendStarted();
+        return true;
     }
 
     fn stop(self: *WireGuardConnection) void {
         self.stopDataCountTimer();
         self.cancelTemporaryShutdownRetry();
-        const had_state = self.adapter.hasResources();
+        const had_state = !self.adapter.isStopped();
         self.adapter.stop(self.allocator);
         if (had_state) {
             log.write(.info, "Stop tunnel");
@@ -195,7 +184,7 @@ const WireGuardConnection = struct {
     fn networkChange(self: *WireGuardConnection, reachability: net.ReachabilityInfo) void {
         self.cancelTemporaryShutdownRetry();
         switch (self.adapter.didUpdateReachable(self.allocator, reachability.reachable)) {
-            .unchanged => self.prepareLinkRefresh(null),
+            .unchanged => {},
             .needs_rebind => |info| self.prepareLinkRefresh(info),
             .retry => |err| {
                 self.reportActivationFailure(err);
@@ -204,13 +193,9 @@ const WireGuardConnection = struct {
         }
     }
 
-    fn betterPath(self: *WireGuardConnection) void {
-        self.prepareLinkRefresh(null);
-    }
-
-    fn prepareLinkRefresh(self: *WireGuardConnection, info: ?api.TunnelRemoteInfoWrapper) void {
+    fn prepareLinkRefresh(self: *WireGuardConnection, info: api.TunnelRemoteInfoWrapper) void {
         var owned = info;
-        defer if (owned) |*value| value.deinit(self.allocator);
+        defer owned.deinit(self.allocator);
         self.adapter.prepareLinkRefresh(info, self.events);
     }
 
@@ -448,9 +433,14 @@ fn cloneSubnet(
     };
 }
 
-fn start(ptr: *anyopaque, remote: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
+fn endpoints(ptr: *anyopaque) ?[]const api.ExtendedEndpoint {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
-    return self.start(remote);
+    return if (self.peer_endpoints.len > 0) self.peer_endpoints else null;
+}
+
+fn start(ptr: *anyopaque, _: net.RemoteDescriptor) net.ConnectionStartError!net.Connection.StartResult {
+    const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
+    return self.start();
 }
 
 fn commit(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartError!void {
@@ -458,20 +448,28 @@ fn commit(ptr: *anyopaque, descriptor: net.TunDescriptor) net.ConnectionStartErr
     return self.commit(descriptor);
 }
 
-fn rebind(ptr: *anyopaque, remote: net.RemoteDescriptor, tun: ?net.TunDescriptor) net.ConnectionStartError!bool {
+fn rebind(ptr: *anyopaque, tun: net.TunDescriptor) net.ConnectionStartError!bool {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
-    return self.rebind(remote, tun);
+    return self.rebind(tun);
 }
 
-const wireguard_connection_vtable = net.Connection.VTable{
-    .start = start,
+const wireguard_io = net.Connection.DaemonIO{ .connection = .{
+    .refresh = .{ .rebind = rebind },
     .commit = commit,
-    .rebind = rebind,
+} };
+
+const wireguard_connection_vtable = net.Connection.VTable{
+    .endpoints = endpoints,
+    .start = start,
+    .shutdown = shutdown,
     .stop = stop,
     .network_change = networkChange,
     .better_path = betterPath,
     .destroy = destroy,
 };
+
+// WireGuard has no exit notification. The adapter closes its I/O in stop.
+fn shutdown(_: *anyopaque, _: net.Connection.ShutdownReason) void {}
 
 fn stop(ptr: *anyopaque) void {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
@@ -483,10 +481,7 @@ fn networkChange(ptr: *anyopaque, reachability: net.ReachabilityInfo) void {
     self.networkChange(reachability);
 }
 
-fn betterPath(ptr: *anyopaque) void {
-    const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
-    self.betterPath();
-}
+fn betterPath(_: *anyopaque) void {}
 
 fn destroy(ptr: *anyopaque) void {
     const self: *WireGuardConnection = @ptrCast(@alignCast(ptr));
@@ -494,16 +489,6 @@ fn destroy(ptr: *anyopaque) void {
 }
 
 pub const testing = struct {
-    pub fn createConnection(
-        allocator: std.mem.Allocator,
-        backend: impl.Backend,
-        daemon_io: net.Connection.DaemonIO,
-        module: net.ConnectionModule,
-        sandbox: net.Sandbox,
-    ) net.ConnectionCreateError!net.Connection {
-        return WireGuardConnection.create(allocator, backend, daemon_io, module, sandbox);
-    }
-
     pub fn dataCountIntervalMs(connection: net.Connection) u32 {
         const self: *const WireGuardConnection = @ptrCast(@alignCast(connection.ptr));
         return self.data_count_interval_ms;

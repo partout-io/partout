@@ -4,29 +4,15 @@
 #pragma once
 
 #include "ReceiveQueue.h"
-#include <winrt/Windows.Networking.Vpn.h>
-#include <mutex>
+#include <partout.h>
+#include <memory>
 
-namespace Partout {
+namespace Partout::WinRT {
+class Channel;
+
 class Tun final {
 public:
-    struct State final {
-        winrt::Windows::Networking::Vpn::VpnChannel channel;
-        // Flush can reenter Encapsulate. Either lock protects a read of tun,
-        // but changing it must drain both packet delivery and channel writes.
-        std::mutex receive_mutex;
-        std::mutex write_mutex;
-        Tun *tun = nullptr;
-
-        explicit State(winrt::Windows::Networking::Vpn::VpnChannel const &value) : channel(value) {}
-
-        void SetTun(Tun *value) {
-            std::scoped_lock lock(write_mutex, receive_mutex);
-            tun = value;
-        }
-    };
-
-    explicit Tun(State &state) : state_(state) {}
+    explicit Tun(Channel &channel) : channel_(channel) {}
     ~Tun() noexcept;
     Tun(const Tun &) = delete;
     Tun &operator=(const Tun &) = delete;
@@ -44,9 +30,12 @@ public:
     }
 
     int Write(const uint8_t *bytes, size_t length) noexcept;
+    bool PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept;
 
 private:
-    State &state_;
+    Channel &channel_;
     ReceiveQueue queue_;
 };
-} // namespace Partout
+
+partout_tun WrapTun(std::unique_ptr<Tun> tun) noexcept;
+} // namespace Partout::WinRT

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 struct wintun_context {
+    void *settings;
     HMODULE library;
     WINTUN_ADAPTER_HANDLE adapter;
     WINTUN_SESSION_HANDLE session;
@@ -27,11 +28,17 @@ static int read_tun(void *ctx, uint8_t *dst, size_t dst_len);
 static int write_tun(void *ctx, const uint8_t *src, size_t src_len);
 static intptr_t watch_tun(void *ctx);
 
+static bool physical_interfaces(void *ctx, uint32_t *ipv4, uint32_t *ipv6) {
+    const struct wintun_context *tun = ctx;
+    return NetworkSettingsPhysicalInterfaces(tun->settings, ipv4, ipv6);
+}
+
 static const partout_tun_callbacks tun_callbacks = {
     .read = read_tun,
     .write = write_tun,
     .close = close_tun,
     .watch = watch_tun,
+    .physical_interfaces = physical_interfaces,
 };
 
 static partout_tun open_tun(void *settings, const char *uuid, const char *json) {
@@ -45,6 +52,7 @@ static partout_tun open_tun(void *settings, const char *uuid, const char *json) 
     }
 
     struct wintun_context *tun = pp_alloc(sizeof(*tun));
+    tun->settings = settings;
     tun->library = wintun;
     WINTUN_CREATE_ADAPTER_FUNC *create_adapter;
     WINTUN_GET_ADAPTER_LUID_FUNC *get_adapter_luid;

@@ -51,6 +51,7 @@ pub const TunnelController = struct {
         cancel_tunnel_connection: *const fn (?*anyopaque, ?api.PartoutErrorPair) void,
     };
 
+    /// Returns an owned wrapper. Destroy it or transfer it to a TUN descriptor.
     pub fn setTunnelSettings(self: TunnelController, info: api.TunnelRemoteInfoWrapper) Error!*TunWrapper {
         return self.vtable.set_tunnel_settings(self.ptr, info);
     }
@@ -181,7 +182,6 @@ pub const SocketFactory = struct {
             ptr: ?*anyopaque,
             allocator: std.mem.Allocator,
             endpoint: ?api.ExtendedEndpoint,
-            local_port: u16,
             reachability: ?io.ReachabilityInfo,
             timeout: c_int,
         ) Error!io.LinkDescriptor,
@@ -198,11 +198,11 @@ pub const SocketFactory = struct {
         return self.vtable.current_reachability(self.ptr);
     }
 
+    /// The caller owns the returned descriptor until it transfers ownership.
     pub fn create(
         self: SocketFactory,
         allocator: std.mem.Allocator,
         endpoint: ?api.ExtendedEndpoint,
-        local_port: u16,
         reachability: ?io.ReachabilityInfo,
         timeout: u32,
     ) Error!io.LinkDescriptor {
@@ -214,7 +214,6 @@ pub const SocketFactory = struct {
             self.ptr,
             allocator,
             endpoint,
-            local_port,
             reachability,
             native_timeout,
         );
@@ -308,6 +307,8 @@ pub const ConnectionWriter = struct {
         return self.vtable.write_packets(self.ptr, packets, side, destination);
     }
 
+    /// Cancel pending timers before releasing their borrowed task contexts.
+    /// A failed replacement leaves the previous task scheduled.
     pub fn scheduleTimer(self: ConnectionWriter, timer: *io.Timer, delay_ms: u64, task: io.TimedTask) looper_helpers.SubmissionError!void {
         return self.vtable.schedule_timer(self.ptr, timer, delay_ms, task);
     }

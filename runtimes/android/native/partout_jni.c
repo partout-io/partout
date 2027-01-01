@@ -200,7 +200,17 @@ Java_io_partout_PartoutRuntime_exportModule(JNIEnv *env, jobject thiz, jstring m
     return result;
 }
 
-JNIEXPORT jint JNICALL
+static void throw_daemon_error(JNIEnv *env, jint result) {
+    if ((*env)->ExceptionCheck(env)) return;
+    jclass type = (*env)->FindClass(env, "io/partout/abi/PartoutException");
+    if (!type) return;
+    jmethodID init = (*env)->GetMethodID(env, type, "<init>", "(I)V");
+    if (!init) return;
+    jthrowable error = (*env)->NewObject(env, type, init, result);
+    if (error) (*env)->Throw(env, error);
+}
+
+JNIEXPORT jlong JNICALL
 Java_io_partout_PartoutRuntime_daemonStart(
         JNIEnv *env,
         jobject thiz,
@@ -212,6 +222,7 @@ Java_io_partout_PartoutRuntime_daemonStart(
         jlong featureFlags
 ) {
     (void) thiz;
+    partout_daemon daemon = NULL;
     jint result = PartoutCompletionCodeMemory;
     const char *jni_cache_dir = NULL;
     const char *jni_profile = (*env)->GetStringUTFChars(env, profile, NULL);
@@ -227,36 +238,38 @@ Java_io_partout_PartoutRuntime_daemonStart(
 
     partout_daemon_start_args args = {0};
     args.profile = jni_profile;
-    args.options.is_daemon = false;
     args.options.cancels_unrecoverable = true;
     args.options.cache_dir = jni_cache_dir;
     args.options.min_data_count_delta = minDataCountDelta;
     args.options.crypto = cryptoBackend;
     args.options.feature_flags = (uint64_t) featureFlags;
     args.bindings = &bindings;
-    result = partout_daemon_start(&args);
+    result = partout_daemon_start(&daemon, &args);
 
 failure:
     if (jni_profile) (*env)->ReleaseStringUTFChars(env, profile, jni_profile);
     if (jni_cache_dir) (*env)->ReleaseStringUTFChars(env, cacheDir, jni_cache_dir);
-    return result;
+    if (result != PartoutCompletionCodeOK) {
+        throw_daemon_error(env, result);
+        return 0;
+    }
+    return (jlong)(intptr_t)daemon;
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutRuntime_daemonHold(JNIEnv *env, jobject thiz) {
+Java_io_partout_PartoutRuntime_daemonHold(JNIEnv *env, jobject thiz, jlong handle) {
     (void)env;
     (void)thiz;
-    partout_daemon_hold();
+    const partout_daemon daemon = (partout_daemon)(intptr_t)handle;
+    partout_daemon_hold(&daemon);
 }
 
 JNIEXPORT void JNICALL
-Java_io_partout_PartoutRuntime_daemonStop(
-        JNIEnv *env,
-        jobject thiz
-) {
+Java_io_partout_PartoutRuntime_daemonStop(JNIEnv *env, jobject thiz, jlong handle) {
     (void)env;
     (void)thiz;
-    partout_daemon_stop();
+    partout_daemon daemon = (partout_daemon)(intptr_t)handle;
+    partout_daemon_stop(&daemon);
 }
 
 JNIEXPORT jstring JNICALL

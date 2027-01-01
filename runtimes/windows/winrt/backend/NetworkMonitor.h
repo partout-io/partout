@@ -2,39 +2,46 @@
 // SPDX-License-Identifier: GPL-3.0
 #pragma once
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <iphlpapi.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 
-namespace Partout {
+namespace Partout::WinRT {
 class NetworkMonitor final {
 public:
-    struct Path final {
-        uint32_t ipv4 = 0;
-        uint32_t ipv6 = 0;
+    // Adapter identity matters even when reachability remains true during a handoff.
+    struct Path {
+        winrt::guid adapter{};
+        uint32_t interface_index = 0;
+        bool initialized = false;
 
-        bool operator==(const Path &other) const {
-            return ipv4 == other.ipv4 && ipv6 == other.ipv6;
-        }
+        bool Update(winrt::guid id, uint32_t index);
     };
 
-    static Path PhysicalPath();
-    static Path SelectPhysical(
-        const MIB_IPINTERFACE_ROW *interfaces, size_t interface_count,
-        const MIB_IPFORWARD_ROW2 *routes, size_t route_count
+    // Prefer Internet access, then compare default-route costs within each level.
+    struct Preference {
+        uint32_t connectivity = 0;
+        std::optional<uint64_t> metric;
+
+        bool IsBetterThan(const Preference &other) const;
+    };
+
+    // A missing preference excludes an unusable profile from selection.
+    static std::optional<size_t> SelectPhysical(
+        size_t count, const std::function<std::optional<Preference>(size_t)> &preference
     );
+    static winrt::Windows::Networking::Connectivity::ConnectionProfile PhysicalProfile();
+    static bool InterfaceFamilies(uint32_t index, uint32_t *ipv4, uint32_t *ipv6) noexcept;
 
     NetworkMonitor();
     ~NetworkMonitor();
 
-    // Callback arguments are (reachable, path_changed). The initial snapshot
+    // Callback arguments are (interface_index, path_changed). Zero means offline. The initial snapshot
     // reports path_changed=false; duplicate snapshots do not invoke the callback.
-    void Start(std::function<void(bool, bool)> notify);
+    void Start(std::function<void(uint32_t, bool)> notify);
     void Stop();
 
 private:
@@ -43,4 +50,4 @@ private:
     winrt::Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged_revoker
         registration_;
 };
-} // namespace Partout
+} // namespace Partout::WinRT

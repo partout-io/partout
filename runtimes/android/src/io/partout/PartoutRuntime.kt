@@ -30,6 +30,8 @@ interface PartoutRuntimeProtocol {
     ): String?
     fun importModule(text: String, context: String?): String?
     fun exportModule(module: String): String?
+    // Returns a nonzero opaque handle or throws. Serialize calls on each handle
+    // and discard it after daemonStop.
     fun daemonStart(
         profile: String,
         cacheDir: String,
@@ -37,9 +39,9 @@ interface PartoutRuntimeProtocol {
         minDataCountDelta: Long,
         cryptoBackend: Int,
         featureFlags: Long = 0
-    ): Int
-    fun daemonHold()
-    fun daemonStop()
+    ): Long
+    fun daemonHold(daemon: Long)
+    fun daemonStop(daemon: Long)
     fun wireGuardGenKey(): String?
     fun wireGuardPubKey(key: String): String?
 }
@@ -104,6 +106,7 @@ class PartoutRuntime: PartoutRuntimeProtocol {
     ): String?
     override external fun importModule(text: String, context: String?): String?
     override external fun exportModule(module: String): String?
+
     override external fun daemonStart(
         profile: String,
         cacheDir: String,
@@ -111,9 +114,9 @@ class PartoutRuntime: PartoutRuntimeProtocol {
         minDataCountDelta: Long,
         cryptoBackend: Int,
         featureFlags: Long
-    ): Int
-    override external fun daemonHold()
-    override external fun daemonStop()
+    ): Long
+    override external fun daemonHold(daemon: Long)
+    override external fun daemonStop(daemon: Long)
     override external fun wireGuardGenKey(): String?
     override external fun wireGuardPubKey(key: String): String?
     //endregion

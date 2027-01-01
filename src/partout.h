@@ -135,6 +135,10 @@ typedef struct {
     void (*close)(void *ctx);
     /* Readiness token in the representation required by the selected runtime. */
     intptr_t (*watch)(void *ctx);
+#if defined(_WIN32)
+    /* Physical interface indices in host order. Zero disables that family. */
+    bool (*physical_interfaces)(void *ctx, uint32_t *ipv4, uint32_t *ipv6);
+#endif
 } partout_tun_callbacks;
 
 #if defined(_WIN32)
@@ -157,6 +161,8 @@ typedef struct {
     bool reachable;
 #if defined(__ANDROID__)
     int64_t network_handle;
+#elif defined(_WIN32)
+    uint32_t interface_index; /* Physical interface for transport sockets, or zero if unavailable. */
 #endif
 } partout_reachability;
 
@@ -218,7 +224,6 @@ typedef enum {
 
 /* Daemon options. */
 typedef struct {
-    bool is_daemon;
     bool starts_immediately;
     bool cancels_unrecoverable;
     /* Cache root. Defaults to the system temporary directory if NULL. */
@@ -236,10 +241,18 @@ typedef struct {
     const partout_daemon_bindings *bindings;
 } partout_daemon_start_args;
 
-/* Daemon functions. */
-int partout_daemon_start(const partout_daemon_start_args *args);
-void partout_daemon_hold(void);
-void partout_daemon_stop(void);
+/* Each live daemon belongs to one profile ID. Daemons for distinct profile
+ * IDs may run concurrently. The caller must enforce one live daemon per
+ * profile ID and wait for stop to return before restarting that profile.
+ * Initialize each handle to NULL and serialize lifecycle calls on it.
+ * Start consumes the bindings even on failure. It returns immediately after
+ * startup, leaving the handle unchanged on failure or if already occupied.
+ * Hold borrows the handle. Stop clears it before teardown and releases the
+ * bindings. Both are safe on NULL. Do not retain copies after stop. */
+typedef struct partout_daemon_instance *partout_daemon;
+int partout_daemon_start(partout_daemon *daemon, const partout_daemon_start_args *args);
+void partout_daemon_hold(const partout_daemon *daemon);
+void partout_daemon_stop(partout_daemon *daemon);
 
 #ifdef __cplusplus
 }

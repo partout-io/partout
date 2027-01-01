@@ -15,10 +15,8 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import io.partout.PartoutLog
-import io.partout.abi.PartoutException
 import io.partout.models.CryptoBackend
 import io.partout.models.DaemonFeatureFlag
-import io.partout.models.PartoutErrorCode
 import io.partout.models.TaggedProfile
 import io.partout.models.TunnelControllerOptions
 import io.partout.models.TunnelSnapshot
@@ -31,6 +29,7 @@ import io.partout.vpn.TunnelControllerDelegate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -49,7 +48,8 @@ class PartoutVpnServiceRuntime(
     // Execute actions in serial queue
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val commandQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-    private var isRunning = false
+    private var daemon = 0L
+    private val isRunning get() = daemon != 0L
     private var activeProfileId: String? = null
     @Volatile var policy = VpnPolicy()
         private set
@@ -169,7 +169,6 @@ class PartoutVpnServiceRuntime(
             startOptions.controllerOptions.logsSnapshots
         )
 
-        isRunning = true
         activeProfileId = profileId
         PartoutLog.i(logTag, "Starting VPN daemon")
         runCatching {
@@ -180,8 +179,8 @@ class PartoutVpnServiceRuntime(
                 this,
                 startOptions.controllerOptions
             )
-            val code = withContext(Dispatchers.IO) {
-                runtime.daemonStart(
+            withContext(Dispatchers.IO) {
+                daemon = runtime.daemonStart(
                     profileJSON,
                     service.cacheDir.absolutePath,
                     newController,
@@ -190,17 +189,13 @@ class PartoutVpnServiceRuntime(
                     startOptions.featureFlags.fold(0L) { mask, flag -> mask or flag.value.toLong() }
                 )
             }
-            if (code != 0) {
-                throw PartoutException(code, PartoutErrorCode.unhandled, null)
-            }
-            // Does not throw from now
             PartoutLog.i(logTag, "Started VPN daemon")
             controller = newController
             newController.startObserving()
         }.onFailure {
+            releaseDaemon()
             snapshotEmitter.emitInactive(profileId)
             controller = null
-            isRunning = false
             activeProfileId = null
             it.throwIfCancellation()
             PartoutLog.e(logTag, "Unable to start VPN daemon", it)
@@ -254,21 +249,27 @@ class PartoutVpnServiceRuntime(
         )
     }
 
+    private suspend fun releaseDaemon() {
+        val handle = daemon
+        if (handle == 0L) return
+        daemon = 0L
+        runCatching {
+            withContext(NonCancellable + Dispatchers.IO) {
+                runtime.daemonStop(handle)
+            }
+        }.onFailure {
+            PartoutLog.e(logTag, "Unable to stop VPN daemon", it)
+        }
+    }
+
     private suspend fun stopTunnel() {
         if (!isRunning) {
             activeProfileId = null
             return
         }
         PartoutLog.i(logTag, "Stopping VPN daemon")
-        runCatching {
-            withContext(Dispatchers.IO) {
-                runtime.daemonStop()
-            }
-        }.onFailure {
-            PartoutLog.e(logTag, "Unable to stop VPN daemon", it)
-        }
+        releaseDaemon()
         PartoutLog.flush()
-        isRunning = false
         controller?.stopObserving()
         controller?.cancelTunnel(null)
         controller = null
