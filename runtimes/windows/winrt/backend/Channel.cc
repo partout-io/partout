@@ -3,6 +3,7 @@
 #include "Channel.h"
 #include "../shared/Errors.h"
 #include "LoopbackSignal.h"
+#include "NetworkMonitor.h"
 #include "NetworkSettings.h"
 #include <windows.h>
 #include <partout/shared/Log.h>
@@ -165,13 +166,21 @@ Channel::~Channel() {
     if (signal_) signal_->Stop();
     Detach();
     if (started_) {
+        // Windows may suspend the plugin before the periodic log flush runs.
+        const auto flush = []() noexcept {
+            try { Log::Flush(); } catch (...) {}
+        };
         try {
+            Log::AppendInfo("Partout: calling VpnChannel.Stop");
+            flush();
             vpn_channel_.Stop();
+            Log::AppendInfo("Partout: VpnChannel.Stop returned");
         } catch (...) {
             Log::AppendError("Partout::Channel: stop failed: HRESULT=0x%08x",
                 static_cast<unsigned int>(to_hresult().value)
             );
         }
+        flush();
     }
     // Release setup resources even if channel startup failed.
     try {
@@ -221,6 +230,10 @@ void Channel::Start(const NetworkSettings &settings) {
     Log::AppendInfo("Partout::Channel: channel started: ipv4=%u, ipv6=%u, mtu=%u",
         settings.IPv4().Size(), settings.IPv6().Size(), settings.MTU()
     );
+}
+
+bool Channel::PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept {
+    return NetworkMonitor::InterfaceFamilies(interface_index_.load(), ipv4, ipv6);
 }
 
 std::unique_ptr<Tun> Channel::MakeTun() {

@@ -236,7 +236,11 @@ std::optional<std::string> Tunnel::SelectedProfileId(const VpnProfiles &native) 
 }
 
 void Tunnel::SelectProfile(VpnProfiles &native, const std::string &id) const {
-    native.Save(profile_name_, server_uri_, visible_);
+    const auto existing = native.Profiles().find(profile_name_);
+    if (existing != native.Profiles().end() && existing->second.ConnectionStatus() != Status::Disconnected)
+        throw PartoutError({Code::invalidValue});
+    // All selections share one registration. Updating it can change its Windows network GUID.
+    native.Save(profile_name_, server_uri_, visible_, /*skip_if_exists=*/true);
     store_.SetValue(SelectedProfileIdKey, id);
 }
 

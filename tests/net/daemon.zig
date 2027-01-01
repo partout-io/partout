@@ -715,11 +715,30 @@ test "reentrant teardown during tunnel settings discards the returned TUN" {
         mode: std.meta.Tag(net.Connection.DaemonIO),
         interrupt_rebind: bool,
         handoffs: usize = 0,
+        hostname_deliveries: usize = 0,
         tun: ?net.TunDescriptor = null,
+
+        const endpoint_list = [_]api.ExtendedEndpoint{
+            .{ .address = "vpn.example.org", .proto = .init(.udp, 51820) },
+            .{ .address = "vpn.example.org", .proto = .init(.udp, 51821) },
+            .{ .address = "192.0.2.1", .proto = .init(.udp, 51822) },
+            .{ .address = "VPN.EXAMPLE.ORG", .proto = .init(.udp, 51823) },
+            .{ .address = "vpn.example.org.", .proto = .init(.udp, 51824) },
+        };
+
+        fn endpoints(raw: *anyopaque) ?[]const api.ExtendedEndpoint {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            return if (self.mode == .looper) null else &endpoint_list;
+        }
 
         fn settings(raw: ?*anyopaque, info: api.TunnelRemoteInfoWrapper) net.TunnelController.Error!*net.TunWrapper {
             const controller: *mock_mod.MockTunnelController = @ptrCast(@alignCast(raw.?));
             const self: *@This() = @fieldParentPtr("controller", controller);
+            if (info.endpoint_hostnames) |names| {
+                if (names.len == 3 and std.mem.eql(u8, names[0], "vpn.example.org") and
+                    std.mem.eql(u8, names[1], "VPN.EXAMPLE.ORG") and
+                    std.mem.eql(u8, names[2], "vpn.example.org.")) self.hostname_deliveries += 1;
+            }
             const tunnel = try controller.interface().setTunnelSettings(info);
             if (!self.interrupt_rebind) {
                 self.daemon.hold();
@@ -779,6 +798,7 @@ test "reentrant teardown during tunnel settings discards the returned TUN" {
 
         const vtable = blk: {
             var table = FailingStartConnection.vtable;
+            table.endpoints = endpoints;
             table.start = start;
             table.stop = stop;
             break :blk table;
@@ -831,6 +851,8 @@ test "reentrant teardown during tunnel settings discards the returned TUN" {
             // Only the initial commit before an interrupted rebind may reach the protocol.
             const expected_handoffs: usize = if (interrupt_rebind and mode == .connection) 1 else 0;
             try std.testing.expectEqual(expected_handoffs, probe.handoffs);
+            const expected_names = if (mode == .connection) probe.controller.set_tunnel_settings_count else 0;
+            try std.testing.expectEqual(expected_names, probe.hostname_deliveries);
             try std.testing.expectEqual(@as(usize, if (interrupt_rebind) 2 else 1), probe.controller.tun.cleanups);
             try std.testing.expect(!owner.looper.isAttached(.link) and !owner.looper.isAttached(.tun));
             try std.testing.expectEqual(api.ConnectionStatus.disconnected, sut.snapshot_publisher.environment.connection_status);

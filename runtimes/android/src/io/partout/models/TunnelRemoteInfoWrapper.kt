@@ -37,6 +37,7 @@ import kotlinx.serialization.Contextual
  * @param originalModuleId 
  * @param address A hostname or IP address.
  * @param modules Connection-derived modules to inject immediately after the originating module. Omitted when the profile alone supplies settings.
+ * @param endpointHostnames Hostnames the active connection needs to resolve independently of tunnel DNS.
  */
 @Serializable
 
@@ -55,7 +56,11 @@ data class TunnelRemoteInfoWrapper (
 
     /* Connection-derived modules to inject immediately after the originating module. Omitted when the profile alone supplies settings. */
     @SerialName(value = "modules")
-    val modules: kotlin.collections.List<TaggedModule>? = null
+    val modules: kotlin.collections.List<TaggedModule>? = null,
+
+    /* Hostnames the active connection needs to resolve independently of tunnel DNS. */
+    @SerialName(value = "endpointHostnames")
+    val endpointHostnames: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

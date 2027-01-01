@@ -1266,6 +1266,11 @@ components:
           items:
             $ref: "#/components/schemas/TaggedModule"
           type: array
+        endpointHostnames:
+          description: Hostnames the active connection needs to resolve independently of tunnel DNS.
+          items:
+            type: string
+          type: array
       required:
         - profile
         - originalModuleId

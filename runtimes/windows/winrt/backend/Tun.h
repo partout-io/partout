@@ -30,6 +30,7 @@ public:
     }
 
     int Write(const uint8_t *bytes, size_t length) noexcept;
+    bool PhysicalInterfaces(uint32_t *ipv4, uint32_t *ipv6) const noexcept;
 
 private:
     Channel &channel_;

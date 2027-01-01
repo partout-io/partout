@@ -8,6 +8,7 @@ namespace Partout::Winsock {
 struct API final {
     decltype(&::getsockopt) getsockopt = &::getsockopt;
     decltype(&::setsockopt) setsockopt = &::setsockopt;
+    void (*check_interface)(SOCKET, int level, int option, DWORD expected) = nullptr;
 };
 
 // Interface indices are in host order. Zero means the family is unavailable.

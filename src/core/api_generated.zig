@@ -3427,6 +3427,7 @@ pub const TunnelRemoteInfoWrapper = struct {
     original_module_id: uuid.UUID = uuid.zero_id,
     address: ?manual.Address = null,
     modules: ?[]const TaggedModule = null,
+    endpoint_hostnames: ?[]const []const u8 = null,
 
     pub fn parse(allocator: std.mem.Allocator, text: []const u8) DecodeError!TunnelRemoteInfoWrapper {
         return parseWithErrorInfo(allocator, text, null);
@@ -3452,6 +3453,7 @@ pub const TunnelRemoteInfoWrapper = struct {
         result.original_module_id = try parseJsonField(uuid.UUID, allocator, object, "originalModuleId", error_info);
         result.address = try parseOptionalJsonField(manual.Address, allocator, object, "address", error_info);
         result.modules = try parseOptionalJsonField([]const TaggedModule, allocator, object, "modules", error_info);
+        result.endpoint_hostnames = try parseOptionalJsonField([]const []const u8, allocator, object, "endpointHostnames", error_info);
         return result;
     }
 
@@ -3466,6 +3468,7 @@ pub const TunnelRemoteInfoWrapper = struct {
         deinitJson(uuid.UUID, allocator, &self.original_module_id);
         if (self.address) |*value| deinitJson(manual.Address, allocator, value);
         if (self.modules) |*value| deinitJson([]const TaggedModule, allocator, value);
+        if (self.endpoint_hostnames) |*value| deinitJson([]const []const u8, allocator, value);
     }
 
     pub fn jsonStringify(self: @This(), jw: anytype) JsonStringifyError!void {
@@ -3480,6 +3483,10 @@ pub const TunnelRemoteInfoWrapper = struct {
         }
         if (self.modules) |value| {
             try jw.objectField("modules");
+            try writeJson(jw, value);
+        }
+        if (self.endpoint_hostnames) |value| {
+            try jw.objectField("endpointHostnames");
             try writeJson(jw, value);
         }
         try jw.endObject();

@@ -12,6 +12,33 @@
 #include <string>
 #include <system_error>
 
+namespace {
+void CheckInterface(SOCKET socket, int level, int option, DWORD expected) {
+    const auto name = level == IPPROTO_IP ? "IP_UNICAST_IF" : "IPV6_UNICAST_IF";
+    // Both getters return host order, including IPv4 whose setter takes network order.
+    DWORD actual = 0;
+    int length = sizeof(actual);
+    if (getsockopt(socket, level, option, reinterpret_cast<char *>(&actual), &length) == SOCKET_ERROR) {
+        Partout::Log::AppendError(
+            "Partout::ConfigureSockets: socket=%zu getsockopt(%s) failed: Winsock=%d",
+            socket, name, WSAGetLastError()
+        );
+        return;
+    }
+    if (length != sizeof(actual) || actual != expected) {
+        Partout::Log::AppendError(
+            "Partout::ConfigureSockets: socket=%zu %s mismatch: expected=%lu actual=%lu length=%d",
+            socket, name, expected, actual, length
+        );
+        return;
+    }
+    Partout::Log::AppendDebug(
+        "Partout::ConfigureSockets: socket=%zu %s verified: expected=%lu actual=%lu",
+        socket, name, expected, actual
+    );
+}
+} // namespace
+
 using namespace winrt;
 using namespace winrt::Windows::Networking;
 using namespace winrt::Windows::Networking::Vpn;
@@ -20,8 +47,10 @@ namespace Partout::WinRT {
 
 NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptions controller_options) {
     if (!json) throw hresult_invalid_argument(L"Missing negotiated tunnel settings");
+    std::vector<std::string> endpoints;
     try {
-        const auto info = Models::TunnelRemoteInfoWrapper::FromJson(Json::Parse(json));
+        auto info = Models::TunnelRemoteInfoWrapper::FromJson(Json::Parse(json));
+        if (info.endpointHostnames) endpoints = std::move(*info.endpointHostnames);
         const auto apply = [&](const Models::TaggedModule &entry) {
             if (const auto *ip = std::get_if<Models::TaggedModuleIp>(&entry))
                 ApplyIP(ip->value);
@@ -41,6 +70,21 @@ NetworkSettings::NetworkSettings(const char *json, Models::TunnelControllerOptio
         ApplyDNS(fallback);
     }
     Validate();
+    // Let Windows resolve the VPN's own hosts while the tunnel is reconnecting.
+    const auto domains = domains_.DomainNameList();
+    if (domains.Size() == 0) return;
+    for (const auto &endpoint : endpoints) {
+        HostName host{nullptr};
+        try {
+            host = HostName{to_hstring(endpoint)};
+        } catch (const hresult_invalid_argument &) {
+            Log::AppendNotice("Partout: skipping invalid VPN endpoint hostname: %s", Log::Sensitive(endpoint.c_str()));
+            continue;
+        }
+        if (host.Type() != HostNameType::DomainName) continue;
+        domains.Append(VpnDomainNameInfo{host.CanonicalName(), VpnDomainNameType::FullyQualified, nullptr, nullptr});
+        Log::AppendDebug("Partout: VPN endpoint DNS exemption: %s", Log::Sensitive(endpoint.c_str()));
+    }
 }
 
 uint32_t NetworkSettings::MaxFrame() const {
@@ -190,22 +234,41 @@ NetworkSettings::RouteList NetworkSettings::ReadRoutes(
 }
 
 bool ConfigureSockets(
-    void *,
-    const partout_reachability *,
+    void *ctx,
+    const partout_reachability *reachability,
     const partout_socket_descriptor *sockets,
     size_t count
 ) noexcept {
     try {
+        Log::AppendDebug("Partout::ConfigureSockets: session=%p count=%zu", ctx, count);
         if (!count) return true;
-        if (!sockets) return false;
+        if (!sockets) {
+            Log::AppendError("Partout::ConfigureSockets: missing descriptors");
+            return false;
+        }
+        if (!reachability || !reachability->reachable || !reachability->interface_index) {
+            Log::AppendError("Partout::ConfigureSockets: missing reachable interface");
+            return false;
+        }
+        const auto index = reachability->interface_index;
         uint32_t ipv4, ipv6;
-        if (!NetworkMonitor::PhysicalInterfaces(nullptr, &ipv4, &ipv6)) return false;
-        return Winsock::ConfigureSockets(sockets, count, ipv4, ipv6);
+        if (!NetworkMonitor::InterfaceFamilies(index, &ipv4, &ipv6)) {
+            Log::AppendError("Partout::ConfigureSockets: interface %u unavailable", index);
+            return false;
+        }
+        Log::AppendDebug("Partout::ConfigureSockets: IPv4 index=%u, IPv6 index=%u", ipv4, ipv6);
+        Winsock::API api;
+        api.check_interface = CheckInterface;
+        if (!Winsock::ConfigureSockets(sockets, count, ipv4, ipv6, api)) {
+            Log::AppendError("Partout::ConfigureSockets: no matching interface for socket family");
+            return false;
+        }
+        return true;
     } catch (const std::system_error &error) {
-        Log::AppendError("Partout: socket configuration failed: Winsock=%d", error.code().value());
+        Log::AppendError("Partout::ConfigureSockets: Winsock=%d", error.code().value());
         return false;
     } catch (...) {
-        Log::AppendError("Partout: socket configuration failed: HRESULT=0x%08x",
+        Log::AppendError("Partout::ConfigureSockets: HRESULT=0x%08x",
             static_cast<unsigned>(winrt::to_hresult().value)
         );
         return false;
