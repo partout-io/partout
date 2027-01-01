@@ -256,7 +256,7 @@ test "portable log rotation and retention preserve unrelated files" {
     defer allocator.free(archive);
     try std.testing.expect(std.mem.startsWith(u8, archive, "tunnel.log."));
     const separator = std.mem.lastIndexOfScalar(u8, archive, '.') orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings(archive_id, archive[separator + 1 ..]);
+    try std.testing.expectEqualStrings(archive_id[0..8], archive[separator + 1 ..]);
     {
         const old = try tmp.dir.openFile(std.testing.io, archive, .{ .mode = .read_write });
         defer old.close(std.testing.io);

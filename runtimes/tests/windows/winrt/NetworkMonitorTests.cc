@@ -4,14 +4,14 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include "backend/NetworkMonitor.h"
-#include "backend/Platform.h"
+#include "backend/NetworkSettings.h"
 #include <cassert>
 #include <array>
 #include <cstdio>
 
 namespace {
 void CheckSocketAdapter(int family) {
-    const auto profile = Partout::NetworkMonitor::PhysicalProfile();
+    const auto profile = Partout::WinRT::NetworkMonitor::PhysicalProfile();
     const auto fd = socket(family, SOCK_DGRAM, IPPROTO_UDP);
     if (fd == INVALID_SOCKET && WSAGetLastError() == WSAEAFNOSUPPORT) return;
     assert(fd != INVALID_SOCKET);
@@ -21,7 +21,7 @@ void CheckSocketAdapter(int family) {
         assert(setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&only), sizeof(only)) == 0);
     }
     const partout_socket_descriptor descriptor = fd;
-    const auto configure = Partout::ControllerFunctions().configure_sockets;
+    const auto configure = Partout::WinRT::ConfigureSockets;
     const bool configured = configure(nullptr, nullptr, &descriptor, 1);
     // A missing family must never cause a fallback to a different adapter.
     MIB_IPINTERFACE_ROW row{};
@@ -59,7 +59,7 @@ void CheckSocketAdapter(int family) {
 } // namespace
 
 int main() {
-    using namespace Partout;
+    using namespace Partout::WinRT;
     const winrt::guid wifi{1, 0, 0, {}}, ethernet{2, 0, 0, {}}, mobile{3, 0, 0, {}};
     NetworkMonitor::Path path;
     assert(path.Update(wifi, true));

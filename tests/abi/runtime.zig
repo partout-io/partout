@@ -34,7 +34,6 @@ fn daemonStartArgs(profile: ?[*:0]const u8) partout_c.partout_daemon_start_args 
     return .{
         .profile = profile,
         .options = .{
-            .is_daemon = false,
             .starts_immediately = false,
             .cancels_unrecoverable = true,
             .cache_dir = "/tmp",
@@ -58,7 +57,6 @@ test "daemon options parse DNS-only profile" {
         options.cache_dir,
     );
     try std.testing.expect(options.feature_flags.count() == 0);
-    try std.testing.expect(!options.is_daemon);
     try std.testing.expect(options.cancels_unrecoverable);
     try std.testing.expectEqual(@as(u64, 4096), options.min_data_count_delta);
 }
@@ -201,6 +199,93 @@ const ControllerProbe = struct {
         };
     }
 };
+
+test "daemon handles for distinct profiles own independent bindings and stop in either order" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try std.testing.allocator.printSentinel(".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
+    defer std.testing.allocator.free(root);
+    const original = comptime mock.dnsOnlyProfileJson();
+    var other_profile: [original.len:0]u8 = @splat(0);
+    const replacements = std.mem.replace(
+        u8,
+        original,
+        "00000000-0000-4000-8000-000000000000",
+        "00000000-0000-4000-8000-000000000001",
+        &other_profile,
+    );
+    try std.testing.expectEqual(1, replacements);
+    const profiles = [_][:0]const u8{ original, &other_profile };
+
+    for (0..2) |first| {
+        var probes = [_]ControllerProbe{ .{}, .{} };
+        var handles = [_]partout_c.partout_daemon{ null, null };
+        defer for (&handles) |*handle| source.partout.partout_daemon_stop(handle);
+        for (&handles, &probes, profiles) |*handle, *probe, profile| {
+            var args = daemonStartArgs(profile.ptr);
+            args.options.cache_dir = root.ptr;
+            const bindings: partout_c.partout_daemon_bindings = .{
+                .controller = probe,
+                .controller_functions = ControllerProbe.functions(),
+                .release = ControllerProbe.release,
+            };
+            args.bindings = &bindings;
+            try std.testing.expectEqual(partout_c.PartoutCompletionCodeOK, source.partout.partout_daemon_start(handle, &args));
+            try std.testing.expect(handle.* != null and probe.attached);
+        }
+        try std.testing.expect(handles[0] != handles[1]);
+        const other = 1 - first;
+        source.partout.partout_daemon_hold(&handles[first]);
+        source.partout.partout_daemon_stop(&handles[first]);
+        try std.testing.expect(handles[first] == null and probes[first].released);
+        try std.testing.expect(!probes[other].detached and !probes[other].released);
+        source.partout.partout_daemon_hold(&handles[other]);
+        source.partout.partout_daemon_stop(&handles[other]);
+        try std.testing.expect(probes[other].released);
+    }
+}
+
+test "daemon handles preserve a running daemon and release rejected bindings" {
+    const Rejected = struct {
+        fn release(bindings: [*c]partout_c.partout_daemon_bindings) callconv(.c) void {
+            const count: *usize = @ptrCast(@alignCast(bindings.*.controller));
+            count.* += 1;
+        }
+    };
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try std.testing.allocator.printSentinel(".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
+    defer std.testing.allocator.free(root);
+    var args = daemonStartArgs(mock.dnsOnlyProfileJson().ptr);
+    args.options.cache_dir = root.ptr;
+    args.bindings = &hooks.bindings;
+    var handle: partout_c.partout_daemon = null;
+    try std.testing.expectEqual(partout_c.PartoutCompletionCodeOK, source.partout.partout_daemon_start(&handle, &args));
+    defer source.partout.partout_daemon_stop(&handle);
+    const original = handle;
+    var releases: usize = 0;
+    const rejected: partout_c.partout_daemon_bindings = .{
+        .controller = &releases,
+        .controller_functions = hooks.functions,
+        .release = Rejected.release,
+    };
+    args.bindings = &rejected;
+    try std.testing.expect(source.partout.partout_daemon_start(&handle, &args) != partout_c.PartoutCompletionCodeOK);
+    try std.testing.expect(handle == original);
+    try std.testing.expectEqual(1, releases);
+    try std.testing.expectEqual(partout_c.PartoutCompletionCodeArgs, source.partout.partout_daemon_start(null, &args));
+    try std.testing.expectEqual(2, releases);
+    var failed: partout_c.partout_daemon = null;
+    args.profile = null;
+    try std.testing.expectEqual(partout_c.PartoutCompletionCodeArgs, source.partout.partout_daemon_start(&failed, &args));
+    try std.testing.expectEqual(3, releases);
+    try std.testing.expect(failed == null);
+    source.partout.partout_daemon_hold(null);
+    source.partout.partout_daemon_hold(&failed);
+    source.partout.partout_daemon_stop(&failed);
+    source.partout.partout_daemon_stop(null);
+    source.partout.partout_daemon_hold(&handle);
+}
 
 test "daemon bindings copy supplied controller hooks and release after detach" {
     const allocator = std.testing.allocator;

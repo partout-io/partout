@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
 
-#include <partout/PartoutError.h>
+#include <partout/shared/PartoutError.h>
 #include <cassert>
 #include <exception>
 

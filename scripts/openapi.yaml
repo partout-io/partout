@@ -960,6 +960,7 @@ components:
         - openVPN
         - wireGuard
         - authentication
+        - conflict
         - crypto
         - decoding
         - dnsFailure
@@ -991,6 +992,7 @@ components:
         - openVPN
         - wireGuard
         - authentication
+        - conflict
         - crypto
         - decoding
         - dnsFailure
@@ -1021,6 +1023,7 @@ components:
         - OpenVPN error; payload contains an OpenVPNErrorCode in subCode.
         - WireGuard error; payload contains a WireGuardErrorCode in subCode.
         - Authentication failure.
+        - The requested change conflicts with an existing resource or its current state.
         - Crypto error.
         - Decoding error.
         - DNS resolution failure.
@@ -1028,8 +1031,8 @@ components:
         - File descriptor is not available.
         - Some modules are incompatible (`userInfo` is an array of incompatible ``Module``).
         - A module is incomplete (`userInfo` is the incomplete ``ModuleBuilder`` ID).
-        - Invalid field.
-        - Invalid value.
+        - A required field is missing or a field failed validation.
+        - A value or state is invalid for the requested operation.
         - I/O failure.
         - Unable to add keychain item.
         - Keychain item not found.

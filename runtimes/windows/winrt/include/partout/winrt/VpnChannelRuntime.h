@@ -3,59 +3,59 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #pragma once
-#include <chrono>
-#include <partout/Export.h>
-#include <partout/Runtime.h>
-#include <partout/models/TunnelControllerOptions.h>
-#include <memory>
-#include <winrt/Windows.Networking.Vpn.h>
 
-namespace Partout {
-// One runtime per channel. Callbacks must be serialized by the consumer.
-// Profile and cache_dir are copied. Configure Partout::Log before connecting.
+#include <partout/shared/Export.h>
+#include <partout/shared/Runtime.h>
+#include <partout/models/PartoutErrorPair.h>
+#include <partout/models/TaggedProfile.h>
+#include <partout/models/TunnelControllerOptions.h>
+#include <winrt/Windows.Networking.Vpn.h>
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace Partout::WinRT {
+// Share one runtime across the host's VPN activations. Sessions are keyed by
+// VpnChannel.Id. Loaders and localizers can be called concurrently.
+// Keep the runtime alive until all callbacks return.
 class VpnChannelRuntime final {
+    using VpnChannel = winrt::Windows::Networking::Vpn::VpnChannel;
+    using VpnPacketBuffer = winrt::Windows::Networking::Vpn::VpnPacketBuffer;
+    using VpnPacketBufferList = winrt::Windows::Networking::Vpn::VpnPacketBufferList;
+
 public:
-    // Maximum wait for the started tunnel engine to report a connected state.
     static constexpr auto StartupTimeout = std::chrono::seconds(30);
-    // Maximum time allowed for the user to complete an interactive credential prompt.
     static constexpr auto CredentialPromptTimeout = std::chrono::seconds(60);
-    // Delay between checks for credential completion, cancellation, or timeout.
     static constexpr auto AsyncPollInterval = std::chrono::milliseconds(20);
 
-    // Runtime preferences shared with the Apple and Android controllers.
+    // May run on the daemon actor. Return empty text to use the Windows message.
+    using ErrorLocalizer = std::function<std::string(const Models::PartoutErrorPair &)>;
+
+    // Load the profile identified by the channel configuration.
+    using ProfileLoader = std::function<Models::TaggedProfile(const std::string &id)>;
+    // Snapshot mutable preferences separately for each connection.
+    using ControllerOptionsLoader = std::function<Models::TunnelControllerOptions()>;
+
     PARTOUT_RUNTIME_API VpnChannelRuntime(
-        winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        const std::string &profile,
-        const Runtime::DaemonOptions &daemon_options,
-        Models::TunnelControllerOptions controller_options = {}
+        Runtime::DaemonOptions daemon_options,
+        std::string environment_prefix,
+        ControllerOptionsLoader load_controller_options,
+        ProfileLoader load_profile,
+        ErrorLocalizer localize_error = {}
     );
+    PARTOUT_RUNTIME_API ~VpnChannelRuntime();
     VpnChannelRuntime(const VpnChannelRuntime &) = delete;
     VpnChannelRuntime &operator=(const VpnChannelRuntime &) = delete;
-    PARTOUT_RUNTIME_API ~VpnChannelRuntime();
 
-    PARTOUT_RUNTIME_API void Connect(winrt::Windows::Networking::Vpn::VpnChannel const &channel);
-    PARTOUT_RUNTIME_API void Disconnect(winrt::Windows::Networking::Vpn::VpnChannel const &channel);
-    PARTOUT_RUNTIME_API void Encapsulate(
-        winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets,
-        winrt::Windows::Networking::Vpn::VpnPacketBufferList const &encapsulated_packets
-    );
-    PARTOUT_RUNTIME_API void Decapsulate(
-        winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        winrt::Windows::Networking::Vpn::VpnPacketBuffer const &packet,
-        winrt::Windows::Networking::Vpn::VpnPacketBufferList const &decapsulated_packets,
-        winrt::Windows::Networking::Vpn::VpnPacketBufferList const &control_packets
-    );
-    PARTOUT_RUNTIME_API void GetKeepAlivePayload(
-        winrt::Windows::Networking::Vpn::VpnChannel const &channel,
-        winrt::Windows::Networking::Vpn::VpnPacketBuffer &keep_alive_packet
-    );
-    // Wakes startup; may run concurrently with Connect. Teardown stays serialized.
-    PARTOUT_RUNTIME_API void Cancel() noexcept;
+    PARTOUT_RUNTIME_API void Connect(VpnChannel const &channel);
+    // During startup, requests cancellation and lets Connect finish teardown.
+    PARTOUT_RUNTIME_API void Disconnect(VpnChannel const &channel) noexcept;
+    PARTOUT_RUNTIME_API void Encapsulate(VpnChannel const &channel, VpnPacketBufferList const &packets);
+    PARTOUT_RUNTIME_API void Decapsulate(VpnChannel const &channel, VpnPacketBuffer const &packet);
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
-
-} // namespace Partout
+} // namespace Partout::WinRT

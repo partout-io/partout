@@ -78,19 +78,99 @@ pub const WriteError = SubmissionError || error{
     MissingDestination,
 };
 
-/// Helps storing a pending write without copying the
-/// original buffer to a partial buffer.
+/// Borrowed packet and the number of bytes already written.
 pub const PendingWrite = struct {
     address: ?io.SocketAddress = null,
     data: []const u8,
     offset: usize,
 };
 
-/// A node in `WriteQueue`.
-const WriteNode = struct {
-    address: ?io.SocketAddress = null,
-    data: []u8,
-    next: ?*WriteNode = null,
+/// Like a C struct with a flexible array member, WriteBatch has a fixed-size
+/// header followed by variable-size data in the same allocation. This example
+/// shows a new batch containing the packets "abc" and "de". The header
+/// field order is illustrative. Zig determines the actual order and padding.
+///
+///     ┌─────────────────────────────────────────┐◄──┐
+///     │ WriteBatch header                       │   │
+///     │   address       UDP destination or null │   │
+///     │   storage.ptr ──────────────────────────┼───┘
+///     │   storage.len   Total allocation bytes  │
+///     │   lengths.ptr ──────────────────────────┼───┐
+///     │   lengths.len   2 remaining packets     │   │
+///     │   packet_start  Byte offset to "abc"    │   │
+///     │   next ─────────────────────────────────┼───┼──► Next batch or null
+///     ├─────────────────────────────────────────┤   │
+///     │   3 (usize)                             │◄──┘
+///     │   2 (usize)                             │
+///     ├─────────────────────────────────────────┤
+///     │   a b c                                 │◄── storage.ptr + packet_start
+///     │   d e                                   │
+///     └─────────────────────────────────────────┘
+///
+/// A partial write only advances `WriteQueue.offset` within the current packet.
+/// Once "abc" is consumed, `lengths` shrinks from [3, 2] to [2] and
+/// `packet_start` advances by three bytes to "de". No bytes move.
+/// `storage` still spans the entire allocation so it can be freed in one call.
+const WriteBatch = struct {
+    // The cast to *WriteBatch also checks that this alignment suffices for the header.
+    const storage_alignment = @alignOf(usize);
+
+    address: ?io.SocketAddress,
+    storage: []align(storage_alignment) u8,
+    lengths: []const usize,
+    packet_start: usize,
+    next: ?*WriteBatch = null,
+
+    fn create(
+        allocator: std.mem.Allocator,
+        packets: io.Packets,
+        address: ?io.SocketAddress,
+    ) std.mem.Allocator.Error!*WriteBatch {
+        const lengths_size = std.math.mul(usize, packets.len, @sizeOf(usize)) catch return error.OutOfMemory;
+        const payload_start = std.math.add(usize, @sizeOf(WriteBatch), lengths_size) catch return error.OutOfMemory;
+        var size = payload_start;
+        for (packets) |packet| {
+            size = std.math.add(usize, size, packet.len) catch return error.OutOfMemory;
+        }
+
+        const storage = try allocator.alignedAlloc(u8, .fromByteUnits(storage_alignment), size);
+        const batch: *WriteBatch = @ptrCast(storage.ptr);
+        const lengths: []usize = std.mem.bytesAsSlice(usize, storage[@sizeOf(WriteBatch)..payload_start]);
+
+        var unwritten = storage[payload_start..];
+        for (packets, 0..) |packet, i| {
+            lengths[i] = packet.len;
+            @memcpy(unwritten[0..packet.len], packet);
+            unwritten = unwritten[packet.len..];
+        }
+
+        batch.* = .{
+            .address = address,
+            .storage = storage,
+            .lengths = lengths,
+            .packet_start = payload_start,
+        };
+        return batch;
+    }
+
+    fn destroy(self: *WriteBatch, allocator: std.mem.Allocator) void {
+        allocator.free(self.storage);
+    }
+
+    fn firstPacket(self: *const WriteBatch) []const u8 {
+        const end = self.packet_start + self.lengths[0];
+        return self.storage[self.packet_start..end];
+    }
+
+    fn consumePacket(self: *WriteBatch) void {
+        self.packet_start += self.lengths[0];
+        self.lengths = self.lengths[1..];
+    }
+
+    fn isEmpty(self: *const WriteBatch) bool {
+        // Empty packets still have a length entry.
+        return self.lengths.len == 0;
+    }
 };
 
 /// Owned FIFO of packet buffers with partial consumption of the head packet.
@@ -98,8 +178,8 @@ const WriteNode = struct {
 pub const WriteQueue = struct {
     allocator: std.mem.Allocator,
 
-    // Owned FIFO and partial head progress.
-    packets: core.Fifo(WriteNode) = .{},
+    batches: core.Fifo(WriteBatch) = .{},
+    // Only the first packet of the first batch can be partially written.
     offset: usize = 0,
 
     pub fn init(allocator: std.mem.Allocator) WriteQueue {
@@ -107,7 +187,7 @@ pub const WriteQueue = struct {
     }
 
     pub fn deinit(self: *WriteQueue) void {
-        destroyList(self.allocator, self.packets.takeAll());
+        while (self.batches.take()) |batch| batch.destroy(self.allocator);
         self.offset = 0;
     }
 
@@ -117,36 +197,28 @@ pub const WriteQueue = struct {
         packets: io.Packets,
         destination: ?io.SocketAddress,
     ) std.mem.Allocator.Error!void {
-        var batch = core.Fifo(WriteNode){};
-        errdefer destroyList(self.allocator, batch.takeAll());
-
-        for (packets) |packet| {
-            const copy = try self.allocator.dupe(u8, packet);
-            errdefer self.allocator.free(copy);
-            const node = try self.allocator.create(WriteNode);
-            node.* = .{ .data = copy, .address = destination };
-            batch.append(node);
-        }
-        self.packets.appendQueue(&batch);
+        if (packets.len == 0) return;
+        const batch = try WriteBatch.create(self.allocator, packets, destination);
+        self.batches.append(batch);
     }
 
     /// Returns a borrowed view of the head packet and its current offset.
     pub fn pending(self: *const WriteQueue) ?PendingWrite {
-        const first = self.packets.head orelse return null;
+        const batch = self.batches.head orelse return null;
         return .{
-            .data = first.data,
-            .address = first.address,
+            .data = batch.firstPacket(),
+            .address = batch.address,
             .offset = self.offset,
         };
     }
 
     /// Advances the head packet and returns whether it was fully consumed.
     pub fn advance(self: *WriteQueue, written: usize) bool {
-        const first = self.packets.head orelse {
+        const batch = self.batches.head orelse {
             log.writeAndFailDebug("Ignoring advance on an empty WriteQueue");
             return true;
         };
-        const remaining = first.data.len - self.offset;
+        const remaining = batch.firstPacket().len - self.offset;
         if (written > remaining)
             @panic("WriteQueue cannot advance past the pending packet");
         if (written < remaining) {
@@ -154,20 +226,12 @@ pub const WriteQueue = struct {
             return false;
         }
 
-        _ = self.packets.take();
         self.offset = 0;
-        self.allocator.free(first.data);
-        self.allocator.destroy(first);
-        return true;
-    }
-
-    fn destroyList(allocator: std.mem.Allocator, head: ?*WriteNode) void {
-        var current = head;
-        while (current) |node| {
-            const next = node.next;
-            allocator.free(node.data);
-            allocator.destroy(node);
-            current = next;
+        batch.consumePacket();
+        if (batch.isEmpty()) {
+            _ = self.batches.take();
+            batch.destroy(self.allocator);
         }
+        return true;
     }
 };

@@ -25,9 +25,9 @@ bool pp_log_append(FILE *file, const uint8_t *record, size_t count);
 /* Close any active stream before reset. Truncate the active file. */
 bool pp_log_reset(const char *basename, const char *directory);
 
-/* Close any active stream before rotation. Archives use the existing
- * <basename>.<Unix seconds>.<UUID> naming convention in directory. The caller supplies a
- * NUL-terminated canonical UUID string. */
+/* Close any active stream before rotation. Archives are named
+ * <basename>.<Unix seconds>.<first 8 UUID characters> in directory.
+ * The caller supplies a NUL-terminated canonical UUID string. */
 bool pp_log_rotate(const char *basename, const char *directory, const char *uuid);
 
 /* Best-effort retention of basename's regular-file archives in directory.

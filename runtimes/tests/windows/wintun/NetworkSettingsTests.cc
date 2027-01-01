@@ -4,7 +4,7 @@
 #include "NetworkSettingsAPI.h"
 #include "helpers.h"
 #include <partout/platform.h>
-#include <partout/Log.h>
+#include <partout/shared/Log.h>
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
