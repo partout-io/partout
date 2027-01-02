@@ -45,7 +45,7 @@ struct VpnChannelRuntime::Impl final {
     SessionRegistry sessions;
 
     explicit Impl(SessionConfig options) : config(std::move(options)) {
-        if (!config.load_profile) throw hresult_invalid_argument();
+        if (!config.decode_profile) throw hresult_invalid_argument();
     }
 };
 
@@ -53,11 +53,11 @@ VpnChannelRuntime::VpnChannelRuntime(
     Runtime::DaemonOptions daemon_options,
     std::string environment_prefix,
     ControllerOptionsLoader load_controller_options,
-    ProfileLoader load_profile,
+    ProfileDecoder decode_profile,
     ErrorLocalizer localize_error
 ) try : impl_(std::make_unique<Impl>(SessionConfig{
     std::move(daemon_options), PersistentStore(std::move(environment_prefix)),
-    std::move(load_controller_options), std::move(load_profile), std::move(localize_error)
+    std::move(load_controller_options), std::move(decode_profile), std::move(localize_error)
 })) {} catch (...) {
     throw FromCurrentException();
 }
@@ -71,11 +71,12 @@ void VpnChannelRuntime::Connect(VpnChannel const &channel) try {
     const auto session = std::make_shared<Session>(sessions, impl_->config, id, channel);
     if (!sessions.Insert(session)) throw hresult_illegal_method_call();
     try {
-        const auto profile = impl_->config.store.ReadValue(SelectedProfileIdKey);
-        if (!profile) throw hresult_invalid_argument();
-        if (!sessions.ClaimProfile(session, *profile)) throw hresult_illegal_method_call();
+        const auto profile = impl_->config.decode_profile(channel);
+        const auto &profile_id = profile.id;
+        if (profile_id.empty()) throw hresult_invalid_argument();
+        if (!sessions.ClaimProfile(session, profile_id)) throw hresult_illegal_method_call();
         Log::AppendInfo("VpnChannelRuntime::Connect accepted channelId=%u session=%p", id, session.get());
-        session->Connect(*profile);
+        session->Connect(profile);
     } catch (...) {
         sessions.Remove(session);
         throw;
@@ -117,10 +118,10 @@ void VpnChannelRuntime::Decapsulate(VpnChannel const &channel, VpnPacketBuffer c
     throw FromCurrentException();
 }
 
-void Session::Connect(const std::string &profile_id) {
+void Session::Connect(const Models::TaggedProfile &profile) {
     CheckStarting();
     try {
-        StartDaemon(profile_id);
+        StartDaemon(profile);
         WaitForStartup(VpnChannelRuntime::StartupTimeout);
     } catch (...) {
         const auto error = AbortStartup(std::current_exception());
@@ -174,11 +175,8 @@ TunnelCredentials Session::Credentials(bool needs_otp) {
     return {to_string(credential.UserName()), to_string(credential.Password())};
 }
 
-void Session::StartDaemon(const std::string &profile_id) {
+void Session::StartDaemon(const Models::TaggedProfile &profile) {
     if (config_.load_controller_options) controller_options_ = config_.load_controller_options();
-    CheckStarting();
-    const auto profile = config_.load_profile(profile_id);
-    if (profile.id != profile_id) throw hresult_invalid_argument();
     CheckStarting();
     profile_id_ = profile.id;
     config_.store.Clear(profile_id_);

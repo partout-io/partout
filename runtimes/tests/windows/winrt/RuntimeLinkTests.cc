@@ -1,23 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <partout/frontend/BaseTunnel.h>
+#include <partout/shared/PartoutError.h>
 #include <partout/shared/Runtime.h>
-#include <partout/winrt/Tunnel.h>
 #include <partout/winrt/VpnChannelRuntime.h>
-#include <memory>
 
 int main() {
     if (Partout::Runtime::Version().empty()) return 1;
     constexpr char EnvironmentPrefix[] = "RuntimeLinkTests";
-    // Construction does not alter VPN registrations.
-    std::unique_ptr<Partout::BaseTunnel> tunnel = std::make_unique<Partout::WinRT::Tunnel>(
-        L"TestPackage_family", "Test VPN", "https://localhost", EnvironmentPrefix
-    );
-    const auto load_profile = [](const std::string &) {
+    const auto decode_profile = [](const winrt::Windows::Networking::Vpn::VpnChannel &) {
         return Partout::Models::TaggedProfile{};
     };
     try {
-        Partout::WinRT::VpnChannelRuntime missing_loader({}, EnvironmentPrefix, {}, {});
+        Partout::WinRT::VpnChannelRuntime missing_decoder({}, EnvironmentPrefix, {}, {});
         return 5;
     } catch (const Partout::PartoutError &error) {
         if (error.Code().value != Partout::Models::PartoutErrorCode::invalidValue) return 6;
@@ -25,7 +19,7 @@ int main() {
     try {
         // Resolves runtime methods against the combined shared library.
         // Rejects an absent channel before touching OS VPN configuration.
-        Partout::WinRT::VpnChannelRuntime runtime({}, EnvironmentPrefix, {}, load_profile);
+        Partout::WinRT::VpnChannelRuntime runtime({}, EnvironmentPrefix, {}, decode_profile);
         runtime.Connect(nullptr);
         return 2;
     } catch (const Partout::PartoutError &error) {

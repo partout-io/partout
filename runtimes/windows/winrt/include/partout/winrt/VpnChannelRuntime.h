@@ -17,7 +17,7 @@
 
 namespace Partout::WinRT {
 // Share one runtime across the host's VPN activations. Sessions are keyed by
-// VpnChannel.Id. Loaders and localizers can be called concurrently.
+// VpnChannel.Id. Callbacks can be called concurrently.
 // Keep the runtime alive until all callbacks return.
 class VpnChannelRuntime final {
     using VpnChannel = winrt::Windows::Networking::Vpn::VpnChannel;
@@ -32,8 +32,8 @@ public:
     // May run on the daemon actor. Return empty text to use the Windows message.
     using ErrorLocalizer = std::function<std::string(const Models::PartoutErrorPair &)>;
 
-    // Load the profile identified by the channel configuration.
-    using ProfileLoader = std::function<Models::TaggedProfile(const std::string &id)>;
+    // Decode the profile supplied by the connecting VPN channel.
+    using ProfileDecoder = std::function<Models::TaggedProfile(const VpnChannel &channel)>;
     // Snapshot mutable preferences separately for each connection.
     using ControllerOptionsLoader = std::function<Models::TunnelControllerOptions()>;
 
@@ -41,7 +41,7 @@ public:
         Runtime::DaemonOptions daemon_options,
         std::string environment_prefix,
         ControllerOptionsLoader load_controller_options,
-        ProfileLoader load_profile,
+        ProfileDecoder decode_profile,
         ErrorLocalizer localize_error = {}
     );
     PARTOUT_RUNTIME_API ~VpnChannelRuntime();
