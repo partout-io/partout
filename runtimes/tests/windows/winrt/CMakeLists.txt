@@ -3,10 +3,7 @@
 
 add_executable(partout-runtime-link-test RuntimeLinkTests.cc)
 target_compile_options(partout-runtime-link-test PRIVATE /EHsc)
-set_target_properties(partout-runtime-link-test PROPERTIES
-    MSVC_RUNTIME_LIBRARY MultiThreadedDLL
-    MSVC_RUNTIME_CHECKS ""
-)
+set_target_properties(partout-runtime-link-test PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
 target_link_libraries(partout-runtime-link-test PRIVATE Partout::Partout)
 add_custom_command(TARGET partout-runtime-link-test POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -27,10 +24,7 @@ foreach(test source IN ZIP_LISTS winrt_tests winrt_test_sources)
         "${partout_private_include}")
     target_compile_options(partout-${test}-test PRIVATE /EHsc
         "/FI${CMAKE_CURRENT_LIST_DIR}/../../Assertions.h")
-    set_target_properties(partout-${test}-test PROPERTIES
-        MSVC_RUNTIME_LIBRARY MultiThreadedDLL
-        MSVC_RUNTIME_CHECKS ""
-    )
+    set_target_properties(partout-${test}-test PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
     target_link_libraries(partout-${test}-test PRIVATE Partout::Platform)
     add_custom_command(TARGET partout-${test}-test POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

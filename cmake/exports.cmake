@@ -73,8 +73,7 @@ if(WIN32)
     # Match the DLL architecture to the configured native toolchain.
     target_link_options(partout PRIVATE "LINKER:/MACHINE:${CMAKE_C_COMPILER_ARCHITECTURE_ID}")
     set_target_properties(partout PROPERTIES
-        MSVC_RUNTIME_LIBRARY MultiThreadedDLL MSVC_RUNTIME_CHECKS "")
-    set_target_properties(partout PROPERTIES
+        MSVC_RUNTIME_LIBRARY MultiThreadedDLL
         PDB_OUTPUT_DIRECTORY "${PP_BUILD_OUTPUT}/partout/bin/${PARTOUT_OUTPUT_CONFIG}$<0:>"
         WINDOWS_EXPORT_ALL_SYMBOLS OFF
     )

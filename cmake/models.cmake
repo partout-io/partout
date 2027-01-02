@@ -41,6 +41,5 @@ target_link_libraries(partout-models PUBLIC nlohmann_json::nlohmann_json)
 target_precompile_headers(partout-models PRIVATE <partout/shared/Json.h>)
 if(MSVC)
     target_compile_options(partout-models PRIVATE /EHsc /permissive- /W4)
-    set_target_properties(partout-models PROPERTIES
-        MSVC_RUNTIME_LIBRARY MultiThreadedDLL MSVC_RUNTIME_CHECKS "")
+    set_target_properties(partout-models PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
 endif()

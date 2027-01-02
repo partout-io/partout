@@ -1,8 +1,4 @@
 cmake_minimum_required(VERSION 3.28)
-# Select per-target MSVC runtime checks before enabling any languages.
-if(POLICY CMP0184)
-    cmake_policy(SET CMP0184 NEW)
-endif()
 project(Partout LANGUAGES C)
 include(GNUInstallDirs)
 

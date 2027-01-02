@@ -42,9 +42,6 @@ endif()
 
 # C++ integration layers are linked into their consumers.
 if(PP_BUILD_WINRT)
-    if(CMAKE_VERSION VERSION_LESS 4.0)
-        message(FATAL_ERROR "PP_BUILD_WINRT requires CMake 4.0 or newer")
-    endif()
     if(NOT WIN32 OR NOT MSVC)
         message(FATAL_ERROR "PP_BUILD_WINRT requires MSVC and the Windows SDK")
     endif()
@@ -138,5 +135,5 @@ foreach(target IN LISTS partout_sdk_runtime_targets)
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
         MSVC_RUNTIME_LIBRARY MultiThreadedDLL
-        MSVC_RUNTIME_CHECKS "")
+    )
 endforeach()

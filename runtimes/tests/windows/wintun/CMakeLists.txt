@@ -5,9 +5,7 @@ target_include_directories(partout-wintun-settings-test PRIVATE
     "${PROJECT_SOURCE_DIR}/runtimes/windows/wintun"
     "${partout_private_include}")
 target_link_libraries(partout-wintun-settings-test PRIVATE Partout::Platform)
-set_target_properties(partout-wintun-settings-test PROPERTIES
-    MSVC_RUNTIME_LIBRARY MultiThreadedDLL
-    MSVC_RUNTIME_CHECKS "")
+set_target_properties(partout-wintun-settings-test PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
 add_custom_command(TARGET partout-wintun-settings-test POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_RUNTIME_DLLS:partout-wintun-settings-test>

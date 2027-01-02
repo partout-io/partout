@@ -37,10 +37,7 @@ foreach(test IN LISTS partout_cpp_tests)
     if(MSVC)
         target_compile_options(${target} PRIVATE /EHsc
             "/FI${CMAKE_CURRENT_LIST_DIR}/../Assertions.h")
-        set_target_properties(${target} PROPERTIES
-            MSVC_RUNTIME_LIBRARY MultiThreadedDLL
-            MSVC_RUNTIME_CHECKS ""
-        )
+        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
     else()
         target_compile_options(${target} PRIVATE -UNDEBUG)
     endif()
