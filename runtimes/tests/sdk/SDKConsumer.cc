@@ -24,7 +24,7 @@ int main() {
     try {
         // Validate runtime linkage without creating an OS VPN connection.
         Partout::WinRT::VpnChannelRuntime runtime(
-            {}, "SDKConsumer", {}, [](const std::string &) {
+            {}, "SDKConsumer", {}, [](const winrt::Windows::Networking::Vpn::VpnChannel &) {
                 return Partout::Models::TaggedProfile{};
             }
         );

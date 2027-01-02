@@ -142,25 +142,25 @@ bool SessionRegistry::Insert(const Handle &session) {
     return true;
 }
 
-bool SessionRegistry::ClaimProfile(const Handle &session, const std::string &profile) {
+bool SessionRegistry::ClaimProfile(const Handle &session, const std::string &profile_id) {
     const auto id = session->channel_id;
     Handle previous;
     {
         std::lock_guard lock(mutex_);
         const auto it = sessions_.find(id);
-        if (closing_ || it == sessions_.end() || profile.empty()) return false;
+        if (closing_ || it == sessions_.end() || profile_id.empty()) return false;
         // Keep both profiles reserved until the old daemon has stopped.
         for (const auto &[key, other] : sessions_) {
-            if (key != id && (other.profile == profile || other.pending_profile == profile)) return false;
+            if (key != id && (other.profile_id == profile_id || other.pending_profile_id == profile_id)) return false;
         }
         auto &entry = it->second;
-        if (entry.session == session && entry.profile.empty()) {
-            entry.profile = profile;
+        if (entry.session == session && entry.profile_id.empty()) {
+            entry.profile_id = profile_id;
             return true;
         }
         if (entry.pending != session) return false;
         session->CheckStarting();
-        entry.pending_profile = profile;
+        entry.pending_profile_id = profile_id;
         if (!entry.session->BeginRetire()) return false;
         previous = entry.session;
         entry.retiring_thread = std::this_thread::get_id();
@@ -169,7 +169,7 @@ bool SessionRegistry::ClaimProfile(const Handle &session, const std::string &pro
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(id);
     if (it == sessions_.end() || it->second.pending != session) return false;
-    it->second = Entry{session, std::move(it->second.pending_profile)};
+    it->second = Entry{session, std::move(it->second.pending_profile_id)};
     return true;
 }
 
@@ -179,7 +179,7 @@ void SessionRegistry::Remove(const Handle &session) {
     if (it == sessions_.end()) return;
     if (it->second.pending == session) {
         it->second.pending.reset();
-        it->second.pending_profile.clear();
+        it->second.pending_profile_id.clear();
     } else if (it->second.session == session) {
         sessions_.erase(it);
     }

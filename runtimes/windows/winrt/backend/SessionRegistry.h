@@ -31,7 +31,7 @@ struct SessionConfig final {
     Runtime::DaemonOptions daemon_options;
     PersistentStore store;
     VpnChannelRuntime::ControllerOptionsLoader load_controller_options;
-    VpnChannelRuntime::ProfileLoader load_profile;
+    VpnChannelRuntime::ProfileDecoder decode_profile;
     VpnChannelRuntime::ErrorLocalizer localize;
 };
 
@@ -43,7 +43,7 @@ public:
 
     Session(SessionRegistry &registry, const SessionConfig &config, uint32_t id, VpnChannel const &vpn);
     const uint32_t channel_id;
-    void Connect(const std::string &profile_id);
+    void Connect(const Models::TaggedProfile &profile);
     void Finish() noexcept;
     void Encapsulate(winrt::Windows::Networking::Vpn::VpnPacketBufferList const &packets);
 
@@ -59,7 +59,7 @@ public:
     bool BeginRetire() noexcept;
 
 private:
-    void StartDaemon(const std::string &profile_id);
+    void StartDaemon(const Models::TaggedProfile &profile);
     TunnelCredentials Credentials(bool needs_otp);
     partout_daemon_bindings Bindings() noexcept;
     void WriteValue(const char *key, const auto &value) const noexcept;
@@ -94,7 +94,7 @@ public:
 
     Handle Find(uint32_t id);
     bool Insert(const Handle &session);
-    bool ClaimProfile(const Handle &session, const std::string &profile);
+    bool ClaimProfile(const Handle &session, const std::string &profile_id);
     void Remove(const Handle &session);
     Handle Disconnect(uint32_t id);
     void Cancel(const Session &expected) noexcept;
@@ -105,9 +105,9 @@ private:
 
     struct Entry final {
         Handle session;
-        std::string profile{};
+        std::string profile_id{};
         Handle pending{};
-        std::string pending_profile{};
+        std::string pending_profile_id{};
         std::thread::id retiring_thread{};
         bool cancel_pending = false;
     };
