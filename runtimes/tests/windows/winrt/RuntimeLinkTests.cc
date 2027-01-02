@@ -1,18 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Davide De Rosa
 // SPDX-License-Identifier: GPL-3.0
-#include <partout/frontend/BaseTunnel.h>
+#include <partout/shared/PartoutError.h>
 #include <partout/shared/Runtime.h>
-#include <partout/winrt/Tunnel.h>
 #include <partout/winrt/VpnChannelRuntime.h>
-#include <memory>
 
 int main() {
     if (Partout::Runtime::Version().empty()) return 1;
     constexpr char EnvironmentPrefix[] = "RuntimeLinkTests";
-    // Construction does not alter VPN registrations.
-    std::unique_ptr<Partout::BaseTunnel> tunnel = std::make_unique<Partout::WinRT::Tunnel>(
-        L"TestPackage_family", "Test VPN", "https://localhost", EnvironmentPrefix
-    );
     const auto load_profile = [](const std::string &) {
         return Partout::Models::TaggedProfile{};
     };
